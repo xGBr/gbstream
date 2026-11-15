@@ -4,6 +4,21 @@ export type CapturePixelFormat = 'NV12' | 'YUY2' | 'MJPEG';
 
 export type VideoFitMode = 'contain' | 'cover';
 
+export type ImagePresetId =
+  | 'original'
+  | 'full_range'
+  | 'switch2_deep'
+  | 'samsung_odyssey'
+  | 'vivid'
+  | 'custom';
+
+export interface ImageAdjustmentConfig {
+  preset: ImagePresetId;
+  brightness: number;
+  contrast: number;
+  saturate: number;
+}
+
 export interface AudioOutputDevice {
   deviceId: string;
   label: string;

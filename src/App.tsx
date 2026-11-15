@@ -10,6 +10,7 @@ import type {
   AudioOutputDevice,
   CaptureProfile,
   CaptureTelemetry,
+  ImageAdjustmentConfig,
   NavTab,
   RecordingConfig,
   RecordingSession,
@@ -18,6 +19,7 @@ import type {
 } from './types/studio';
 import {
   DEFAULT_CAPTURE_PROFILE,
+  DEFAULT_IMAGE_CONFIG,
   DEFAULT_OVERLAYS,
   DEFAULT_RECORDING_CONFIG,
 } from './utils/defaultState';
@@ -38,6 +40,7 @@ const STORAGE_KEYS = {
   audioOutput: 'pulsecast.audioOutput.v1',
   audioInput: 'pulsecast.audioInput.v1',
   hdrEnabled: 'pulsecast.hdrEnabled.v1',
+  imageConfig: 'pulsecast.imageConfig.v1',
 };
 
 function loadSaved<T>(key: string, fallback: T): T {
@@ -108,6 +111,9 @@ export default function App() {
   );
   const [fitMode, setFitMode] = useState<VideoFitMode>(() =>
     loadSaved<VideoFitMode>(STORAGE_KEYS.fitMode, 'cover')
+  );
+  const [imageConfig, setImageConfig] = useState<ImageAdjustmentConfig>(() =>
+    loadSaved<ImageAdjustmentConfig>(STORAGE_KEYS.imageConfig, DEFAULT_IMAGE_CONFIG)
   );
 
   // Mede a taxa de atualização real do monitor (60 / 120 / 144 / 165Hz) via rAF
@@ -230,6 +236,17 @@ export default function App() {
       // Ignora erro de quota
     }
   }, [hdrEnabled]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.imageConfig,
+        JSON.stringify(imageConfig)
+      );
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [imageConfig]);
 
   const scanAudioDevices = useCallback(async (unlockLabels = false) => {
     setIsScanningOutputs(true);
@@ -538,7 +555,9 @@ export default function App() {
               overlaysHidden={overlaysHidden}
               hdrEnabled={hdrEnabled}
               hdrSupport={hdrSupport}
+              imageConfig={imageConfig}
               onChangeFitMode={setFitMode}
+              onChangeImageConfig={setImageConfig}
               onChangeHdmiGain={setHdmiGain}
               onToggleHdmiMute={() => setHdmiMuted((v) => !v)}
               onToggleOverlaysHidden={handleToggleOverlays}

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildCanvasFilterString,
   buildRecordingFileName,
   clampOverlayPosition,
   detectHdrCompatibility,
@@ -139,4 +140,12 @@ test('isElgatoAudioDevice and detectHdrCompatibility identify devices and HDR st
   assert.equal(isElgatoAudioDevice('Microfone (HyperX QuadCast)'), false);
   assert.equal(detectHdrCompatibility(true, true).supported, true);
   assert.equal(detectHdrCompatibility(false, false).supported, false);
+});
+
+test('buildCanvasFilterString returns none for neutral and CSS filter string for presets', () => {
+  assert.equal(buildCanvasFilterString({ brightness: 100, contrast: 100, saturate: 100 }), 'none');
+  assert.equal(
+    buildCanvasFilterString({ brightness: 96, contrast: 124, saturate: 116 }),
+    'brightness(96%) contrast(124%) saturate(116%)'
+  );
 });

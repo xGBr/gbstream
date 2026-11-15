@@ -209,3 +209,17 @@ export function detectHdrCompatibility(
   }
   return { supported: false, label: 'Monitor SDR' };
 }
+
+export function buildCanvasFilterString(config: {
+  brightness: number;
+  contrast: number;
+  saturate: number;
+}): string {
+  const b = Math.min(200, Math.max(50, Math.round(config.brightness)));
+  const c = Math.min(200, Math.max(50, Math.round(config.contrast)));
+  const s = Math.min(200, Math.max(0, Math.round(config.saturate)));
+  if (b === 100 && c === 100 && s === 100) {
+    return 'none';
+  }
+  return `brightness(${b}%) contrast(${c}%) saturate(${s}%)`;
+}
