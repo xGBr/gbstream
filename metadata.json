@@ -1,0 +1,6 @@
+{
+  "name": "PulseCast Studio",
+  "description": "Aplicativo minimalista em Rust e Tauri para captura Elgato HD60 S+, streaming multiplataforma, sobreposições de texto e chat em tempo real.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": []
+}

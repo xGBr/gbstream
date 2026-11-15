@@ -1,0 +1,80 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod capture;
+mod chat;
+mod overlays;
+mod stream;
+
+use std::sync::Arc;
+use tokio::sync::Mutex;
+use tauri::{AppHandle, State};
+
+pub struct StudioState {
+    pub stream_manager: Arc<Mutex<stream::StreamManager>>,
+    pub overlay_store: Arc<Mutex<Vec<overlays::TextOverlay>>>,
+}
+
+#[tauri::command]
+async fn list_capture_devices() -> Result<capture::CaptureInventory, String> {
+    capture::enumerate_devices().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn start_multistream(
+    state: State<'_, StudioState>,
+    config: stream::BroadcastConfig,
+) -> Result<stream::StreamStatus, String> {
+    let overlays = state.overlay_store.lock().await.clone();
+    let mut manager = state.stream_manager.lock().await;
+    manager
+        .start(config, overlays)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn stop_multistream(state: State<'_, StudioState>) -> Result<stream::StreamStatus, String> {
+    let mut manager = state.stream_manager.lock().await;
+    manager.stop().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sync_overlays(
+    state: State<'_, StudioState>,
+    items: Vec<overlays::TextOverlay>,
+) -> Result<(), String> {
+    let mut store = state.overlay_store.lock().await;
+    *store = items.clone();
+    overlays::write_filter_script(&items).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn connect_twitch_chat(app: AppHandle, channel: String) -> Result<(), String> {
+    tokio::spawn(async move {
+        if let Err(err) = chat::listen_twitch_irc(app, channel).await {
+            tracing::error!("Erro na conexão Twitch IRC: {:?}", err);
+        }
+    });
+    Ok(())
+}
+
+fn main() {
+    tracing_subscriber::fmt::init();
+
+    let state = StudioState {
+        stream_manager: Arc::new(Mutex::new(stream::StreamManager::new())),
+        overlay_store: Arc::new(Mutex::new(Vec::new())),
+    };
+
+    tauri::Builder::default()
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![
+            list_capture_devices,
+            start_multistream,
+            stop_multistream,
+            sync_overlays,
+            connect_twitch_chat
+        ])
+        .run(tauri::generate_context!())
+        .expect("Falha ao iniciar o PulseCast Studio");
+}
