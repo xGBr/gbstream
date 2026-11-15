@@ -138,13 +138,13 @@ export const RustTauriView: React.FC = () => {
           <div className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
               <FileCode2 className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
-              <span>Opção 2: Compilar na Nuvem (sem instalar Rust)</span>
+              <span>Opção 2: GitHub Actions Automático (Releases .exe / .msi)</span>
             </div>
             <p className="text-xs text-zinc-400 leading-relaxed">
-              Suba o conteúdo do .zip para um repositório no GitHub. O arquivo <code className="font-mono text-zinc-300">.github/workflows/release.yml</code> incluído compila automaticamente o instalador Windows em uma VM limpa ao criar uma tag:
+              O arquivo <code className="font-mono text-zinc-300">.github/workflows/release.yml</code> já está configurado no repositório. A cada deploy para <code className="font-mono text-zinc-300">main</code> ou tag <code className="font-mono text-zinc-300">v*</code>, o GitHub compila o app e cria uma Release com os instaladores:
             </p>
             <pre className="rounded-md bg-black/50 border border-white/[0.06] px-3 py-2 text-xs font-mono text-zinc-200 overflow-x-auto">
-              git tag v0.1.0 && git push origin v0.1.0
+              Aba GitHub Releases → PulseCast Studio (.exe / .msi)
             </pre>
           </div>
         </div>
