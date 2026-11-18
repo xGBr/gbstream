@@ -6,6 +6,7 @@ import type {
   StreamBroadcastConfig,
   StreamerAlertEvent,
   StreamPlatformConfig,
+  SystemLoadLevel,
   TextOverlay,
 } from '../types/studio';
 
@@ -30,6 +31,8 @@ export function resolveOverlayTokens(
     .replace(/\{\{uptime\}\}/gi, formatUptime(telemetry.uptimeSec))
     .replace(/\{\{fps\}\}/gi, String(telemetry.fps))
     .replace(/\{\{bitrate\}\}/gi, `${telemetry.bitrateKbps} kbps`)
+    .replace(/\{\{cpu\}\}/gi, `${Math.round(telemetry.cpuPercent ?? 0)}%`)
+    .replace(/\{\{ram\}\}/gi, `${Math.round(telemetry.memoryPercent ?? 0)}%`)
     .replace(/\{\{meta\}\}/gi, telemetry.goalSummary ?? 'Meta: R$ 0 / R$ 500 (0%)')
     .replace(/\{\{meta_pct\}\}/gi, telemetry.goalPercent ?? '0%')
     .replace(/\{\{meta_valor\}\}/gi, telemetry.goalCurrentBrl ?? 'R$ 0,00')
@@ -449,4 +452,82 @@ export function buildTauriBroadcastPayload(params: {
       : null,
   };
 }
+
+export function formatMemoryGb(mb: number): string {
+  const safeMb = Number.isFinite(mb) ? Math.max(0, mb) : 0;
+  return `${(safeMb / 1024).toFixed(1)} GB`;
+}
+
+export function classifyPerformanceLoad(params: {
+  cpuPercent: number;
+  memoryPercent: number;
+  renderFps?: number;
+  targetFps?: number;
+}): {
+  level: SystemLoadLevel;
+  label: string;
+  hint: string;
+} {
+  const cpu = Math.min(100, Math.max(0, Number(params.cpuPercent) || 0));
+  const mem = Math.min(100, Math.max(0, Number(params.memoryPercent) || 0));
+  const targetFps = Math.max(1, Number(params.targetFps) || 60);
+  const renderFps =
+    typeof params.renderFps === 'number' && params.renderFps > 0
+      ? params.renderFps
+      : targetFps;
+  const severeFrameDrop = renderFps < targetFps * 0.72;
+  const moderateFrameDrop = renderFps < targetFps * 0.88;
+
+  if (cpu >= 85 || mem >= 88 || severeFrameDrop) {
+    return {
+      level: 'overloaded',
+      label: 'Sobrecarregado',
+      hint: 'Uso crítico — risco de queda de quadros ou áudio picotado.',
+    };
+  }
+
+  if (cpu >= 65 || mem >= 75 || moderateFrameDrop) {
+    return {
+      level: 'elevated',
+      label: 'Carga Alta',
+      hint: 'Sistema exigido — monitore FPS durante gravação ou live.',
+    };
+  }
+
+  return {
+    level: 'normal',
+    label: 'Estável',
+    hint: 'Folga de CPU e memória para captura sem engasgos.',
+  };
+}
+
+export function buildDefaultOverlayResetPatch(
+  overlay: TextOverlay,
+  defaultOverlays: TextOverlay[]
+): Partial<TextOverlay> {
+  const factory = defaultOverlays.find((item) => item.id === overlay.id);
+  if (factory) {
+    return {
+      label: factory.label,
+      text: factory.text,
+      xPercent: factory.xPercent,
+      yPercent: factory.yPercent,
+      fontSize: factory.fontSize,
+      fontFamily: factory.fontFamily,
+      textColor: factory.textColor,
+      bgColor: factory.bgColor,
+      bgOpacity: factory.bgOpacity,
+    };
+  }
+  return {
+    xPercent: 8,
+    yPercent: 18,
+    fontSize: 20,
+    fontFamily: 'Plus Jakarta Sans',
+    textColor: '#FFFFFF',
+    bgColor: '#12151B',
+    bgOpacity: 0.85,
+  };
+}
+
 

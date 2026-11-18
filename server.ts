@@ -2,6 +2,7 @@ import express from 'express';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import net from 'node:net';
+import os from 'node:os';
 import tls from 'node:tls';
 import path from 'node:path';
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -87,6 +88,64 @@ const TAURI_FILE_MANIFEST: Array<{ relPath: string; language: string; descriptio
   },
 ];
 
+function readCpuTimesSnapshot() {
+  const cpus = os.cpus();
+  let idle = 0;
+  let total = 0;
+  for (const cpu of cpus) {
+    idle += cpu.times.idle;
+    total +=
+      cpu.times.user +
+      cpu.times.nice +
+      cpu.times.sys +
+      cpu.times.idle +
+      cpu.times.irq;
+  }
+  return {
+    idle,
+    total,
+    cores: cpus.length || 1,
+    model: cpus[0]?.model?.trim() || 'CPU',
+  };
+}
+
+let lastCpuSnapshot = readCpuTimesSnapshot();
+
+async function readMemoryUsageMb(): Promise<{
+  totalMb: number;
+  usedMb: number;
+  percent: number;
+}> {
+  const totalBytes = os.totalmem();
+  const totalMb = Math.max(1, Math.round(totalBytes / (1024 * 1024)));
+  let availableBytes = os.freemem();
+
+  if (process.platform === 'linux') {
+    try {
+      const meminfo = await fs.readFile('/proc/meminfo', 'utf-8');
+      const totalMatch = /^MemTotal:\s+(\d+)\s+kB/m.exec(meminfo);
+      const availMatch = /^MemAvailable:\s+(\d+)\s+kB/m.exec(meminfo);
+      if (totalMatch && availMatch) {
+        const procTotalMb = Math.max(1, Math.round(Number(totalMatch[1]) / 1024));
+        const procAvailMb = Math.max(0, Math.round(Number(availMatch[1]) / 1024));
+        const procUsedMb = Math.max(0, procTotalMb - procAvailMb);
+        return {
+          totalMb: procTotalMb,
+          usedMb: procUsedMb,
+          percent: Math.min(100, Math.max(0, Math.round((procUsedMb / procTotalMb) * 100))),
+        };
+      }
+    } catch {
+      // Fallback para os.freemem()
+    }
+  }
+
+  const usedBytes = Math.max(0, totalBytes - availableBytes);
+  const usedMb = Math.round(usedBytes / (1024 * 1024));
+  const percent = Math.min(100, Math.max(0, Math.round((usedBytes / totalBytes) * 100)));
+  return { totalMb, usedMb, percent };
+}
+
 async function checkFfmpegAvailable(): Promise<boolean> {
   return new Promise((resolve) => {
     execFile('ffmpeg', ['-version'], { timeout: 2500 }, (err) => {
@@ -145,6 +204,36 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'pulsecast-studio' });
+  });
+
+  app.get('/api/system/metrics', async (_req, res) => {
+    const current = readCpuTimesSnapshot();
+    const deltaTotal = current.total - lastCpuSnapshot.total;
+    const deltaIdle = current.idle - lastCpuSnapshot.idle;
+    let cpuPercent = 0;
+
+    if (deltaTotal > 0) {
+      cpuPercent = Math.min(
+        100,
+        Math.max(0, Math.round(((deltaTotal - deltaIdle) / deltaTotal) * 100))
+      );
+      lastCpuSnapshot = current;
+    } else {
+      const load1m = os.loadavg()[0] || 0;
+      cpuPercent = Math.min(100, Math.max(0, Math.round((load1m / current.cores) * 100)));
+    }
+
+    const mem = await readMemoryUsageMb();
+    res.json({
+      cpuPercent,
+      cpuCores: current.cores,
+      cpuModel: current.model,
+      memoryPercent: mem.percent,
+      memoryUsedMb: mem.usedMb,
+      memoryTotalMb: mem.totalMb,
+      loadAvg1m: Number((os.loadavg()[0] || 0).toFixed(2)),
+      timestampMs: Date.now(),
+    });
   });
 
   app.get('/api/stream/capabilities', async (_req, res) => {

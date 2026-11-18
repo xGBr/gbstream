@@ -1,14 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
+  AlertTriangle,
   Camera,
   Circle,
+  Cpu,
   Download,
   Expand,
   Eye,
   EyeOff,
+  HardDrive,
   Maximize2,
   Minimize2,
   RefreshCw,
+  RotateCcw,
   Shrink,
   SlidersHorizontal,
   Sparkles,
@@ -23,15 +28,18 @@ import type {
   MicInputConfig,
   RecordingConfig,
   StreamerAlertType,
+  SystemPerformanceMetrics,
   TextOverlay,
   VideoFitMode,
 } from '../types/studio';
-import { IMAGE_PRESET_OPTIONS } from '../utils/defaultState';
+import { DEFAULT_IMAGE_CONFIG, IMAGE_PRESET_OPTIONS } from '../utils/defaultState';
 import {
   buildCanvasFilterString,
   buildRecordingFileName,
   clampOverlayPosition,
+  classifyPerformanceLoad,
   detectNativeDisplayResolution,
+  formatMemoryGb,
   isElgatoAudioDevice,
   mapPointerToCanvasPercent,
   resolveCanvasDimensions,
@@ -79,6 +87,10 @@ interface PreviewCanvasProps {
   onMicStatus?: (status: string | null) => void;
   isStudioTabActive?: boolean;
   broadcastStreamGetterRef?: React.MutableRefObject<((fps: number) => MediaStream | null) | null>;
+  perfMetrics?: SystemPerformanceMetrics;
+  perfOverlayVisible?: boolean;
+  telemetrySidebarOpen?: boolean;
+  onToggleTelemetrySidebar?: () => void;
 }
 
 interface DeviceOption {
@@ -123,6 +135,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   onMicStatus,
   isStudioTabActive = true,
   broadcastStreamGetterRef,
+  perfMetrics,
+  perfOverlayVisible = false,
+  telemetrySidebarOpen = false,
+  onToggleTelemetrySidebar,
 }) => {
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const colorPopoverRef = useRef<HTMLDivElement | null>(null);
@@ -1410,14 +1426,25 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => applyImagePreset('original')}
-                    className="px-2.5 py-1 rounded-md bg-[#0B0D10] border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white cursor-pointer"
-                  >
-                    Restaurar Original
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="reset-color-config-btn"
+                      onClick={() => onChangeImageConfig({ ...DEFAULT_IMAGE_CONFIG })}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0B0D10] border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                      <span>Redefinir Padrão</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyImagePreset('original')}
+                      className="px-2.5 py-1 rounded-md bg-[#0B0D10] border border-white/[0.08] text-[11px] text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      Sem Filtro
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setShowColorPanel(false)}
@@ -1522,6 +1549,24 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             </a>
           )}
 
+          {onToggleTelemetrySidebar && (
+            <button
+              type="button"
+              data-testid="toggle-telemetry-sidebar-btn"
+              aria-pressed={telemetrySidebarOpen}
+              onClick={onToggleTelemetrySidebar}
+              title="Mostrar ou ocultar barra lateral de telemetria (CPU/Memória)"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                telemetrySidebarOpen
+                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                  : 'bg-[#0B0D10] border-white/[0.08] text-zinc-300 hover:text-white'
+              }`}
+            >
+              <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Telemetria</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={toggleFullscreen}
@@ -1577,6 +1622,58 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             }`}
           />
         )}
+
+        {/* Overlay de Performance (CPU / Memória / FPS) em tempo real sobre o vídeo */}
+        {perfOverlayVisible && perfMetrics && (() => {
+          const load = classifyPerformanceLoad({
+            cpuPercent: perfMetrics.cpuPercent,
+            memoryPercent: perfMetrics.memoryPercent,
+            renderFps: perfMetrics.renderFps,
+            targetFps: effectiveFps,
+          });
+          const frameTone =
+            load.level === 'overloaded'
+              ? 'bg-rose-950/85 border-rose-500/70 text-rose-100 shadow-lg animate-pulse'
+              : load.level === 'elevated'
+              ? 'bg-amber-950/80 border-amber-400/60 text-amber-100 shadow-md'
+              : 'bg-zinc-950/75 border-white/15 text-zinc-100';
+
+          return (
+            <div
+              data-testid="canvas-perf-overlay"
+              aria-label="Overlay de monitoramento de performance"
+              className={`pointer-events-none absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2.5 px-3 py-1.5 rounded-lg backdrop-blur-md border text-[11px] font-mono tabular-nums transition-colors ${frameTone}`}
+            >
+              <span className="inline-flex items-center gap-1">
+                <Cpu className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                <span>CPU {perfMetrics.cpuPercent}%</span>
+              </span>
+              <span aria-hidden="true" className="text-zinc-600">·</span>
+              <span
+                className="inline-flex items-center gap-1"
+                title={
+                  perfMetrics.memoryTotalMb > 0
+                    ? `${formatMemoryGb(perfMetrics.memoryUsedMb)} / ${formatMemoryGb(perfMetrics.memoryTotalMb)}`
+                    : undefined
+                }
+              >
+                <HardDrive className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+                <span>RAM {perfMetrics.memoryPercent}%</span>
+              </span>
+              <span aria-hidden="true" className="text-zinc-600">·</span>
+              <span className="text-zinc-300">{perfMetrics.renderFps} fps</span>
+              {load.level !== 'normal' && (
+                <>
+                  <span aria-hidden="true" className="text-zinc-600">·</span>
+                  <span className="inline-flex items-center gap-1 font-semibold uppercase tracking-wide">
+                    <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{load.label}</span>
+                  </span>
+                </>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Controle discreto de volume no canto inferior direito (barra aparece ao passar o mouse) */}
         <div

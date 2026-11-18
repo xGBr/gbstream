@@ -5,6 +5,7 @@ import {
   Mic,
   MicOff,
   RefreshCw,
+  RotateCcw,
   Share2,
   Sliders,
   Speaker,
@@ -47,6 +48,11 @@ interface AudioSettingsViewProps {
   onChangeShareMode: (mode: ShareAudioMode) => void;
   onSelectShareOutput: (deviceId: string) => void;
   onChangeShareGain: (val: number) => void;
+  onResetCaptureAudio: () => void;
+  onResetMicConfig: () => void;
+  onResetPrimaryOutput: () => void;
+  onResetShareOutput: () => void;
+  onResetAllAudio: () => void;
 }
 
 export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
@@ -76,6 +82,11 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
   onChangeShareMode,
   onSelectShareOutput,
   onChangeShareGain,
+  onResetCaptureAudio,
+  onResetMicConfig,
+  onResetPrimaryOutput,
+  onResetShareOutput,
+  onResetAllAudio,
 }) => {
   const [testNote, setTestNote] = useState<string | null>(null);
   const [shareTestNote, setShareTestNote] = useState<string | null>(null);
@@ -166,19 +177,31 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
             </p>
           </div>
 
-          <button
-            type="button"
-            data-testid="verify-audio-devices-btn"
-            onClick={onVerifyAudioOutputs}
-            disabled={isScanningOutputs}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-zinc-900 border border-white/[0.1] text-xs font-semibold text-zinc-100 hover:bg-zinc-800 disabled:opacity-50 transition-colors cursor-pointer"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${isScanningOutputs ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            <span>{isScanningOutputs ? 'Verificando...' : 'Verificar Dispositivos'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="reset-all-audio-btn"
+              onClick={onResetAllAudio}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 border border-white/[0.1] text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Redefinir Tudo</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="verify-audio-devices-btn"
+              onClick={onVerifyAudioOutputs}
+              disabled={isScanningOutputs}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-zinc-900 border border-white/[0.1] text-xs font-semibold text-zinc-100 hover:bg-zinc-800 disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isScanningOutputs ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{isScanningOutputs ? 'Verificando...' : 'Verificar Dispositivos'}</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -195,7 +218,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                 </h2>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={onToggleHdmiMonitor}
@@ -226,6 +249,16 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                   ) : (
                     <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
                   )}
+                </button>
+                <button
+                  type="button"
+                  data-testid="reset-capture-audio-btn"
+                  onClick={onResetCaptureAudio}
+                  title="Redefinir entrada, volume (90%) e retorno da placa"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>Redefinir</span>
                 </button>
               </div>
             </div>
@@ -292,7 +325,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                 </h2>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   data-testid="toggle-mic-enabled"
@@ -322,6 +355,16 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                   ) : (
                     <Mic className="w-3.5 h-3.5" aria-hidden="true" />
                   )}
+                </button>
+                <button
+                  type="button"
+                  data-testid="reset-mic-config-btn"
+                  onClick={onResetMicConfig}
+                  title="Redefinir configurações de microfone"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>Redefinir</span>
                 </button>
               </div>
             </div>
@@ -397,13 +440,25 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                 </h2>
               </div>
 
-              <button
-                type="button"
-                onClick={() => playTestToneToOutput(selectedAudioOutputId, setTestNote)}
-                className="px-3 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
-              >
-                {testNote ?? 'Testar Saída'}
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => playTestToneToOutput(selectedAudioOutputId, setTestNote)}
+                  className="px-3 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                >
+                  {testNote ?? 'Testar Saída'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="reset-primary-output-btn"
+                  onClick={onResetPrimaryOutput}
+                  title="Voltar para Padrão do Sistema"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>Redefinir</span>
+                </button>
+              </div>
             </div>
 
             <label className="flex flex-col gap-1.5">
@@ -477,7 +532,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   data-testid="toggle-share-output"
@@ -508,6 +563,16 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                 >
                   <HelpCircle className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" />
                   <span>Guia</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="reset-share-output-btn"
+                  onClick={onResetShareOutput}
+                  title="Redefinir configurações da Saída 2"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>Redefinir</span>
                 </button>
               </div>
             </div>
@@ -574,18 +639,38 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
 
             {/* Sincronia Áudio / Vídeo */}
             <div className="pt-3 border-t border-white/[0.06] flex flex-col gap-1.5">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 text-zinc-300 font-medium">
                   <Sliders className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" />
                   Sincronia Áudio / Vídeo
                 </span>
-                <span className="font-mono tabular-nums text-zinc-300">
-                  {audioDelayMs > 0 ? `+${audioDelayMs}` : audioDelayMs} ms
-                </span>
+                <div className="flex items-center gap-2">
+                  <span
+                    data-testid="audio-delay-value"
+                    className="font-mono tabular-nums text-zinc-300"
+                  >
+                    {audioDelayMs > 0 ? `+${audioDelayMs}` : audioDelayMs} ms
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="reset-audio-delay-btn"
+                    onClick={() => onChangeAudioDelay(0)}
+                    title="Redefinir atraso de sincronia para 0 ms"
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border text-[11px] transition-colors cursor-pointer ${
+                      audioDelayMs !== 0
+                        ? 'border-rose-500/40 text-rose-300 hover:bg-rose-500/15'
+                        : 'border-white/[0.08] text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    <span>Redefinir</span>
+                  </button>
+                </div>
               </div>
               <input
                 type="range"
                 aria-label="Sincronia de áudio em milissegundos"
+                data-testid="audio-delay-slider"
                 min={-100}
                 max={250}
                 step={5}

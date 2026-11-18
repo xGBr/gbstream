@@ -107,11 +107,30 @@ export interface CaptureTelemetry {
   uptimeSec: number;
   fps: number;
   bitrateKbps: number;
+  cpuPercent?: number;
+  memoryPercent?: number;
   goalSummary?: string;
   goalPercent?: string;
   goalCurrentBrl?: string;
   goalTargetBrl?: string;
   latestAlertText?: string;
+}
+
+export type SystemLoadLevel = 'normal' | 'elevated' | 'overloaded';
+
+export interface SystemPerformanceMetrics {
+  cpuPercent: number;
+  cpuCores: number;
+  cpuModel: string;
+  memoryPercent: number;
+  memoryUsedMb: number;
+  memoryTotalMb: number;
+  jsHeapUsedMb?: number;
+  jsHeapLimitMb?: number;
+  renderFps: number;
+  frameTimeMs: number;
+  source: 'host' | 'browser';
+  timestampMs: number;
 }
 
 export type RecordingFormat = 'mp4' | 'mkv';

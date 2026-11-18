@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCanvasFilterString,
+  buildDefaultOverlayResetPatch,
   buildRecordingFileName,
   buildTauriBroadcastPayload,
   calculateGoalProgress,
   clampOverlayPosition,
+  classifyPerformanceLoad,
   detectHdrCompatibility,
   detectNativeDisplayResolution,
   estimateRecordingSizeMb,
+  formatMemoryGb,
   formatStreamerAlertText,
   formatUptime,
   isElgatoAudioDevice,
@@ -320,4 +323,81 @@ test('validateBroadcastTargets and buildTauriBroadcastPayload enforce target rea
   assert.equal(payload.targets[0].rtmp_url, 'rtmp://a.rtmp.youtube.com/live2');
   assert.equal(payload.recording?.enabled, true);
 });
+
+test('classifyPerformanceLoad, formatMemoryGb and {{cpu}}/{{ram}} tokens detect overload cleanly', () => {
+  assert.equal(formatMemoryGb(16384), '16.0 GB');
+
+  assert.equal(
+    classifyPerformanceLoad({ cpuPercent: 25, memoryPercent: 45, renderFps: 60, targetFps: 60 }).level,
+    'normal'
+  );
+  assert.equal(
+    classifyPerformanceLoad({ cpuPercent: 72, memoryPercent: 50, renderFps: 60, targetFps: 60 }).level,
+    'elevated'
+  );
+  assert.equal(
+    classifyPerformanceLoad({ cpuPercent: 91, memoryPercent: 60, renderFps: 60, targetFps: 60 }).level,
+    'overloaded'
+  );
+  assert.equal(
+    classifyPerformanceLoad({ cpuPercent: 40, memoryPercent: 92, renderFps: 60, targetFps: 60 }).level,
+    'overloaded'
+  );
+
+  const rendered = resolveOverlayTokens('CPU {{cpu}} · RAM {{ram}} · {{fps}}fps', {
+    uptimeSec: 12,
+    fps: 60,
+    bitrateKbps: 16000,
+    cpuPercent: 42,
+    memoryPercent: 58,
+  });
+  assert.equal(rendered, 'CPU 42% · RAM 58% · 60fps');
+});
+
+test('buildDefaultOverlayResetPatch restores factory or safe defaults for overlays', () => {
+  const factoryList: TextOverlay[] = [
+    {
+      id: 'ov-capture-header',
+      label: 'Status da Captura',
+      text: 'Captura · {{fps}} FPS · {{uptime}}',
+      visible: false,
+      xPercent: 4,
+      yPercent: 5,
+      fontSize: 18,
+      fontFamily: 'JetBrains Mono',
+      textColor: '#F4F4F5',
+      bgColor: '#09090B',
+      bgOpacity: 0.78,
+    },
+  ];
+  const modifiedFactory: TextOverlay = {
+    ...factoryList[0],
+    xPercent: 72,
+    fontSize: 38,
+    textColor: '#00FF00',
+  };
+  const factoryPatch = buildDefaultOverlayResetPatch(modifiedFactory, factoryList);
+  assert.equal(factoryPatch.xPercent, 4);
+  assert.equal(factoryPatch.fontSize, 18);
+  assert.equal(factoryPatch.textColor, '#F4F4F5');
+
+  const customLayer: TextOverlay = {
+    id: 'ov-custom-99',
+    label: 'Custom',
+    text: 'Teste',
+    visible: true,
+    xPercent: 80,
+    yPercent: 85,
+    fontSize: 40,
+    fontFamily: 'DM Sans',
+    textColor: '#FF0000',
+    bgColor: '#000000',
+    bgOpacity: 0.1,
+  };
+  const customPatch = buildDefaultOverlayResetPatch(customLayer, factoryList);
+  assert.equal(customPatch.xPercent, 8);
+  assert.equal(customPatch.fontSize, 20);
+  assert.equal(customPatch.bgOpacity, 0.85);
+});
+
 

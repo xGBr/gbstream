@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
+  Check,
+  CheckCircle2,
   Eye,
   EyeOff,
   Heart,
@@ -9,10 +11,13 @@ import {
   Play,
   Radio,
   RotateCcw,
+  Settings2,
+  Sliders,
   Sparkles,
   Trash2,
   Trophy,
   Volume2,
+  X,
 } from 'lucide-react';
 import type {
   AudioOutputDevice,
@@ -21,6 +26,7 @@ import type {
   DonationGoalConfig,
   ShareAudioConfig,
   StreamBroadcastConfig,
+  StreamEncoder,
   StreamerAlertEvent,
   StreamerAlertType,
   StreamPlatformConfig,
@@ -28,6 +34,11 @@ import type {
   StreamTargetDiagnostic,
   TextOverlay,
 } from '../types/studio';
+import {
+  DEFAULT_CHAT_ALERT_CONFIG,
+  DEFAULT_DONATION_GOAL,
+  DEFAULT_STREAM_BROADCAST_CONFIG,
+} from '../utils/defaultState';
 import {
   calculateGoalProgress,
   formatBrl,
@@ -73,6 +84,8 @@ interface StreamerModeViewProps {
   onToggleLiveStream: () => void;
   onToggleTwitchChat: () => void;
 }
+
+type StreamerSubmenuId = 'encoder' | 'goal' | 'alerts';
 
 const ALERT_TYPE_LABELS: Record<StreamerAlertType, string> = {
   donation: 'Doação',
@@ -143,12 +156,50 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
   onToggleLiveStream,
   onToggleTwitchChat,
 }) => {
+  const [activeModule, setActiveModule] = useState<StreamerSubmenuId | null>(null);
+  const [encoderDraft, setEncoderDraft] = useState<StreamBroadcastConfig>(streamBroadcastConfig);
+  const [goalDraft, setGoalDraft] = useState<DonationGoalConfig>(donationGoal);
+  const [alertConfigDraft, setAlertConfigDraft] = useState<ChatAlertConfig>(chatAlertConfig);
+  const [moduleSavedNotice, setModuleSavedNotice] = useState<string | null>(null);
+
   const [alertType, setAlertType] = useState<StreamerAlertType>('donation');
   const [author, setAuthor] = useState('Gabriel_Live');
   const [message, setMessage] = useState('Jogando muito!');
   const [amountBrl, setAmountBrl] = useState(20);
 
+  useEffect(() => {
+    if (!moduleSavedNotice) return;
+    const t = window.setTimeout(() => setModuleSavedNotice(null), 2800);
+    return () => window.clearTimeout(t);
+  }, [moduleSavedNotice]);
+
+  const openModule = (id: StreamerSubmenuId) => {
+    if (activeModule === id) {
+      setActiveModule(null);
+      return;
+    }
+    if (id === 'encoder') setEncoderDraft({ ...streamBroadcastConfig });
+    if (id === 'goal') setGoalDraft({ ...donationGoal });
+    if (id === 'alerts') setAlertConfigDraft({ ...chatAlertConfig });
+    setActiveModule(id);
+  };
+
+  const saveAndCloseModule = () => {
+    if (activeModule === 'encoder') {
+      onUpdateBroadcastConfig(encoderDraft);
+      setModuleSavedNotice('Configurações de Encoder e Vídeo da Live salvas.');
+    } else if (activeModule === 'goal') {
+      onUpdateDonationGoal(goalDraft);
+      setModuleSavedNotice('Configurações da Meta de Doações salvas.');
+    } else if (activeModule === 'alerts') {
+      onUpdateChatAlertConfig(alertConfigDraft);
+      setModuleSavedNotice('Configurações de Alertas de Chat salvas.');
+    }
+    setActiveModule(null);
+  };
+
   const progress = calculateGoalProgress(donationGoal);
+  const draftProgress = calculateGoalProgress(goalDraft);
   const goalLayer = overlays.find((ov) => ov.id === 'ov-donation-goal');
   const alertLayer = overlays.find((ov) => ov.id === 'ov-chat-alert');
   const goalLayerVisible = Boolean(goalLayer?.visible);
@@ -170,17 +221,18 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-8 flex flex-col gap-6">
+      {/* Cabeçalho principal */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
         <div>
           <div className="inline-flex items-center gap-2 text-xs font-medium text-rose-400 mb-1">
             <Radio className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Integração com Sobreposições &amp; Saída 2</span>
+            <span>Central de Live, Plataformas &amp; Sobreposições</span>
           </div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-100">
             Modo Streamer
           </h1>
           <p className="text-sm text-zinc-400 mt-1">
-            Gerencie alertas de chat, metas de doações sincronizadas com as camadas de sobreposição e o canal de áudio limpo para live.
+            Escolha a plataforma ou recurso que deseja configurar, ajuste no submenu e clique em Salvar e Ocultar.
           </p>
         </div>
 
@@ -197,12 +249,12 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
             {overlaysHidden ? (
               <>
                 <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Overlays Ocultas (Mostrar)</span>
+                <span>Overlays Ocultas</span>
               </>
             ) : (
               <>
                 <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Overlays Visíveis na Tela</span>
+                <span>Overlays Visíveis</span>
               </>
             )}
           </button>
@@ -214,12 +266,12 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Ativar Modo Stream (Overlays + Saída 2)</span>
+            <span>Ativar Modo Stream</span>
           </button>
         </div>
       </div>
 
-      {/* Resumo de integração rápida com Saída 2 e Sobreposições */}
+      {/* Resumo rápido de Saída 2 & Sobreposições */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="rounded-xl bg-[#12151B] border border-white/[0.08] p-4 flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -243,7 +295,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
 
         <div className="rounded-xl bg-[#12151B] border border-white/[0.08] p-4 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[11px] text-zinc-400">Camada Meta nas Sobreposições</p>
+            <p className="text-[11px] text-zinc-400">Camada Meta (&#123;&#123;meta&#125;&#125;)</p>
             <p className="text-xs font-semibold text-zinc-100 mt-0.5 truncate">
               {goalLayerVisible ? 'Sincronizada & Ativa' : 'Pausada na camada'}
             </p>
@@ -268,7 +320,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
 
         <div className="rounded-xl bg-[#12151B] border border-white/[0.08] p-4 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[11px] text-zinc-400">Camada Último Alerta</p>
+            <p className="text-[11px] text-zinc-400">Camada Alerta (&#123;&#123;ultimo_alerta&#125;&#125;)</p>
             <p className="text-xs font-semibold text-zinc-100 mt-0.5 truncate">
               {alertLayerVisible ? 'Sincronizada & Ativa' : 'Pausada na camada'}
             </p>
@@ -296,7 +348,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
         </div>
       </div>
 
-      {/* Destinos & Credenciais de Transmissão: Twitch, YouTube, Kick e TikTok */}
+      {/* Grupo 1: Seleção de Plataforma + Submenu expansível */}
       <StreamBroadcastSection
         platforms={streamPlatforms}
         broadcastConfig={streamBroadcastConfig}
@@ -310,405 +362,835 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
         streamError={streamError}
         twitchChatConnected={twitchChatConnected}
         onUpdatePlatform={onUpdatePlatform}
-        onUpdateBroadcastConfig={onUpdateBroadcastConfig}
         onVerifyTargets={onVerifyTargets}
         onToggleLiveStream={onToggleLiveStream}
         onToggleTwitchChat={onToggleTwitchChat}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Coluna Esquerda: Metas de Doações */}
-        <section
-          aria-label="Gerenciar Metas de Doações"
-          className="lg:col-span-5 rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-4"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-emerald-400" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-zinc-100">Meta de Doações</h2>
-            </div>
-            <button
-              type="button"
-              aria-pressed={donationGoal.enabled}
-              onClick={() => onUpdateDonationGoal({ enabled: !donationGoal.enabled })}
-              className={`px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer transition-colors ${
-                donationGoal.enabled
-                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                  : 'bg-zinc-900 border-white/[0.08] text-zinc-400'
-              }`}
-            >
-              {donationGoal.enabled ? 'Meta Ativa' : 'Meta Pausada'}
-            </button>
+      {/* Grupo 2: Opções do Streamer (seletor em cards -> submenu -> Salvar e Ocultar) */}
+      <section
+        aria-label="Opções do Streamer"
+        className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
+          <div>
+            <h2 className="text-base font-semibold text-zinc-100">
+              Recursos &amp; Qualidade da Live
+            </h2>
+            <p className="text-xs text-zinc-400">
+              Clique em um dos blocos abaixo para abrir seu submenu de configuração.
+            </p>
           </div>
 
-          <div className="rounded-lg bg-[#0B0D10] border border-white/[0.06] p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-zinc-200 truncate">
-                {donationGoal.title || 'Meta de Doações'}
+          {moduleSavedNotice && (
+            <div
+              data-testid="module-saved-banner"
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-xs text-emerald-200"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+              <span>{moduleSavedNotice}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {/* Card 1: Qualidade & Encoder */}
+          <button
+            type="button"
+            data-testid="module-card-encoder"
+            aria-expanded={activeModule === 'encoder'}
+            onClick={() => openModule('encoder')}
+            className={`rounded-xl border p-4 flex flex-col gap-2.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+              activeModule === 'encoder'
+                ? 'bg-zinc-900 border-rose-500/50'
+                : 'bg-[#0B0D10] border-white/[0.07] hover:border-white/20'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-sm font-semibold text-zinc-100">
+                <Sliders className="w-4 h-4 text-rose-400" aria-hidden="true" />
+                Qualidade &amp; Encoder
+              </span>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-900 border border-white/[0.08] text-zinc-300">
+                {streamBroadcastConfig.fps}fps
+              </span>
+            </div>
+            <p className="text-xs text-zinc-400 font-mono truncate">
+              {streamBroadcastConfig.resolution} · {streamBroadcastConfig.bitrateKbps} kbps
+            </p>
+            <div className="flex items-center justify-between text-[11px] text-zinc-400 pt-1 border-t border-white/[0.05]">
+              <span>{streamBroadcastConfig.encoder}</span>
+              <span className="inline-flex items-center gap-1 text-zinc-200 font-medium">
+                <Settings2 className="w-3 h-3" aria-hidden="true" />
+                {activeModule === 'encoder' ? 'Editando' : 'Configurar'}
+              </span>
+            </div>
+          </button>
+
+          {/* Card 2: Meta de Doações */}
+          <button
+            type="button"
+            data-testid="module-card-goal"
+            aria-expanded={activeModule === 'goal'}
+            onClick={() => openModule('goal')}
+            className={`rounded-xl border p-4 flex flex-col gap-2.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+              activeModule === 'goal'
+                ? 'bg-zinc-900 border-emerald-500/50'
+                : 'bg-[#0B0D10] border-white/[0.07] hover:border-white/20'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-sm font-semibold text-zinc-100">
+                <Trophy className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+                Meta de Doações
               </span>
               <span
-                data-testid="goal-percent-label"
-                className="font-mono tabular-nums text-emerald-300 font-semibold shrink-0"
+                className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
+                  donationGoal.enabled
+                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                    : 'bg-zinc-900 border-white/[0.08] text-zinc-400'
+                }`}
               >
-                {progress.percentLabel}
+                {donationGoal.enabled ? progress.percentLabel : 'Pausada'}
               </span>
             </div>
-            <progress
-              aria-label="Progresso da meta de doações"
-              value={progress.percent}
-              max={100}
-              className="w-full h-2.5 rounded-full overflow-hidden accent-emerald-500 [&::-webkit-progress-bar]:bg-zinc-800 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:bg-emerald-500 [&::-webkit-progress-value]:rounded-full [&::-moz-progress-bar]:bg-emerald-500"
-            />
-            <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-zinc-400">
-              <span data-testid="goal-current-label">{progress.currentLabel}</span>
-              <span>Objetivo: {progress.targetLabel}</span>
+            <p className="text-xs text-zinc-400 truncate">
+              {progress.currentLabel} / {progress.targetLabel}
+            </p>
+            <div className="flex items-center justify-between text-[11px] text-zinc-400 pt-1 border-t border-white/[0.05]">
+              <span className="truncate">{donationGoal.title || 'Meta da Live'}</span>
+              <span className="inline-flex items-center gap-1 text-zinc-200 font-medium shrink-0">
+                <Settings2 className="w-3 h-3" aria-hidden="true" />
+                {activeModule === 'goal' ? 'Editando' : 'Configurar'}
+              </span>
             </div>
-          </div>
+          </button>
 
-          <label className="flex flex-col gap-1">
-            <span className="text-xs text-zinc-400">Título da Meta (vai para {'{{meta}}'})</span>
-            <input
-              type="text"
-              aria-label="Título da meta de doações"
-              value={donationGoal.title}
-              onChange={(e) => onUpdateDonationGoal({ title: e.target.value })}
-              className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
-            />
-          </label>
-
-          <div className="grid grid-cols-2 gap-3">
-            <label className="flex flex-col gap-1">
-              <span className="text-xs text-zinc-400">Arrecadado (R$)</span>
-              <input
-                type="number"
-                aria-label="Valor arrecadado da meta"
-                min={0}
-                step={5}
-                value={donationGoal.currentBrl}
-                onChange={(e) =>
-                  onUpdateDonationGoal({ currentBrl: Math.max(0, Number(e.target.value) || 0) })
-                }
-                className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
-              />
-            </label>
-
-            <label className="flex flex-col gap-1">
-              <span className="text-xs text-zinc-400">Objetivo (R$)</span>
-              <input
-                type="number"
-                aria-label="Valor objetivo da meta"
-                min={1}
-                step={10}
-                value={donationGoal.targetBrl}
-                onChange={(e) =>
-                  onUpdateDonationGoal({ targetBrl: Math.max(1, Number(e.target.value) || 1) })
-                }
-                className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {[10, 25, 50].map((val) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() =>
-                  onUpdateDonationGoal({ currentBrl: donationGoal.currentBrl + val })
-                }
-                className="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-xs font-mono text-emerald-300 hover:bg-zinc-800 cursor-pointer"
-              >
-                +R$ {val}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => onUpdateDonationGoal({ currentBrl: 0 })}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-xs text-zinc-400 hover:text-white cursor-pointer ml-auto"
-            >
-              <RotateCcw className="w-3 h-3" aria-hidden="true" />
-              <span>Zerar</span>
-            </button>
-          </div>
-
-          <div className="rounded-lg bg-[#0B0D10] border border-white/[0.06] p-3 flex items-center justify-between gap-3 text-[11px] text-zinc-400">
-            <span className="inline-flex items-center gap-1.5 shrink-0">
-              <Layers className="w-3.5 h-3.5 text-zinc-400 shrink-0" aria-hidden="true" />
-              Token ativo: <code className="text-emerald-300 font-mono">{'{{meta}}'}</code>
-            </span>
-            <span className="font-mono text-zinc-300 truncate min-w-0 text-right">{progress.summary}</span>
-          </div>
-        </section>
-
-        {/* Coluna Direita: Alertas de Chat & Disparador */}
-        <section
-          aria-label="Gerenciar Alertas de Chat"
-          className="lg:col-span-7 rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Bell className="w-4 h-4 text-rose-400" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-zinc-100">Alertas de Chat &amp; Live</h2>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                aria-pressed={chatAlertConfig.enabled}
-                onClick={() =>
-                  onUpdateChatAlertConfig({ enabled: !chatAlertConfig.enabled })
-                }
-                className={`px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
+          {/* Card 3: Alertas de Chat & Live */}
+          <button
+            type="button"
+            data-testid="module-card-alerts"
+            aria-expanded={activeModule === 'alerts'}
+            onClick={() => openModule('alerts')}
+            className={`rounded-xl border p-4 flex flex-col gap-2.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+              activeModule === 'alerts'
+                ? 'bg-zinc-900 border-rose-500/50'
+                : 'bg-[#0B0D10] border-white/[0.07] hover:border-white/20'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-sm font-semibold text-zinc-100">
+                <Bell className="w-4 h-4 text-rose-400" aria-hidden="true" />
+                Alertas &amp; Chat
+              </span>
+              <span
+                className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
                   chatAlertConfig.enabled
                     ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
                     : 'bg-zinc-900 border-white/[0.08] text-zinc-400'
                 }`}
               >
-                {chatAlertConfig.enabled ? 'Alertas Ativos' : 'Alertas Pausados'}
-              </button>
-              <button
-                type="button"
-                aria-pressed={chatAlertConfig.showInCanvas}
-                onClick={() =>
-                  onUpdateChatAlertConfig({ showInCanvas: !chatAlertConfig.showInCanvas })
-                }
-                className={`px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
-                  chatAlertConfig.showInCanvas
-                    ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
-                    : 'bg-zinc-900 border-white/[0.08] text-zinc-400'
-                }`}
-              >
-                Banner no Canvas
-              </button>
-              <button
-                type="button"
-                aria-pressed={chatAlertConfig.soundAlert}
-                onClick={() =>
-                  onUpdateChatAlertConfig({ soundAlert: !chatAlertConfig.soundAlert })
-                }
-                className={`px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
-                  chatAlertConfig.soundAlert
-                    ? 'bg-zinc-800 border-white/20 text-zinc-100'
-                    : 'bg-zinc-900 border-white/[0.08] text-zinc-400'
-                }`}
-              >
-                Som de Alerta
-              </button>
+                {chatAlertConfig.enabled ? 'Ativos' : 'Pausados'}
+              </span>
             </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="flex flex-col gap-1">
-              <span className="text-xs text-zinc-400">
-                Duração do Banner ({chatAlertConfig.durationSec}s)
+            <p className="text-xs text-zinc-400 truncate">
+              {alerts.length} alerta(s) no histórico · {chatAlertConfig.durationSec}s na tela
+            </p>
+            <div className="flex items-center justify-between text-[11px] text-zinc-400 pt-1 border-t border-white/[0.05]">
+              <span>Banner + Som + Testes</span>
+              <span className="inline-flex items-center gap-1 text-zinc-200 font-medium">
+                <Settings2 className="w-3 h-3" aria-hidden="true" />
+                {activeModule === 'alerts' ? 'Editando' : 'Configurar'}
               </span>
-              <input
-                type="range"
-                aria-label="Duração do banner de alerta em segundos"
-                min={2}
-                max={12}
-                value={chatAlertConfig.durationSec}
-                onChange={(e) =>
-                  onUpdateChatAlertConfig({ durationSec: Number(e.target.value) })
-                }
-                className="accent-rose-500 cursor-pointer"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-xs text-zinc-400">
-                Doação mínima p/ alerta ({formatBrl(chatAlertConfig.minDonationBrl)})
-              </span>
-              <input
-                type="range"
-                aria-label="Valor mínimo de doação para alerta"
-                min={1}
-                max={50}
-                value={chatAlertConfig.minDonationBrl}
-                onChange={(e) =>
-                  onUpdateChatAlertConfig({ minDonationBrl: Number(e.target.value) })
-                }
-                className="accent-rose-500 cursor-pointer"
-              />
-            </label>
-          </div>
+            </div>
+          </button>
+        </div>
 
-          <form
-            onSubmit={handleSubmitAlert}
-            className="rounded-lg bg-[#0B0D10] border border-white/[0.06] p-3.5 space-y-3"
+        {/* Submenu aberto para o módulo selecionado */}
+        {activeModule === 'encoder' && (
+          <div
+            data-testid="streamer-submenu-encoder"
+            className="rounded-xl bg-[#0B0D10] border border-white/15 p-5 flex flex-col gap-4 shadow-xl"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-zinc-200">
-                Disparar / Registrar Alerta (atualiza {'{{ultimo_alerta}}'} e Meta)
-              </span>
+            <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
+              <div className="flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-rose-400" aria-hidden="true" />
+                <h3 className="text-sm font-semibold text-zinc-100">
+                  Configurar Qualidade &amp; Encoder da Transmissão
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveModule(null)}
+                aria-label="Fechar submenu de encoder"
+                className="p-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <select
-                aria-label="Tipo do alerta"
-                value={alertType}
-                onChange={(e) => setAlertType(e.target.value as StreamerAlertType)}
-                className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs text-zinc-100"
-              >
-                {Object.entries(ALERT_TYPE_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-zinc-400">Encoder de Vídeo</span>
+                <select
+                  aria-label="Encoder da transmissão"
+                  disabled={isStreamingLive}
+                  value={encoderDraft.encoder}
+                  onChange={(e) =>
+                    setEncoderDraft({ ...encoderDraft, encoder: e.target.value as StreamEncoder })
+                  }
+                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs text-zinc-100"
+                >
+                  <option value="h264_nvenc">NVIDIA NVENC (H.264 GPU)</option>
+                  <option value="h264_qsv">Intel QuickSync (QSV)</option>
+                  <option value="h264_amf">AMD Radeon AMF (H.264)</option>
+                  <option value="h264_videotoolbox">Apple VideoToolbox</option>
+                  <option value="libx264">CPU x264 (Compatibilidade)</option>
+                </select>
+              </label>
 
-              <input
-                type="text"
-                aria-label="Nome do espectador"
-                placeholder="Nome no chat"
-                value={author}
-                onChange={(e) => setAuthor(e.target.value)}
-                className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs text-zinc-100"
-              />
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-zinc-400">Resolução da Live</span>
+                <select
+                  aria-label="Resolução da live"
+                  disabled={isStreamingLive}
+                  value={encoderDraft.resolution}
+                  onChange={(e) =>
+                    setEncoderDraft({
+                      ...encoderDraft,
+                      resolution: e.target.value as StreamBroadcastConfig['resolution'],
+                    })
+                  }
+                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs text-zinc-100"
+                >
+                  <option value="1920x1080">1920×1080 (Full HD)</option>
+                  <option value="1280x720">1280×720 (HD)</option>
+                  <option value="2560x1440">2560×1440 (QuadHD)</option>
+                </select>
+              </label>
 
-              {alertType === 'donation' ? (
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-zinc-400">FPS</span>
+                  <select
+                    aria-label="FPS da transmissão"
+                    disabled={isStreamingLive}
+                    value={encoderDraft.fps}
+                    onChange={(e) =>
+                      setEncoderDraft({
+                        ...encoderDraft,
+                        fps: Number(e.target.value) as StreamBroadcastConfig['fps'],
+                      })
+                    }
+                    className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2 py-2 text-xs text-zinc-100"
+                  >
+                    <option value={60}>60 fps</option>
+                    <option value={30}>30 fps</option>
+                    <option value={120}>120 fps</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-zinc-400">Áudio AAC</span>
+                  <select
+                    aria-label="Bitrate de áudio AAC"
+                    disabled={isStreamingLive}
+                    value={encoderDraft.audioBitrateKbps}
+                    onChange={(e) =>
+                      setEncoderDraft({
+                        ...encoderDraft,
+                        audioBitrateKbps: Number(
+                          e.target.value
+                        ) as StreamBroadcastConfig['audioBitrateKbps'],
+                      })
+                    }
+                    className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2 py-2 text-xs text-zinc-100"
+                  >
+                    <option value={160}>160 kbps</option>
+                    <option value={256}>256 kbps</option>
+                    <option value={320}>320 kbps</option>
+                  </select>
+                </label>
+              </div>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-zinc-400">
+                  Bitrate Vídeo ({encoderDraft.bitrateKbps} kbps)
+                </span>
                 <input
                   type="number"
-                  aria-label="Valor da doação em reais"
-                  min={1}
-                  value={amountBrl}
-                  onChange={(e) => setAmountBrl(Number(e.target.value))}
-                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs font-mono text-zinc-100"
+                  aria-label="Bitrate de vídeo em kbps"
+                  disabled={isStreamingLive}
+                  min={1500}
+                  max={50000}
+                  step={500}
+                  value={encoderDraft.bitrateKbps}
+                  onChange={(e) =>
+                    setEncoderDraft({
+                      ...encoderDraft,
+                      bitrateKbps: Math.max(1500, Math.min(50000, Number(e.target.value) || 6000)),
+                    })
+                  }
+                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100"
                 />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-5 text-xs text-zinc-300">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={encoderDraft.includeOverlays}
+                  onChange={(e) =>
+                    setEncoderDraft({ ...encoderDraft, includeOverlays: e.target.checked })
+                  }
+                  className="accent-rose-500 rounded cursor-pointer"
+                />
+                <span>Enviar Overlays na Live</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  disabled={isStreamingLive}
+                  checked={encoderDraft.recordBackup}
+                  onChange={(e) =>
+                    setEncoderDraft({ ...encoderDraft, recordBackup: e.target.checked })
+                  }
+                  className="accent-rose-500 rounded cursor-pointer"
+                />
+                <span>Gravar cópia local junto</span>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+              <button
+                type="button"
+                data-testid="reset-encoder-draft-btn"
+                disabled={isStreamingLive}
+                onClick={() => setEncoderDraft({ ...DEFAULT_STREAM_BROADCAST_CONFIG })}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-xs text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-45 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Redefinir Padrão</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="cancel-module-submenu"
+                  onClick={() => setActiveModule(null)}
+                  className="px-3.5 py-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-xs text-zinc-300 hover:text-white cursor-pointer"
+                >
+                  Ocultar
+                </button>
+                <button
+                  type="button"
+                  data-testid="save-module-submenu"
+                  onClick={saveAndCloseModule}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Salvar e Ocultar</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeModule === 'goal' && (
+          <div
+            data-testid="streamer-submenu-goal"
+            className="rounded-xl bg-[#0B0D10] border border-white/15 p-5 flex flex-col gap-4 shadow-xl"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
+              <div className="flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+                <h3 className="text-sm font-semibold text-zinc-100">
+                  Configurar Meta de Doações
+                </h3>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-pressed={goalDraft.enabled}
+                  onClick={() => setGoalDraft({ ...goalDraft, enabled: !goalDraft.enabled })}
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer transition-colors ${
+                    goalDraft.enabled
+                      ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                      : 'bg-zinc-900 border-white/[0.08] text-zinc-400'
+                  }`}
+                >
+                  {goalDraft.enabled ? 'Meta Ativa' : 'Meta Pausada'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveModule(null)}
+                  aria-label="Fechar submenu de meta"
+                  className="p-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-lg bg-[#12151B] border border-white/[0.06] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-zinc-200 truncate">
+                  {goalDraft.title || 'Meta de Doações'}
+                </span>
+                <span
+                  data-testid="goal-percent-label"
+                  className="font-mono tabular-nums text-emerald-300 font-semibold shrink-0"
+                >
+                  {draftProgress.percentLabel}
+                </span>
+              </div>
+              <progress
+                aria-label="Progresso da meta de doações"
+                value={draftProgress.percent}
+                max={100}
+                className="w-full h-2.5 rounded-full overflow-hidden accent-emerald-500 [&::-webkit-progress-bar]:bg-zinc-800 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:bg-emerald-500 [&::-webkit-progress-value]:rounded-full [&::-moz-progress-bar]:bg-emerald-500"
+              />
+              <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-zinc-400">
+                <span data-testid="goal-current-label">{draftProgress.currentLabel}</span>
+                <span>Objetivo: {draftProgress.targetLabel}</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <label className="md:col-span-2 flex flex-col gap-1">
+                <span className="text-xs text-zinc-400">Título da Meta (vai para &#123;&#123;meta&#125;&#125;)</span>
+                <input
+                  type="text"
+                  aria-label="Título da meta de doações"
+                  value={goalDraft.title}
+                  onChange={(e) => setGoalDraft({ ...goalDraft, title: e.target.value })}
+                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-zinc-400">Arrecadado (R$)</span>
+                <input
+                  type="number"
+                  aria-label="Valor arrecadado da meta"
+                  min={0}
+                  step={5}
+                  value={goalDraft.currentBrl}
+                  onChange={(e) =>
+                    setGoalDraft({
+                      ...goalDraft,
+                      currentBrl: Math.max(0, Number(e.target.value) || 0),
+                    })
+                  }
+                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-zinc-400">Objetivo (R$)</span>
+                <input
+                  type="number"
+                  aria-label="Valor objetivo da meta"
+                  min={1}
+                  step={10}
+                  value={goalDraft.targetBrl}
+                  onChange={(e) =>
+                    setGoalDraft({
+                      ...goalDraft,
+                      targetBrl: Math.max(1, Number(e.target.value) || 1),
+                    })
+                  }
+                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {[10, 25, 50].map((val) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() =>
+                      setGoalDraft({ ...goalDraft, currentBrl: goalDraft.currentBrl + val })
+                    }
+                    className="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-xs font-mono text-emerald-300 hover:bg-zinc-800 cursor-pointer"
+                  >
+                    +R$ {val}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setGoalDraft({ ...goalDraft, currentBrl: 0 })}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-xs text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>Zerar</span>
+                </button>
+              </div>
+
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400">
+                <Layers className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+                Token: <code className="text-emerald-300 font-mono">{'{{meta}}'}</code>
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+              <button
+                type="button"
+                data-testid="reset-goal-draft-btn"
+                onClick={() => setGoalDraft({ ...DEFAULT_DONATION_GOAL })}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-xs text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Redefinir Meta</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="cancel-module-submenu"
+                  onClick={() => setActiveModule(null)}
+                  className="px-3.5 py-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-xs text-zinc-300 hover:text-white cursor-pointer"
+                >
+                  Ocultar
+                </button>
+                <button
+                  type="button"
+                  data-testid="save-module-submenu"
+                  onClick={saveAndCloseModule}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Salvar e Ocultar</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeModule === 'alerts' && (
+          <div
+            data-testid="streamer-submenu-alerts"
+            className="rounded-xl bg-[#0B0D10] border border-white/15 p-5 flex flex-col gap-4 shadow-xl"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
+              <div className="flex items-center gap-2">
+                <Bell className="w-4 h-4 text-rose-400" aria-hidden="true" />
+                <h3 className="text-sm font-semibold text-zinc-100">
+                  Configurar Alertas de Chat &amp; Live
+                </h3>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-pressed={alertConfigDraft.enabled}
+                  onClick={() =>
+                    setAlertConfigDraft({ ...alertConfigDraft, enabled: !alertConfigDraft.enabled })
+                  }
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
+                    alertConfigDraft.enabled
+                      ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                      : 'bg-zinc-900 border-white/[0.08] text-zinc-400'
+                  }`}
+                >
+                  {alertConfigDraft.enabled ? 'Alertas Ativos' : 'Alertas Pausados'}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={alertConfigDraft.showInCanvas}
+                  onClick={() =>
+                    setAlertConfigDraft({
+                      ...alertConfigDraft,
+                      showInCanvas: !alertConfigDraft.showInCanvas,
+                    })
+                  }
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
+                    alertConfigDraft.showInCanvas
+                      ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                      : 'bg-zinc-900 border-white/[0.08] text-zinc-400'
+                  }`}
+                >
+                  Banner no Canvas
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={alertConfigDraft.soundAlert}
+                  onClick={() =>
+                    setAlertConfigDraft({
+                      ...alertConfigDraft,
+                      soundAlert: !alertConfigDraft.soundAlert,
+                    })
+                  }
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
+                    alertConfigDraft.soundAlert
+                      ? 'bg-zinc-800 border-white/20 text-zinc-100'
+                      : 'bg-zinc-900 border-white/[0.08] text-zinc-400'
+                  }`}
+                >
+                  Som de Alerta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveModule(null)}
+                  aria-label="Fechar submenu de alertas"
+                  className="p-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-zinc-400">
+                  Duração do Banner ({alertConfigDraft.durationSec}s)
+                </span>
+                <input
+                  type="range"
+                  aria-label="Duração do banner de alerta em segundos"
+                  min={2}
+                  max={12}
+                  value={alertConfigDraft.durationSec}
+                  onChange={(e) =>
+                    setAlertConfigDraft({
+                      ...alertConfigDraft,
+                      durationSec: Number(e.target.value),
+                    })
+                  }
+                  className="accent-rose-500 cursor-pointer"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-zinc-400">
+                  Doação mínima p/ alerta ({formatBrl(alertConfigDraft.minDonationBrl)})
+                </span>
+                <input
+                  type="range"
+                  aria-label="Valor mínimo de doação para alerta"
+                  min={1}
+                  max={50}
+                  value={alertConfigDraft.minDonationBrl}
+                  onChange={(e) =>
+                    setAlertConfigDraft({
+                      ...alertConfigDraft,
+                      minDonationBrl: Number(e.target.value),
+                    })
+                  }
+                  className="accent-rose-500 cursor-pointer"
+                />
+              </label>
+            </div>
+
+            <form
+              onSubmit={handleSubmitAlert}
+              className="rounded-lg bg-[#12151B] border border-white/[0.06] p-3.5 space-y-3"
+            >
+              <span className="text-xs font-medium text-zinc-200 block">
+                Disparar / Testar Alerta (atualiza {'{{ultimo_alerta}}'} e Meta)
+              </span>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <select
+                  aria-label="Tipo do alerta"
+                  value={alertType}
+                  onChange={(e) => setAlertType(e.target.value as StreamerAlertType)}
+                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs text-zinc-100"
+                >
+                  {Object.entries(ALERT_TYPE_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+
+                <input
+                  type="text"
+                  aria-label="Nome do espectador"
+                  placeholder="Nome no chat"
+                  value={author}
+                  onChange={(e) => setAuthor(e.target.value)}
+                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs text-zinc-100"
+                />
+
+                {alertType === 'donation' ? (
+                  <input
+                    type="number"
+                    aria-label="Valor da doação em reais"
+                    min={1}
+                    value={amountBrl}
+                    onChange={(e) => setAmountBrl(Number(e.target.value))}
+                    className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs font-mono text-zinc-100"
+                  />
+                ) : (
+                  <div className="flex items-center text-[11px] text-zinc-500 px-2">
+                    Sem valor monetário
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  aria-label="Mensagem do alerta ou chat"
+                  placeholder="Mensagem exibida no alerta / sobreposição..."
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  className="flex-1 min-w-[200px] bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100"
+                />
+                <button
+                  type="submit"
+                  data-testid="send-custom-alert"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Play className="w-3 h-3 fill-current" aria-hidden="true" />
+                  <span>Disparar Alerta</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="text-[11px] text-zinc-500">Testes rápidos:</span>
+                <button
+                  type="button"
+                  data-testid="quick-test-follow"
+                  onClick={() =>
+                    onTriggerAlert({ type: 'follow', author: 'LucasGamer' })
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                >
+                  <Heart className="w-3 h-3 text-rose-400" aria-hidden="true" />
+                  <span>Testar Follow</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="quick-test-donation"
+                  onClick={() =>
+                    onTriggerAlert({
+                      type: 'donation',
+                      author: 'Mariana_BR',
+                      amountBrl: 20,
+                      message: 'Salve para a live!',
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] text-emerald-300 hover:bg-zinc-800 cursor-pointer"
+                >
+                  <Trophy className="w-3 h-3" aria-hidden="true" />
+                  <span>Testar Doação R$ 20</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onTriggerAlert({
+                      type: 'chat',
+                      author: 'Pedro99',
+                      message: 'Que qualidade absurda nessa captura!',
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                >
+                  <MessageSquare className="w-3 h-3 text-sky-400" aria-hidden="true" />
+                  <span>Testar Chat</span>
+                </button>
+              </div>
+            </form>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-semibold text-zinc-300">
+                  Histórico de Alertas ({alerts.length})
+                </h4>
+                {alerts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onClearAlerts}
+                    className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-rose-300 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" aria-hidden="true" />
+                    <span>Limpar histórico</span>
+                  </button>
+                )}
+              </div>
+
+              {alerts.length === 0 ? (
+                <p className="text-xs text-zinc-500 py-3 text-center rounded-lg bg-[#12151B] border border-white/[0.05]">
+                  Nenhum alerta disparado ainda.
+                </p>
               ) : (
-                <div className="flex items-center text-[11px] text-zinc-500 px-2">
-                  Sem valor monetário
+                <div
+                  data-testid="streamer-alerts-list"
+                  className="max-h-44 overflow-y-auto space-y-1.5 pr-1"
+                >
+                  {alerts.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-3 rounded-lg bg-[#12151B] border border-white/[0.06] px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <span
+                          className={`inline-block text-[10px] font-mono uppercase px-1.5 py-0.5 rounded mr-2 ${
+                            item.type === 'donation'
+                              ? 'bg-emerald-500/15 text-emerald-300'
+                              : item.type === 'sub'
+                              ? 'bg-amber-500/15 text-amber-300'
+                              : item.type === 'chat'
+                              ? 'bg-sky-500/15 text-sky-300'
+                              : 'bg-rose-500/15 text-rose-300'
+                          }`}
+                        >
+                          {ALERT_TYPE_LABELS[item.type]}
+                        </span>
+                        <span className="text-zinc-200">{formatStreamerAlertText(item)}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onReplayAlert(item)}
+                        className="px-2 py-1 rounded bg-zinc-900 border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white shrink-0 cursor-pointer"
+                      >
+                        Re-exibir
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                aria-label="Mensagem do alerta ou chat"
-                placeholder="Mensagem exibida no alerta / sobreposição..."
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                className="flex-1 min-w-[200px] bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100"
-              />
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
               <button
-                type="submit"
-                data-testid="send-custom-alert"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer"
+                type="button"
+                data-testid="reset-alerts-draft-btn"
+                onClick={() => setAlertConfigDraft({ ...DEFAULT_CHAT_ALERT_CONFIG })}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-xs text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer"
               >
-                <Play className="w-3 h-3 fill-current" aria-hidden="true" />
-                <span>Disparar Alerta</span>
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Redefinir Padrão</span>
               </button>
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="text-[11px] text-zinc-500">Testes rápidos:</span>
-              <button
-                type="button"
-                data-testid="quick-test-follow"
-                onClick={() =>
-                  onTriggerAlert({ type: 'follow', author: 'LucasGamer' })
-                }
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] text-zinc-200 hover:bg-zinc-800 cursor-pointer"
-              >
-                <Heart className="w-3 h-3 text-rose-400" aria-hidden="true" />
-                <span>Testar Follow</span>
-              </button>
-              <button
-                type="button"
-                data-testid="quick-test-donation"
-                onClick={() =>
-                  onTriggerAlert({
-                    type: 'donation',
-                    author: 'Mariana_BR',
-                    amountBrl: 20,
-                    message: 'Salve para a live!',
-                  })
-                }
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] text-emerald-300 hover:bg-zinc-800 cursor-pointer"
-              >
-                <Trophy className="w-3 h-3" aria-hidden="true" />
-                <span>Testar Doação R$ 20</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onTriggerAlert({
-                    type: 'chat',
-                    author: 'Pedro99',
-                    message: 'Que qualidade absurda nessa captura!',
-                  })
-                }
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] text-zinc-200 hover:bg-zinc-800 cursor-pointer"
-              >
-                <MessageSquare className="w-3 h-3 text-sky-400" aria-hidden="true" />
-                <span>Testar Chat</span>
-              </button>
-            </div>
-          </form>
-
-          {/* Fila / Histórico de Alertas */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold text-zinc-300">
-                Histórico de Alertas ({alerts.length})
-              </h3>
-              {alerts.length > 0 && (
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={onClearAlerts}
-                  className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-rose-300 cursor-pointer"
+                  data-testid="cancel-module-submenu"
+                  onClick={() => setActiveModule(null)}
+                  className="px-3.5 py-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-xs text-zinc-300 hover:text-white cursor-pointer"
                 >
-                  <Trash2 className="w-3 h-3" aria-hidden="true" />
-                  <span>Limpar histórico</span>
+                  Ocultar
                 </button>
-              )}
-            </div>
-
-            {alerts.length === 0 ? (
-              <p className="text-xs text-zinc-500 py-4 text-center rounded-lg bg-[#0B0D10] border border-white/[0.05]">
-                Nenhum alerta disparado ainda. Use os botões acima para testar na tela.
-              </p>
-            ) : (
-              <div
-                data-testid="streamer-alerts-list"
-                className="max-h-52 overflow-y-auto space-y-1.5 pr-1"
-              >
-                {alerts.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between gap-3 rounded-lg bg-[#0B0D10] border border-white/[0.06] px-3 py-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <span
-                        className={`inline-block text-[10px] font-mono uppercase px-1.5 py-0.5 rounded mr-2 ${
-                          item.type === 'donation'
-                            ? 'bg-emerald-500/15 text-emerald-300'
-                            : item.type === 'sub'
-                            ? 'bg-amber-500/15 text-amber-300'
-                            : item.type === 'chat'
-                            ? 'bg-sky-500/15 text-sky-300'
-                            : 'bg-rose-500/15 text-rose-300'
-                        }`}
-                      >
-                        {ALERT_TYPE_LABELS[item.type]}
-                      </span>
-                      <span className="text-zinc-200">{formatStreamerAlertText(item)}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onReplayAlert(item)}
-                      title="Re-exibir este alerta na tela"
-                      className="px-2 py-1 rounded bg-zinc-900 border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white shrink-0 cursor-pointer"
-                    >
-                      Re-exibir
-                    </button>
-                  </div>
-                ))}
+                <button
+                  type="button"
+                  data-testid="save-module-submenu"
+                  onClick={saveAndCloseModule}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Salvar e Ocultar</span>
+                </button>
               </div>
-            )}
+            </div>
           </div>
-        </section>
-      </div>
+        )}
+      </section>
     </div>
   );
 };

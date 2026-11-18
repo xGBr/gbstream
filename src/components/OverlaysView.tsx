@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type { CaptureTelemetry, TextOverlay } from '../types/studio';
-import { resolveOverlayTokens } from '../utils/studioLogic';
+import { DEFAULT_OVERLAYS } from '../utils/defaultState';
+import {
+  buildDefaultOverlayResetPatch,
+  resolveOverlayTokens,
+} from '../utils/studioLogic';
 
 interface OverlaysViewProps {
   overlays: TextOverlay[];
@@ -11,12 +15,15 @@ interface OverlaysViewProps {
   onAddOverlay: (overlay: TextOverlay) => void;
   onUpdateOverlay: (id: string, patch: Partial<TextOverlay>) => void;
   onDeleteOverlay: (id: string) => void;
+  onResetAllOverlays: () => void;
 }
 
 const TOKENS = [
   { token: '{{uptime}}', label: 'Tempo de Sessão' },
   { token: '{{fps}}', label: 'FPS' },
   { token: '{{bitrate}}', label: 'Bitrate' },
+  { token: '{{cpu}}', label: 'CPU %' },
+  { token: '{{ram}}', label: 'Memória %' },
   { token: '{{meta}}', label: 'Meta de Doações' },
   { token: '{{meta_pct}}', label: '% da Meta' },
   { token: '{{ultimo_alerta}}', label: 'Último Alerta' },
@@ -30,6 +37,7 @@ export const OverlaysView: React.FC<OverlaysViewProps> = ({
   onAddOverlay,
   onUpdateOverlay,
   onDeleteOverlay,
+  onResetAllOverlays,
 }) => {
   const [selectedId, setSelectedId] = useState<string>(overlays[0]?.id ?? '');
   const selected = overlays.find((o) => o.id === selectedId) ?? overlays[0] ?? null;
@@ -64,7 +72,17 @@ export const OverlaysView: React.FC<OverlaysViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="reset-all-overlays-btn"
+            onClick={onResetAllOverlays}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-900 border border-white/[0.1] text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Redefinir Todas</span>
+          </button>
+
           <button
             type="button"
             onClick={onToggleOverlaysHidden}
@@ -215,6 +233,26 @@ export const OverlaysView: React.FC<OverlaysViewProps> = ({
               </div>
 
               <div className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="md:col-span-2 flex items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
+                  <span className="text-xs font-semibold text-zinc-200">
+                    Propriedades da Camada
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="reset-selected-overlay-btn"
+                    onClick={() =>
+                      onUpdateOverlay(
+                        selected.id,
+                        buildDefaultOverlayResetPatch(selected, DEFAULT_OVERLAYS)
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    <span>Redefinir Camada</span>
+                  </button>
+                </div>
+
                 <label className="flex flex-col gap-1">
                   <span className="text-xs text-zinc-400">Nome da Camada</span>
                   <input

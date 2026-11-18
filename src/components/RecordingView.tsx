@@ -3,6 +3,7 @@ import {
   Circle,
   Download,
   FolderOpen,
+  RotateCcw,
   Square,
   Trash2,
 } from 'lucide-react';
@@ -33,6 +34,10 @@ interface RecordingViewProps {
   onDirectoryHandleSelected: (handle: FileSystemDirectoryHandle, dirName: string) => void;
   onToggleRecording: () => void;
   onDeleteSession: (id: string) => void;
+  onResetCaptureProfile: () => void;
+  onResetRecordingPaths: () => void;
+  onResetRecordingQuality: () => void;
+  onResetAllRecording: () => void;
 }
 
 interface DirectoryPickerWindow extends Window {
@@ -73,6 +78,10 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
   onDirectoryHandleSelected,
   onToggleRecording,
   onDeleteSession,
+  onResetCaptureProfile,
+  onResetRecordingPaths,
+  onResetRecordingQuality,
+  onResetAllRecording,
 }) => {
   const [pickerFeedback, setPickerFeedback] = useState<string | null>(null);
   const validation = validateRecordingConfig(config);
@@ -137,7 +146,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
           {isRecording && (
             <div className="text-right">
               <span className="block text-xs font-mono tabular-nums text-rose-400">
@@ -148,6 +157,17 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
               </span>
             </div>
           )}
+
+          <button
+            type="button"
+            data-testid="reset-all-recording-btn"
+            disabled={isRecording}
+            onClick={onResetAllRecording}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 border border-white/[0.1] text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Redefinir Tudo</span>
+          </button>
 
           <button
             type="button"
@@ -186,8 +206,25 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
       {/* Perfil de Captura USB */}
       <section
         aria-label="Perfil de Captura da Placa de Vídeo"
-        className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 grid grid-cols-1 md:grid-cols-3 gap-4"
+        className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-4"
       >
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-sm font-semibold text-zinc-100">
+            Perfil de Captura da Placa de Vídeo
+          </h2>
+          <button
+            type="button"
+            data-testid="reset-capture-profile-btn"
+            disabled={isRecording}
+            onClick={onResetCaptureProfile}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" aria-hidden="true" />
+            <span>Redefinir</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <label className="flex flex-col gap-1.5">
           <span className="text-xs text-zinc-400">Resolução de Captura</span>
           <select
@@ -246,6 +283,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
             <option value="MJPEG">MJPEG (Compatibilidade USB)</option>
           </select>
         </label>
+        </div>
       </section>
 
       {/* Diretório de Destino + Formato MP4/MKV */}
@@ -254,9 +292,21 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
           aria-label="Diretório de destino e nomenclatura"
           className="lg:col-span-7 rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-5"
         >
-          <h2 className="font-display text-base font-semibold text-zinc-100">
-            Diretório de Destino e Arquivo
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-base font-semibold text-zinc-100">
+              Diretório de Destino e Arquivo
+            </h2>
+            <button
+              type="button"
+              data-testid="reset-recording-paths-btn"
+              disabled={isRecording}
+              onClick={onResetRecordingPaths}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" aria-hidden="true" />
+              <span>Redefinir</span>
+            </button>
+          </div>
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor="recording-output-dir" className="text-xs text-zinc-400">
@@ -345,9 +395,21 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
           className="lg:col-span-5 rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-5"
         >
           <div>
-            <h2 className="font-display text-base font-semibold text-zinc-100 mb-3">
-              Formato do Arquivo
-            </h2>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h2 className="font-display text-base font-semibold text-zinc-100">
+                Formato do Arquivo
+              </h2>
+              <button
+                type="button"
+                data-testid="reset-recording-quality-btn"
+                disabled={isRecording}
+                onClick={onResetRecordingQuality}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <span>Redefinir</span>
+              </button>
+            </div>
             <div className="grid grid-cols-1 gap-3">
               {FORMAT_OPTIONS.map((fmt) => {
                 const active = config.format === fmt.id;
