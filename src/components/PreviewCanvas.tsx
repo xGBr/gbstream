@@ -20,6 +20,7 @@ import type {
   ImageAdjustmentConfig,
   ImagePresetId,
   RecordingConfig,
+  StreamerAlertType,
   TextOverlay,
   VideoFitMode,
 } from '../types/studio';
@@ -49,10 +50,18 @@ interface PreviewCanvasProps {
   audioDelayMs: number;
   selectedAudioInputId: string;
   audioOutputId: string;
+  shareEnabled: boolean;
+  shareOutputId: string;
+  shareGain: number;
   overlaysHidden: boolean;
   hdrEnabled: boolean;
   hdrSupport: { supported: boolean; label: string };
   imageConfig: ImageAdjustmentConfig;
+  activeBannerAlert?: {
+    text: string;
+    type: StreamerAlertType;
+    expiresAtMs: number;
+  } | null;
   onChangeFitMode: (mode: VideoFitMode) => void;
   onChangeImageConfig: (next: ImageAdjustmentConfig) => void;
   onChangeHdmiGain: (val: number) => void;
@@ -85,10 +94,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   audioDelayMs,
   selectedAudioInputId,
   audioOutputId,
+  shareEnabled,
+  shareOutputId,
+  shareGain,
   overlaysHidden,
   hdrEnabled,
   hdrSupport,
   imageConfig,
+  activeBannerAlert,
   onChangeFitMode,
   onChangeImageConfig,
   onChangeHdmiGain,
@@ -106,12 +119,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const monitorAudioRef = useRef<HTMLAudioElement | null>(null);
+  const shareAudioRef = useRef<HTMLAudioElement | null>(null);
   const videoStreamRef = useRef<MediaStream | null>(null);
   const audioStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
+  const shareGainNodeRef = useRef<GainNode | null>(null);
   const delayNodeRef = useRef<DelayNode | null>(null);
   const destAudioStreamRef = useRef<MediaStream | null>(null);
+  const shareDestStreamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const hudTimerRef = useRef<number | null>(null);
@@ -158,33 +174,50 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     return resolveCanvasDimensions(captureProfile.resolution, nativeDisplay);
   }, [isFullscreen, useNativeDisplayRes, captureProfile.resolution, nativeDisplay]);
 
-  const applyMonitorSink = useCallback(async (sinkId: string) => {
-    const audioEl = monitorAudioRef.current as
-      | (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> })
-      | null;
-    if (!audioEl) return;
-    if (
-      sinkId &&
-      sinkId !== 'default' &&
-      !sinkId.startsWith('tauri:') &&
-      typeof audioEl.setSinkId === 'function'
-    ) {
-      try {
-        await audioEl.setSinkId(sinkId);
-      } catch {
-        // Fallback silencioso caso o navegador bloqueie alteração dinâmica de sink
+  const applyAudioElementSink = useCallback(
+    async (el: HTMLAudioElement | null, sinkId: string) => {
+      const audioEl = el as
+        | (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> })
+        | null;
+      if (!audioEl) return;
+      if (
+        sinkId &&
+        sinkId !== 'default' &&
+        !sinkId.startsWith('tauri:') &&
+        typeof audioEl.setSinkId === 'function'
+      ) {
+        try {
+          await audioEl.setSinkId(sinkId);
+        } catch {
+          // Fallback silencioso caso o navegador bloqueie alteração dinâmica de sink
+        }
       }
-    }
-  }, []);
+    },
+    []
+  );
 
-  // Atualiza ganho, mudo, sincronia e saída do retorno HDMI em tempo real
+  // Atualiza ganho, mudo, sincronia e saídas (Principal + TeamSpeak/Cabo Virtual) em tempo real
   useEffect(() => {
-    const shouldPlay = hdmiMonitor && !hdmiMuted && hasSignal;
-    const targetGain = shouldPlay ? Math.min(1.5, Math.max(0, hdmiGain / 100)) : 0;
+    const shouldPlayMonitor = hdmiMonitor && !hdmiMuted && hasSignal;
+    const targetMonitorGain = shouldPlayMonitor
+      ? Math.min(1.5, Math.max(0, hdmiGain / 100))
+      : 0;
+
+    const shouldPlayShare = shareEnabled && hasSignal;
+    const targetShareGain = shouldPlayShare
+      ? Math.min(1.5, Math.max(0, shareGain / 100))
+      : 0;
 
     if (gainNodeRef.current && audioCtxRef.current) {
       gainNodeRef.current.gain.setTargetAtTime(
-        targetGain,
+        targetMonitorGain,
+        audioCtxRef.current.currentTime,
+        0.015
+      );
+    }
+    if (shareGainNodeRef.current && audioCtxRef.current) {
+      shareGainNodeRef.current.gain.setTargetAtTime(
+        targetShareGain,
         audioCtxRef.current.currentTime,
         0.015
       );
@@ -198,21 +231,40 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       );
     }
     if (monitorAudioRef.current) {
-      monitorAudioRef.current.muted = !shouldPlay;
+      monitorAudioRef.current.muted = !shouldPlayMonitor;
       monitorAudioRef.current.volume = 1;
-      if (shouldPlay && monitorAudioRef.current.srcObject && monitorAudioRef.current.paused) {
+      if (
+        shouldPlayMonitor &&
+        monitorAudioRef.current.srcObject &&
+        monitorAudioRef.current.paused
+      ) {
         monitorAudioRef.current.play().catch(() => undefined);
       }
     }
-    applyMonitorSink(audioOutputId);
+    if (shareAudioRef.current) {
+      shareAudioRef.current.muted = !shouldPlayShare;
+      shareAudioRef.current.volume = 1;
+      if (
+        shouldPlayShare &&
+        shareAudioRef.current.srcObject &&
+        shareAudioRef.current.paused
+      ) {
+        shareAudioRef.current.play().catch(() => undefined);
+      }
+    }
+    applyAudioElementSink(monitorAudioRef.current, audioOutputId);
+    applyAudioElementSink(shareAudioRef.current, shareOutputId);
   }, [
     hdmiMonitor,
     hdmiMuted,
     hdmiGain,
     audioDelayMs,
     audioOutputId,
+    shareEnabled,
+    shareOutputId,
+    shareGain,
     hasSignal,
-    applyMonitorSink,
+    applyAudioElementSink,
   ]);
 
   const overlaysRef = useRef(overlays);
@@ -222,6 +274,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const effectiveFpsRef = useRef(effectiveFps);
   const deviceStatusRef = useRef(deviceStatus);
   const imageConfigRef = useRef(imageConfig);
+  const activeBannerAlertRef = useRef(activeBannerAlert);
 
   useEffect(() => {
     overlaysRef.current = overlays;
@@ -250,6 +303,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   useEffect(() => {
     imageConfigRef.current = imageConfig;
   }, [imageConfig]);
+
+  useEffect(() => {
+    activeBannerAlertRef.current = activeBannerAlert;
+  }, [activeBannerAlert]);
 
   useEffect(() => {
     if (!showColorPanel) return;
@@ -382,10 +439,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       audioCtxRef.current = null;
     }
     gainNodeRef.current = null;
+    shareGainNodeRef.current = null;
     delayNodeRef.current = null;
     destAudioStreamRef.current = null;
+    shareDestStreamRef.current = null;
     if (monitorAudioRef.current) {
       monitorAudioRef.current.srcObject = null;
+    }
+    if (shareAudioRef.current) {
+      shareAudioRef.current.srcObject = null;
     }
   }, []);
 
@@ -418,7 +480,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       setDevices(videoInputs);
       if (videoInputs.length > 0) {
         const elgato = videoInputs.find((d) =>
-          /elgato|hd60|cam link|game capture/i.test(d.label)
+          /elgato|hd60|game capture|cam link|usb3\.0 video|345f:|0fd9:|avermedia/i.test(d.label)
         );
         const preferred = elgato ? elgato.deviceId : videoInputs[0].deviceId;
         setSelectedDeviceId((prev) =>
@@ -498,38 +560,63 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           await ctx.resume();
         }
         const source = ctx.createMediaStreamSource(aStream);
-        const gain = ctx.createGain();
         const delay = ctx.createDelay(1.0);
+        const gain = ctx.createGain();
+        const shareGainNode = ctx.createGain();
         const dest = ctx.createMediaStreamDestination();
+        const shareDest = ctx.createMediaStreamDestination();
 
-        const shouldPlay = hdmiMonitor && !hdmiMuted;
-        gain.gain.value = shouldPlay ? Math.min(1.5, Math.max(0, hdmiGain / 100)) : 0;
+        const shouldPlayMonitor = hdmiMonitor && !hdmiMuted;
+        const shouldPlayShare = shareEnabled;
         delay.delayTime.value = Math.min(0.5, Math.max(0, audioDelayMs) / 1000);
+        gain.gain.value = shouldPlayMonitor ? Math.min(1.5, Math.max(0, hdmiGain / 100)) : 0;
+        shareGainNode.gain.value = shouldPlayShare
+          ? Math.min(1.5, Math.max(0, shareGain / 100))
+          : 0;
 
-        source.connect(gain);
-        gain.connect(delay);
-        delay.connect(dest);
+        source.connect(delay);
+        delay.connect(gain);
+        gain.connect(dest);
+        delay.connect(shareGainNode);
+        shareGainNode.connect(shareDest);
 
         audioCtxRef.current = ctx;
         gainNodeRef.current = gain;
+        shareGainNodeRef.current = shareGainNode;
         delayNodeRef.current = delay;
         destAudioStreamRef.current = dest.stream;
+        shareDestStreamRef.current = shareDest.stream;
 
         if (monitorAudioRef.current) {
           monitorAudioRef.current.srcObject = dest.stream;
-          monitorAudioRef.current.muted = !shouldPlay;
+          monitorAudioRef.current.muted = !shouldPlayMonitor;
           monitorAudioRef.current.volume = 1;
-          await applyMonitorSink(audioOutputId);
+          await applyAudioElementSink(monitorAudioRef.current, audioOutputId);
           await monitorAudioRef.current.play().catch(() => undefined);
+        }
+        if (shareAudioRef.current) {
+          shareAudioRef.current.srcObject = shareDest.stream;
+          shareAudioRef.current.muted = !shouldPlayShare;
+          shareAudioRef.current.volume = 1;
+          await applyAudioElementSink(shareAudioRef.current, shareOutputId);
+          await shareAudioRef.current.play().catch(() => undefined);
         }
       } catch {
         destAudioStreamRef.current = aStream;
+        shareDestStreamRef.current = aStream;
         if (monitorAudioRef.current) {
           monitorAudioRef.current.srcObject = aStream;
           monitorAudioRef.current.muted = !(hdmiMonitor && !hdmiMuted);
           monitorAudioRef.current.volume = Math.min(1, Math.max(0, hdmiGain / 100));
-          await applyMonitorSink(audioOutputId);
+          await applyAudioElementSink(monitorAudioRef.current, audioOutputId);
           await monitorAudioRef.current.play().catch(() => undefined);
+        }
+        if (shareAudioRef.current) {
+          shareAudioRef.current.srcObject = aStream;
+          shareAudioRef.current.muted = !shareEnabled;
+          shareAudioRef.current.volume = Math.min(1, Math.max(0, shareGain / 100));
+          await applyAudioElementSink(shareAudioRef.current, shareOutputId);
+          await shareAudioRef.current.play().catch(() => undefined);
         }
       }
     },
@@ -541,7 +628,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       hdmiGain,
       audioDelayMs,
       audioOutputId,
-      applyMonitorSink,
+      shareEnabled,
+      shareOutputId,
+      shareGain,
+      applyAudioElementSink,
       onAudioCaptureStatus,
     ]
   );
@@ -759,6 +849,59 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           ctx.fillStyle = ov.textColor;
           ctx.fillText(resolved, x + padX, y + padY);
         }
+      }
+
+      const banner = activeBannerAlertRef.current;
+      if (banner && Date.now() < banner.expiresAtMs) {
+        const badgeLabel =
+          banner.type === 'donation'
+            ? 'DOAÇÃO'
+            : banner.type === 'sub'
+            ? 'NOVO SUB'
+            : banner.type === 'chat'
+            ? 'CHAT'
+            : 'FOLLOW';
+        const accentColor =
+          banner.type === 'donation'
+            ? '#10B981'
+            : banner.type === 'sub'
+            ? '#F59E0B'
+            : banner.type === 'chat'
+            ? '#38BDF8'
+            : '#F43F5E';
+
+        ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+        const textWidth = ctx.measureText(banner.text).width;
+        const boxW = Math.min(920, textWidth + 168);
+        const boxH = 52;
+        const bx = (1280 - boxW) / 2;
+        const by = 28;
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(12, 15, 22, 0.92)';
+        ctx.beginPath();
+        ctx.roundRect(bx, by, boxW, boxH, 12);
+        ctx.fill();
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = accentColor;
+        ctx.beginPath();
+        ctx.roundRect(bx + 12, by + 12, 94, 28, 6);
+        ctx.fill();
+
+        ctx.fillStyle = '#09090B';
+        ctx.font = '700 11px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeLabel, bx + 59, by + 26);
+
+        ctx.fillStyle = '#F4F4F5';
+        ctx.font = '600 17px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(banner.text, bx + 120, by + 27, boxW - 138);
+        ctx.restore();
       }
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1294,9 +1437,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         </div>
       </div>
 
-      {/* Vídeo mudo para leitura de quadros + áudio dedicado Web Audio para saída HDMI/Switch */}
+      {/* Vídeo mudo para leitura de quadros + áudio Web Audio para Fone (Saída 1) e TeamSpeak/Cabo Virtual (Saída 2) */}
       <video ref={videoRef} muted playsInline className="hidden" />
       <audio ref={monitorAudioRef} autoPlay playsInline className="hidden" />
+      <audio ref={shareAudioRef} autoPlay playsInline className="hidden" />
 
       {/* Contêiner aspect-ratio dinâmico com object-fit: cover/contain preenchendo toda a área disponível */}
       <div

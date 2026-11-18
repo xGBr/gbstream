@@ -1,8 +1,11 @@
 import type {
   CaptureProfile,
+  ChatAlertConfig,
+  DonationGoalConfig,
   ImageAdjustmentConfig,
   ImagePresetId,
   RecordingConfig,
+  StreamerAlertEvent,
   TextOverlay,
 } from '../types/studio';
 
@@ -96,6 +99,64 @@ export const DEFAULT_OVERLAYS: TextOverlay[] = [
     textColor: '#FFFFFF',
     bgColor: '#18181B',
     bgOpacity: 0.82,
+  },
+  {
+    id: 'ov-donation-goal',
+    label: 'Meta de Doações',
+    text: '{{meta}}',
+    visible: false,
+    xPercent: 4,
+    yPercent: 18,
+    fontSize: 18,
+    fontFamily: 'Plus Jakarta Sans',
+    textColor: '#ECFDF5',
+    bgColor: '#064E3B',
+    bgOpacity: 0.84,
+  },
+  {
+    id: 'ov-chat-alert',
+    label: 'Último Alerta do Chat',
+    text: '{{ultimo_alerta}}',
+    visible: false,
+    xPercent: 4,
+    yPercent: 74,
+    fontSize: 18,
+    fontFamily: 'Plus Jakarta Sans',
+    textColor: '#FFF1F2',
+    bgColor: '#881337',
+    bgOpacity: 0.86,
+  },
+];
+
+export const DEFAULT_DONATION_GOAL: DonationGoalConfig = {
+  enabled: true,
+  title: 'Meta da Live · Novos Jogos',
+  currentBrl: 120,
+  targetBrl: 500,
+};
+
+export const DEFAULT_CHAT_ALERT_CONFIG: ChatAlertConfig = {
+  enabled: true,
+  showInCanvas: true,
+  soundAlert: true,
+  durationSec: 5,
+  minDonationBrl: 5,
+};
+
+export const DEFAULT_STREAMER_ALERTS: StreamerAlertEvent[] = [
+  {
+    id: 'alert-seed-1',
+    type: 'donation',
+    author: 'Rafael_SP',
+    message: 'Bora zerar hoje!',
+    amountBrl: 25,
+    createdAtMs: 1700000000000,
+  },
+  {
+    id: 'alert-seed-2',
+    type: 'follow',
+    author: 'LunaPlays',
+    createdAtMs: 1699999900000,
   },
 ];
 

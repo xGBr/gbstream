@@ -17,6 +17,9 @@ const TOKENS = [
   { token: '{{uptime}}', label: 'Tempo de Sessão' },
   { token: '{{fps}}', label: 'FPS' },
   { token: '{{bitrate}}', label: 'Bitrate' },
+  { token: '{{meta}}', label: 'Meta de Doações' },
+  { token: '{{meta_pct}}', label: '% da Meta' },
+  { token: '{{ultimo_alerta}}', label: 'Último Alerta' },
 ];
 
 export const OverlaysView: React.FC<OverlaysViewProps> = ({

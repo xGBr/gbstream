@@ -1,7 +1,10 @@
 import type {
   CaptureTelemetry,
+  DonationGoalConfig,
   RecordingConfig,
   RecordingFormat,
+  StreamerAlertEvent,
+  TextOverlay,
 } from '../types/studio';
 
 export interface ValidationResult {
@@ -24,7 +27,12 @@ export function resolveOverlayTokens(
   return template
     .replace(/\{\{uptime\}\}/gi, formatUptime(telemetry.uptimeSec))
     .replace(/\{\{fps\}\}/gi, String(telemetry.fps))
-    .replace(/\{\{bitrate\}\}/gi, `${telemetry.bitrateKbps} kbps`);
+    .replace(/\{\{bitrate\}\}/gi, `${telemetry.bitrateKbps} kbps`)
+    .replace(/\{\{meta\}\}/gi, telemetry.goalSummary ?? 'Meta: R$ 0 / R$ 500 (0%)')
+    .replace(/\{\{meta_pct\}\}/gi, telemetry.goalPercent ?? '0%')
+    .replace(/\{\{meta_valor\}\}/gi, telemetry.goalCurrentBrl ?? 'R$ 0,00')
+    .replace(/\{\{meta_alvo\}\}/gi, telemetry.goalTargetBrl ?? 'R$ 500,00')
+    .replace(/\{\{ultimo_alerta\}\}/gi, telemetry.latestAlertText ?? 'Aguardando alertas do chat');
 }
 
 export function clampOverlayPosition(
@@ -194,7 +202,76 @@ export function snapRefreshRateHz(measuredHz: number): number {
 }
 
 export function isElgatoAudioDevice(label: string): boolean {
-  return /elgato|hd60|game capture|cam link|hdmi/i.test(label);
+  return /elgato|hd60|game capture|cam link|hdmi|usb3\.0 audio|345f:|0fd9:|avermedia|digital audio interface|interface de áudio digital/i.test(
+    label
+  );
+}
+
+export function isVirtualAudioCableDevice(label: string): boolean {
+  return /vb-audio|cable input|cable-\w+ input|voicemeeter|wave link|stream|obs|virtual audio|blackhole|loopback|mixagem estéreo|stereo mix/i.test(
+    label
+  );
+}
+
+export function pickPreferredVirtualOutput<T extends { deviceId: string; label: string }>(
+  outputs: T[]
+): T | undefined {
+  return outputs.find((dev) => isVirtualAudioCableDevice(dev.label));
+}
+
+export function formatBrl(value: number): string {
+  const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
+  return `R$ ${safe.toFixed(2).replace('.', ',')}`;
+}
+
+export function calculateGoalProgress(goal: DonationGoalConfig): {
+  percent: number;
+  percentLabel: string;
+  currentLabel: string;
+  targetLabel: string;
+  summary: string;
+} {
+  const target = Math.max(1, Number(goal.targetBrl) || 1);
+  const current = Math.max(0, Number(goal.currentBrl) || 0);
+  const rawPct = Math.round((current / target) * 100);
+  const percent = Math.min(100, Math.max(0, rawPct));
+  const currentLabel = formatBrl(current);
+  const targetLabel = formatBrl(target);
+  const title = goal.title.trim() || 'Meta de Doações';
+  return {
+    percent,
+    percentLabel: `${rawPct}%`,
+    currentLabel,
+    targetLabel,
+    summary: `${title}: ${currentLabel} / ${targetLabel} (${rawPct}%)`,
+  };
+}
+
+export function formatStreamerAlertText(alert: StreamerAlertEvent): string {
+  const author = alert.author.trim() || 'Espectador';
+  const msg = alert.message?.trim();
+  if (alert.type === 'donation') {
+    const amount = formatBrl(alert.amountBrl ?? 0);
+    return msg ? `${author} doou ${amount}: "${msg}"` : `${author} doou ${amount}!`;
+  }
+  if (alert.type === 'sub') {
+    return msg ? `Novo Sub: ${author} — "${msg}"` : `Novo Sub: ${author}!`;
+  }
+  if (alert.type === 'chat') {
+    return msg ? `${author}: ${msg}` : `${author} enviou mensagem no chat`;
+  }
+  return `Novo Follow: ${author}!`;
+}
+
+export function upsertStreamerOverlayLayer(
+  overlays: TextOverlay[],
+  layer: TextOverlay
+): TextOverlay[] {
+  const exists = overlays.some((ov) => ov.id === layer.id);
+  if (exists) {
+    return overlays.map((ov) => (ov.id === layer.id ? { ...ov, ...layer } : ov));
+  }
+  return [...overlays, layer];
 }
 
 export function detectHdrCompatibility(

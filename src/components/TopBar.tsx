@@ -14,6 +14,7 @@ interface TopBarProps {
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
   { id: 'studio', label: 'Captura USB' },
+  { id: 'streamer', label: 'Modo Streamer' },
   { id: 'overlays', label: 'Sobreposições' },
   { id: 'recording', label: 'Gravação' },
   { id: 'tauri', label: 'Rust & Tauri' },

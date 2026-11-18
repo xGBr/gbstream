@@ -3,19 +3,24 @@ import assert from 'node:assert/strict';
 import {
   buildCanvasFilterString,
   buildRecordingFileName,
+  calculateGoalProgress,
   clampOverlayPosition,
   detectHdrCompatibility,
   detectNativeDisplayResolution,
   estimateRecordingSizeMb,
+  formatStreamerAlertText,
   formatUptime,
   isElgatoAudioDevice,
+  isVirtualAudioCableDevice,
   mapPointerToCanvasPercent,
+  pickPreferredVirtualOutput,
   resolveCanvasDimensions,
   resolveOverlayTokens,
   snapRefreshRateHz,
+  upsertStreamerOverlayLayer,
   validateRecordingConfig,
 } from './studioLogic';
-import type { RecordingConfig } from '../types/studio';
+import type { RecordingConfig, TextOverlay } from '../types/studio';
 
 test('formatUptime formats seconds into HH:MM:SS', () => {
   assert.equal(formatUptime(0), '00:00:00');
@@ -23,13 +28,21 @@ test('formatUptime formats seconds into HH:MM:SS', () => {
   assert.equal(formatUptime(3661), '01:01:01');
 });
 
-test('resolveOverlayTokens replaces capture telemetry tokens', () => {
-  const out = resolveOverlayTokens('HD60 S+ · {{uptime}} · {{fps}} FPS · {{bitrate}}', {
-    uptimeSec: 125,
-    fps: 60,
-    bitrateKbps: 16000,
-  });
-  assert.equal(out, 'HD60 S+ · 00:02:05 · 60 FPS · 16000 kbps');
+test('resolveOverlayTokens replaces capture telemetry and streamer tokens', () => {
+  const out = resolveOverlayTokens(
+    'HD60 S+ · {{uptime}} · {{fps}} FPS · {{meta_pct}} · {{ultimo_alerta}}',
+    {
+      uptimeSec: 125,
+      fps: 60,
+      bitrateKbps: 16000,
+      goalPercent: '40%',
+      latestAlertText: 'Rafael_SP doou R$ 25,00!',
+    }
+  );
+  assert.equal(
+    out,
+    'HD60 S+ · 00:02:05 · 60 FPS · 40% · Rafael_SP doou R$ 25,00!'
+  );
 });
 
 test('clampOverlayPosition keeps coordinates inside safe bounds', () => {
@@ -137,9 +150,66 @@ test('snapRefreshRateHz snaps measured monitor frequencies cleanly', () => {
 
 test('isElgatoAudioDevice and detectHdrCompatibility identify devices and HDR state', () => {
   assert.equal(isElgatoAudioDevice('Áudio Digital (Game Capture HD60 S+)'), true);
+  assert.equal(isElgatoAudioDevice('Interface de áudio digital (USB3.0 Audio) (345f:2131)'), true);
   assert.equal(isElgatoAudioDevice('Microfone (HyperX QuadCast)'), false);
   assert.equal(detectHdrCompatibility(true, true).supported, true);
   assert.equal(detectHdrCompatibility(false, false).supported, false);
+});
+
+test('isVirtualAudioCableDevice and pickPreferredVirtualOutput detect VB-Cable, VoiceMeeter and Wave Link', () => {
+  assert.equal(isVirtualAudioCableDevice('CABLE Input (VB-Audio Virtual Cable)'), true);
+  assert.equal(isVirtualAudioCableDevice('VoiceMeeter Input (VB-Audio VoiceMeeter VAIO)'), true);
+  assert.equal(isVirtualAudioCableDevice('Wave Link Stream (Elgato Wave)'), true);
+  assert.equal(isVirtualAudioCableDevice('Fones de ouvido (EDIFIER W800BT) (Bluetooth)'), false);
+
+  const selected = pickPreferredVirtualOutput([
+    { deviceId: 'default', label: 'Fones de ouvido (EDIFIER W800BT)' },
+    { deviceId: 'vbcable-1', label: 'CABLE Input (VB-Audio Virtual Cable)' },
+  ]);
+  assert.equal(selected?.deviceId, 'vbcable-1');
+});
+
+test('calculateGoalProgress, formatStreamerAlertText and upsertStreamerOverlayLayer work cleanly', () => {
+  const progress = calculateGoalProgress({
+    enabled: true,
+    title: 'Meta Switch 2',
+    currentBrl: 150,
+    targetBrl: 500,
+  });
+  assert.equal(progress.percent, 30);
+  assert.equal(progress.percentLabel, '30%');
+  assert.equal(progress.summary, 'Meta Switch 2: R$ 150,00 / R$ 500,00 (30%)');
+
+  assert.equal(
+    formatStreamerAlertText({
+      id: '1',
+      type: 'donation',
+      author: 'Ana',
+      amountBrl: 20,
+      message: 'Boa live!',
+      createdAtMs: 1,
+    }),
+    'Ana doou R$ 20,00: "Boa live!"'
+  );
+
+  const base: TextOverlay[] = [
+    {
+      id: 'ov-donation-goal',
+      label: 'Meta',
+      text: '{{meta}}',
+      visible: false,
+      xPercent: 4,
+      yPercent: 14,
+      fontSize: 18,
+      fontFamily: 'Plus Jakarta Sans',
+      textColor: '#fff',
+      bgColor: '#000',
+      bgOpacity: 0.8,
+    },
+  ];
+  const updated = upsertStreamerOverlayLayer(base, { ...base[0], visible: true });
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].visible, true);
 });
 
 test('buildCanvasFilterString returns none for neutral and CSS filter string for presets', () => {

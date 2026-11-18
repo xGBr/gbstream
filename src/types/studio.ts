@@ -1,4 +1,4 @@
-export type NavTab = 'studio' | 'overlays' | 'recording' | 'tauri';
+export type NavTab = 'studio' | 'streamer' | 'overlays' | 'recording' | 'tauri';
 
 export type CapturePixelFormat = 'NV12' | 'YUY2' | 'MJPEG';
 
@@ -23,6 +23,42 @@ export interface AudioOutputDevice {
   deviceId: string;
   label: string;
   source?: 'browser' | 'tauri';
+  isVirtualCable?: boolean;
+}
+
+export type ShareAudioMode = 'stream' | 'teamspeak';
+
+export interface ShareAudioConfig {
+  enabled: boolean;
+  mode: ShareAudioMode;
+  outputId: string;
+  gain: number;
+}
+
+export type StreamerAlertType = 'follow' | 'sub' | 'donation' | 'chat';
+
+export interface StreamerAlertEvent {
+  id: string;
+  type: StreamerAlertType;
+  author: string;
+  message?: string;
+  amountBrl?: number;
+  createdAtMs: number;
+}
+
+export interface DonationGoalConfig {
+  enabled: boolean;
+  title: string;
+  currentBrl: number;
+  targetBrl: number;
+}
+
+export interface ChatAlertConfig {
+  enabled: boolean;
+  showInCanvas: boolean;
+  soundAlert: boolean;
+  durationSec: number;
+  minDonationBrl: number;
 }
 
 export interface AudioInputDevice {
@@ -63,6 +99,11 @@ export interface CaptureTelemetry {
   uptimeSec: number;
   fps: number;
   bitrateKbps: number;
+  goalSummary?: string;
+  goalPercent?: string;
+  goalCurrentBrl?: string;
+  goalTargetBrl?: string;
+  latestAlertText?: string;
 }
 
 export type RecordingFormat = 'mp4' | 'mkv';

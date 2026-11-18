@@ -4,31 +4,45 @@ import { OverlaysView } from './components/OverlaysView';
 import { PreviewCanvas } from './components/PreviewCanvas';
 import { RecordingView } from './components/RecordingView';
 import { RustTauriView } from './components/RustTauriView';
+import { StreamerModeView } from './components/StreamerModeView';
 import { TopBar } from './components/TopBar';
 import type {
   AudioInputDevice,
   AudioOutputDevice,
   CaptureProfile,
   CaptureTelemetry,
+  ChatAlertConfig,
+  DonationGoalConfig,
   ImageAdjustmentConfig,
   NavTab,
   RecordingConfig,
   RecordingSession,
+  ShareAudioConfig,
+  StreamerAlertEvent,
+  StreamerAlertType,
   TextOverlay,
   VideoFitMode,
 } from './types/studio';
 import {
   DEFAULT_CAPTURE_PROFILE,
+  DEFAULT_CHAT_ALERT_CONFIG,
+  DEFAULT_DONATION_GOAL,
   DEFAULT_IMAGE_CONFIG,
   DEFAULT_OVERLAYS,
   DEFAULT_RECORDING_CONFIG,
+  DEFAULT_STREAMER_ALERTS,
 } from './utils/defaultState';
 import {
   buildRecordingFileName,
+  calculateGoalProgress,
   detectHdrCompatibility,
   estimateRecordingSizeMb,
+  formatStreamerAlertText,
   isElgatoAudioDevice,
+  isVirtualAudioCableDevice,
+  pickPreferredVirtualOutput,
   snapRefreshRateHz,
+  upsertStreamerOverlayLayer,
   validateRecordingConfig,
 } from './utils/studioLogic';
 
@@ -41,6 +55,10 @@ const STORAGE_KEYS = {
   audioInput: 'pulsecast.audioInput.v1',
   hdrEnabled: 'pulsecast.hdrEnabled.v1',
   imageConfig: 'pulsecast.imageConfig.v1',
+  shareConfig: 'pulsecast.shareConfig.v1',
+  donationGoal: 'pulsecast.donationGoal.v1',
+  chatAlertConfig: 'pulsecast.chatAlertConfig.v1',
+  streamerAlerts: 'pulsecast.streamerAlerts.v1',
 };
 
 function loadSaved<T>(key: string, fallback: T): T {
@@ -93,6 +111,32 @@ export default function App() {
   );
   const [audioOutputStatus, setAudioOutputStatus] = useState<string | null>(null);
   const [isScanningOutputs, setIsScanningOutputs] = useState(false);
+  const [shareConfig, setShareConfig] = useState<ShareAudioConfig>(() => {
+    const saved = loadSaved<Partial<ShareAudioConfig>>(STORAGE_KEYS.shareConfig, {});
+    return {
+      enabled: Boolean(saved.enabled),
+      mode: saved.mode === 'teamspeak' ? 'teamspeak' : 'stream',
+      outputId: saved.outputId ?? '',
+      gain: typeof saved.gain === 'number' ? saved.gain : 85,
+    };
+  });
+
+  // Modo Streamer: Metas de Doações & Alertas de Chat integrados às sobreposições
+  const [donationGoal, setDonationGoal] = useState<DonationGoalConfig>(() =>
+    loadSaved(STORAGE_KEYS.donationGoal, DEFAULT_DONATION_GOAL)
+  );
+  const [chatAlertConfig, setChatAlertConfig] = useState<ChatAlertConfig>(() =>
+    loadSaved(STORAGE_KEYS.chatAlertConfig, DEFAULT_CHAT_ALERT_CONFIG)
+  );
+  const [streamerAlerts, setStreamerAlerts] = useState<StreamerAlertEvent[]>(() =>
+    loadSaved(STORAGE_KEYS.streamerAlerts, DEFAULT_STREAMER_ALERTS)
+  );
+  const [activeBannerAlert, setActiveBannerAlert] = useState<{
+    text: string;
+    type: StreamerAlertType;
+    expiresAtMs: number;
+  } | null>(null);
+  const bannerTimerRef = useRef<number | null>(null);
 
   // Overlays desativados por padrão, Taxa de Quadros do Monitor e HDR
   const [overlaysHidden, setOverlaysHidden] = useState(true);
@@ -248,6 +292,50 @@ export default function App() {
     }
   }, [imageConfig]);
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.shareConfig,
+        JSON.stringify(shareConfig)
+      );
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [shareConfig]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.donationGoal,
+        JSON.stringify(donationGoal)
+      );
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [donationGoal]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.chatAlertConfig,
+        JSON.stringify(chatAlertConfig)
+      );
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [chatAlertConfig]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.streamerAlerts,
+        JSON.stringify(streamerAlerts)
+      );
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [streamerAlerts]);
+
   const scanAudioDevices = useCallback(async (unlockLabels = false) => {
     setIsScanningOutputs(true);
     try {
@@ -300,6 +388,7 @@ export default function App() {
             deviceId: d.deviceId || `output-${idx}`,
             label: cleanLabel,
             source: 'browser',
+            isVirtualCable: isVirtualAudioCableDevice(cleanLabel),
           });
         });
       }
@@ -327,6 +416,7 @@ export default function App() {
                 deviceId: `tauri:${dev.name}`,
                 label: `${dev.name}${dev.is_default ? ' (Padrão)' : ''}`,
                 source: 'tauri',
+                isVirtualCable: isVirtualAudioCableDevice(dev.name),
               });
             }
           }
@@ -349,6 +439,7 @@ export default function App() {
           deviceId: 'default',
           label: 'Padrão do Sistema',
           source: 'browser',
+          isVirtualCable: false,
         });
         setAudioOutputStatus('Usando saída padrão do sistema');
       } else {
@@ -368,6 +459,16 @@ export default function App() {
           ? prev
           : collectedOutputs[0].deviceId
       );
+      const preferredVirtual = pickPreferredVirtualOutput(collectedOutputs);
+      setShareConfig((prev) => {
+        if (prev.outputId && collectedOutputs.some((d) => d.deviceId === prev.outputId)) {
+          return prev;
+        }
+        return {
+          ...prev,
+          outputId: preferredVirtual?.deviceId ?? collectedOutputs[0].deviceId,
+        };
+      });
     } catch {
       setAudioOutputStatus('Não foi possível verificar saídas de áudio.');
     } finally {
@@ -397,14 +498,163 @@ export default function App() {
 
   const effectiveFps = captureProfile.fps === 'auto' ? monitorFps : captureProfile.fps;
 
+  const goalProgress = useMemo(() => calculateGoalProgress(donationGoal), [donationGoal]);
+  const latestAlertText = useMemo(
+    () =>
+      streamerAlerts[0]
+        ? formatStreamerAlertText(streamerAlerts[0])
+        : 'Aguardando alertas do chat',
+    [streamerAlerts]
+  );
+
   const telemetry: CaptureTelemetry = useMemo(
     () => ({
       uptimeSec: sessionSec,
       fps: effectiveFps,
       bitrateKbps: recordingConfig.bitrateKbps,
+      goalSummary: goalProgress.summary,
+      goalPercent: goalProgress.percentLabel,
+      goalCurrentBrl: goalProgress.currentLabel,
+      goalTargetBrl: goalProgress.targetLabel,
+      latestAlertText,
     }),
-    [sessionSec, effectiveFps, recordingConfig.bitrateKbps]
+    [sessionSec, effectiveFps, recordingConfig.bitrateKbps, goalProgress, latestAlertText]
   );
+
+  const playAlertChime = useCallback(async (sinkId: string) => {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx() as AudioContext & {
+        setSinkId?: (id: string) => Promise<void>;
+      };
+      if (
+        sinkId &&
+        sinkId !== 'default' &&
+        !sinkId.startsWith('tauri:') &&
+        typeof ctx.setSinkId === 'function'
+      ) {
+        await ctx.setSinkId(sinkId).catch(() => undefined);
+      }
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(659.25, now);
+      osc.frequency.setValueAtTime(880, now + 0.09);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.11, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.26);
+      window.setTimeout(() => ctx.close().catch(() => undefined), 600);
+    } catch {
+      // Ignora erro caso navegador bloqueie áudio sem interação
+    }
+  }, []);
+
+  const showAlertOnCanvasAndAudio = useCallback(
+    (event: StreamerAlertEvent) => {
+      if (!chatAlertConfig.enabled) return;
+      if (
+        event.type === 'donation' &&
+        (event.amountBrl ?? 0) < chatAlertConfig.minDonationBrl
+      ) {
+        return;
+      }
+
+      if (chatAlertConfig.showInCanvas) {
+        const text = formatStreamerAlertText(event);
+        const expiresAtMs = Date.now() + chatAlertConfig.durationSec * 1000;
+        setActiveBannerAlert({ text, type: event.type, expiresAtMs });
+        if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+        bannerTimerRef.current = window.setTimeout(() => {
+          setActiveBannerAlert(null);
+        }, chatAlertConfig.durationSec * 1000);
+      }
+
+      if (chatAlertConfig.soundAlert) {
+        playAlertChime(selectedAudioOutputId);
+        if (
+          shareConfig.enabled &&
+          shareConfig.mode === 'stream' &&
+          shareConfig.outputId &&
+          shareConfig.outputId !== selectedAudioOutputId
+        ) {
+          playAlertChime(shareConfig.outputId);
+        }
+      }
+    },
+    [
+      chatAlertConfig,
+      playAlertChime,
+      selectedAudioOutputId,
+      shareConfig.enabled,
+      shareConfig.mode,
+      shareConfig.outputId,
+    ]
+  );
+
+  const handleTriggerAlert = useCallback(
+    (payload: Omit<StreamerAlertEvent, 'id' | 'createdAtMs'>) => {
+      const event: StreamerAlertEvent = {
+        ...payload,
+        id: `alert-${Date.now()}-${Math.round(Math.random() * 1000)}`,
+        createdAtMs: Date.now(),
+      };
+      setStreamerAlerts((prev) => [event, ...prev].slice(0, 30));
+      if (event.type === 'donation' && donationGoal.enabled && (event.amountBrl ?? 0) > 0) {
+        setDonationGoal((prev) => ({
+          ...prev,
+          currentBrl: Number((prev.currentBrl + (event.amountBrl ?? 0)).toFixed(2)),
+        }));
+      }
+      showAlertOnCanvasAndAudio(event);
+    },
+    [donationGoal.enabled, showAlertOnCanvasAndAudio]
+  );
+
+  const handleToggleStreamerOverlayLayer = useCallback(
+    (layerId: 'ov-donation-goal' | 'ov-chat-alert', defaultLayer: TextOverlay) => {
+      setOverlays((prev) => {
+        const current = prev.find((ov) => ov.id === layerId);
+        if (current) {
+          return prev.map((ov) =>
+            ov.id === layerId ? { ...ov, visible: !ov.visible } : ov
+          );
+        }
+        return upsertStreamerOverlayLayer(prev, { ...defaultLayer, visible: true });
+      });
+    },
+    []
+  );
+
+  const handleActivateStreamPreset = useCallback(() => {
+    setOverlaysHidden(false);
+    setOverlays((prev) => {
+      let next = upsertStreamerOverlayLayer(prev, {
+        ...(prev.find((o) => o.id === 'ov-donation-goal') ??
+          DEFAULT_OVERLAYS.find((o) => o.id === 'ov-donation-goal')!),
+        visible: true,
+      });
+      next = upsertStreamerOverlayLayer(next, {
+        ...(next.find((o) => o.id === 'ov-chat-alert') ??
+          DEFAULT_OVERLAYS.find((o) => o.id === 'ov-chat-alert')!),
+        visible: true,
+      });
+      return next;
+    });
+    setShareConfig((prev) => ({
+      ...prev,
+      enabled: true,
+      mode: 'stream',
+      gain: prev.gain < 70 ? 85 : prev.gain,
+    }));
+  }, []);
 
   const finalizeRecordingSession = useCallback(
     (blob?: Blob) => {
@@ -552,10 +802,14 @@ export default function App() {
               audioDelayMs={captureProfile.audioDelayMs}
               selectedAudioInputId={selectedAudioInputId}
               audioOutputId={selectedAudioOutputId}
+              shareEnabled={shareConfig.enabled}
+              shareOutputId={shareConfig.outputId}
+              shareGain={shareConfig.gain}
               overlaysHidden={overlaysHidden}
               hdrEnabled={hdrEnabled}
               hdrSupport={hdrSupport}
               imageConfig={imageConfig}
+              activeBannerAlert={activeBannerAlert}
               onChangeFitMode={setFitMode}
               onChangeImageConfig={setImageConfig}
               onChangeHdmiGain={setHdmiGain}
@@ -583,6 +837,7 @@ export default function App() {
               selectedAudioOutputId={selectedAudioOutputId}
               audioOutputStatus={audioOutputStatus}
               isScanningOutputs={isScanningOutputs}
+              shareConfig={shareConfig}
               onChangeHdmiGain={setHdmiGain}
               onToggleHdmiMute={() => setHdmiMuted((v) => !v)}
               onToggleHdmiMonitor={() => setHdmiMonitor((v) => !v)}
@@ -592,8 +847,50 @@ export default function App() {
               onSelectAudioInput={setSelectedAudioInputId}
               onSelectAudioOutput={setSelectedAudioOutputId}
               onVerifyAudioOutputs={() => scanAudioDevices(true)}
+              onToggleShareEnabled={() =>
+                setShareConfig((prev) => ({ ...prev, enabled: !prev.enabled }))
+              }
+              onChangeShareMode={(mode) =>
+                setShareConfig((prev) => ({
+                  ...prev,
+                  mode,
+                  gain: mode === 'stream' && prev.gain < 70 ? 85 : prev.gain,
+                }))
+              }
+              onSelectShareOutput={(outputId) =>
+                setShareConfig((prev) => ({ ...prev, outputId }))
+              }
+              onChangeShareGain={(gain) =>
+                setShareConfig((prev) => ({ ...prev, gain }))
+              }
             />
           </div>
+        )}
+
+        {activeTab === 'streamer' && (
+          <StreamerModeView
+            overlays={overlays}
+            overlaysHidden={overlaysHidden}
+            telemetry={telemetry}
+            donationGoal={donationGoal}
+            chatAlertConfig={chatAlertConfig}
+            alerts={streamerAlerts}
+            shareConfig={shareConfig}
+            audioOutputs={audioOutputs}
+            onUpdateDonationGoal={(patch) =>
+              setDonationGoal((prev) => ({ ...prev, ...patch }))
+            }
+            onUpdateChatAlertConfig={(patch) =>
+              setChatAlertConfig((prev) => ({ ...prev, ...patch }))
+            }
+            onTriggerAlert={handleTriggerAlert}
+            onReplayAlert={showAlertOnCanvasAndAudio}
+            onClearAlerts={() => setStreamerAlerts([])}
+            onToggleOverlaysHidden={handleToggleOverlays}
+            onToggleOverlayLayer={handleToggleStreamerOverlayLayer}
+            onActivateStreamPreset={handleActivateStreamPreset}
+            onNavigateOverlays={() => setActiveTab('overlays')}
+          />
         )}
 
         {activeTab === 'overlays' && (
