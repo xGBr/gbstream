@@ -10,14 +10,17 @@ interface TopBarProps {
   recordingDurationSec: number;
   recordingFormat: RecordingFormat;
   onToggleRecording: () => void;
+  isStreamingLive?: boolean;
+  streamDurationSec?: number;
+  livePlatformCount?: number;
 }
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
   { id: 'studio', label: 'Captura USB' },
   { id: 'streamer', label: 'Modo Streamer' },
+  { id: 'audio', label: 'Configurações de Som' },
   { id: 'overlays', label: 'Sobreposições' },
   { id: 'recording', label: 'Gravação' },
-  { id: 'tauri', label: 'Rust & Tauri' },
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -27,6 +30,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   recordingDurationSec,
   recordingFormat,
   onToggleRecording,
+  isStreamingLive = false,
+  streamDurationSec = 0,
+  livePlatformCount = 0,
 }) => {
   return (
     <header className="h-14 border-b border-white/[0.08] bg-[#0B0D10] px-6 flex items-center justify-between gap-8 shrink-0">
@@ -68,7 +74,21 @@ export const TopBar: React.FC<TopBarProps> = ({
         })}
       </nav>
 
-      <div className="flex items-center shrink-0">
+      <div className="flex items-center gap-2.5 shrink-0">
+        {isStreamingLive && (
+          <button
+            type="button"
+            data-testid="topbar-live-badge"
+            onClick={() => onSelectTab('streamer')}
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-semibold whitespace-nowrap cursor-pointer"
+          >
+            <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" aria-hidden="true" />
+            <span>
+              AO VIVO ({livePlatformCount}) · {formatUptime(streamDurationSec)}
+            </span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onToggleRecording}

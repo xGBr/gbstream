@@ -130,7 +130,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-6">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-100">
-            Gravação Local & Perfil HD60 S+
+            Gravação Local &amp; Perfil da Placa
           </h1>
           <p className="text-sm text-zinc-400 mt-1">
             Configure a pasta de destino, formato do arquivo e resolução/taxa de quadros da placa de captura.
@@ -185,7 +185,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
 
       {/* Perfil de Captura USB */}
       <section
-        aria-label="Perfil de Captura da Placa HD60 S+"
+        aria-label="Perfil de Captura da Placa de Vídeo"
         className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 grid grid-cols-1 md:grid-cols-3 gap-4"
       >
         <label className="flex flex-col gap-1.5">
@@ -241,7 +241,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
             }
             className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100"
           >
-            <option value="NV12">NV12 (Recomendado HD60 S+)</option>
+            <option value="NV12">NV12 (Recomendado USB 3.0)</option>
             <option value="YUY2">YUY2 (Sem compressão)</option>
             <option value="MJPEG">MJPEG (Compatibilidade USB)</option>
           </select>
@@ -324,7 +324,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                   Preservar trilha de áudio HDMI sem recompressão
                 </span>
                 <span className="block text-[11px] text-zinc-500">
-                  Mantém o áudio estéreo 48 kHz da HD60 S+ em faixa dedicada no contêiner.
+                  Mantém o áudio estéreo 48 kHz da placa de captura em faixa dedicada no contêiner.
                 </span>
               </div>
               <input

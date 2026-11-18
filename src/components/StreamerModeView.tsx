@@ -20,8 +20,12 @@ import type {
   ChatAlertConfig,
   DonationGoalConfig,
   ShareAudioConfig,
+  StreamBroadcastConfig,
   StreamerAlertEvent,
   StreamerAlertType,
+  StreamPlatformConfig,
+  StreamPlatformId,
+  StreamTargetDiagnostic,
   TextOverlay,
 } from '../types/studio';
 import {
@@ -29,6 +33,7 @@ import {
   formatBrl,
   formatStreamerAlertText,
 } from '../utils/studioLogic';
+import { StreamBroadcastSection } from './StreamBroadcastSection';
 
 interface StreamerModeViewProps {
   overlays: TextOverlay[];
@@ -51,6 +56,22 @@ interface StreamerModeViewProps {
   ) => void;
   onActivateStreamPreset: () => void;
   onNavigateOverlays: () => void;
+  streamPlatforms: StreamPlatformConfig[];
+  streamBroadcastConfig: StreamBroadcastConfig;
+  isStreamingLive: boolean;
+  streamDurationSec: number;
+  isVerifyingTargets: boolean;
+  targetDiagnostics: Partial<Record<StreamPlatformId, StreamTargetDiagnostic>>;
+  ffmpegAvailable: boolean | null;
+  isTauriEnv: boolean;
+  streamStatusMessage: string | null;
+  streamError: string | null;
+  twitchChatConnected: boolean;
+  onUpdatePlatform: (id: StreamPlatformId, patch: Partial<StreamPlatformConfig>) => void;
+  onUpdateBroadcastConfig: (patch: Partial<StreamBroadcastConfig>) => void;
+  onVerifyTargets: () => void;
+  onToggleLiveStream: () => void;
+  onToggleTwitchChat: () => void;
 }
 
 const ALERT_TYPE_LABELS: Record<StreamerAlertType, string> = {
@@ -105,6 +126,22 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
   onToggleOverlayLayer,
   onActivateStreamPreset,
   onNavigateOverlays,
+  streamPlatforms,
+  streamBroadcastConfig,
+  isStreamingLive,
+  streamDurationSec,
+  isVerifyingTargets,
+  targetDiagnostics,
+  ffmpegAvailable,
+  isTauriEnv,
+  streamStatusMessage,
+  streamError,
+  twitchChatConnected,
+  onUpdatePlatform,
+  onUpdateBroadcastConfig,
+  onVerifyTargets,
+  onToggleLiveStream,
+  onToggleTwitchChat,
 }) => {
   const [alertType, setAlertType] = useState<StreamerAlertType>('donation');
   const [author, setAuthor] = useState('Gabriel_Live');
@@ -258,6 +295,26 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Destinos & Credenciais de Transmissão: Twitch, YouTube, Kick e TikTok */}
+      <StreamBroadcastSection
+        platforms={streamPlatforms}
+        broadcastConfig={streamBroadcastConfig}
+        isStreamingLive={isStreamingLive}
+        streamDurationSec={streamDurationSec}
+        isVerifyingTargets={isVerifyingTargets}
+        targetDiagnostics={targetDiagnostics}
+        ffmpegAvailable={ffmpegAvailable}
+        isTauriEnv={isTauriEnv}
+        streamStatusMessage={streamStatusMessage}
+        streamError={streamError}
+        twitchChatConnected={twitchChatConnected}
+        onUpdatePlatform={onUpdatePlatform}
+        onUpdateBroadcastConfig={onUpdateBroadcastConfig}
+        onVerifyTargets={onVerifyTargets}
+        onToggleLiveStream={onToggleLiveStream}
+        onToggleTwitchChat={onToggleTwitchChat}
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Coluna Esquerda: Metas de Doações */}

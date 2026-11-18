@@ -4,8 +4,12 @@ import type {
   DonationGoalConfig,
   ImageAdjustmentConfig,
   ImagePresetId,
+  MicInputConfig,
   RecordingConfig,
+  StreamBroadcastConfig,
   StreamerAlertEvent,
+  StreamPlatformConfig,
+  StreamPlatformId,
   TextOverlay,
 } from '../types/studio';
 
@@ -27,7 +31,7 @@ export const IMAGE_PRESET_OPTIONS: Array<{
   {
     id: 'switch2_deep',
     label: 'Switch 2 · Preto Profundo',
-    description: 'Remove aspecto lavado do Switch 2 / HD60 S+ mantendo detalhes nas sombras.',
+    description: 'Remove aspecto lavado da placa de captura mantendo detalhes nas sombras.',
     brightness: 96,
     contrast: 124,
     saturate: 116,
@@ -77,7 +81,7 @@ export const DEFAULT_OVERLAYS: TextOverlay[] = [
   {
     id: 'ov-capture-header',
     label: 'Status da Captura',
-    text: 'HD60 S+ · {{fps}} FPS · {{uptime}}',
+    text: 'Captura · {{fps}} FPS · {{uptime}}',
     visible: false,
     xPercent: 4,
     yPercent: 5,
@@ -90,7 +94,7 @@ export const DEFAULT_OVERLAYS: TextOverlay[] = [
   {
     id: 'ov-lower-third',
     label: 'Rótulo Inferior',
-    text: 'Elgato HD60 S+ · Captura HDMI',
+    text: 'Placa de Captura · Sinal HDMI',
     visible: false,
     xPercent: 4,
     yPercent: 86,
@@ -168,3 +172,182 @@ export const DEFAULT_RECORDING_CONFIG: RecordingConfig = {
   bitrateKbps: 16000,
   splitAudioTracks: true,
 };
+
+export interface StreamPlatformMeta {
+  id: StreamPlatformId;
+  name: string;
+  accentColor: string;
+  badgeTextColor: string;
+  ingestPresets: Array<{ label: string; url: string }>;
+  rtmpPlaceholder: string;
+  keyPlaceholder: string;
+  keyGuide: string;
+  dashboardUrlLabel: string;
+  channelLabel: string;
+  channelPlaceholder: string;
+  clientIdLabel: string;
+  tokenLabel: string;
+  broadcastIdLabel: string;
+  recommendedBitrateNote: string;
+}
+
+export const STREAM_PLATFORM_META: Record<StreamPlatformId, StreamPlatformMeta> = {
+  twitch: {
+    id: 'twitch',
+    name: 'Twitch',
+    accentColor: '#9146FF',
+    badgeTextColor: '#E9D5FF',
+    ingestPresets: [
+      { label: 'São Paulo (Brasil)', url: 'rtmp://sao01.contribute.live-video.net/app' },
+      { label: 'Rio de Janeiro (Brasil)', url: 'rtmp://rio01.contribute.live-video.net/app' },
+      { label: 'Global Automático', url: 'rtmp://live.twitch.tv/app' },
+    ],
+    rtmpPlaceholder: 'rtmp://sao01.contribute.live-video.net/app',
+    keyPlaceholder: 'live_000000000_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+    keyGuide: 'Painel do Criador → Configurações → Transmissão → Chave de transmissão principal.',
+    dashboardUrlLabel: 'dashboard.twitch.tv',
+    channelLabel: 'Canal Twitch (para Chat IRC)',
+    channelPlaceholder: 'ex: seucanal',
+    clientIdLabel: 'Client ID (opcional Helix API)',
+    tokenLabel: 'OAuth Token (oauth:... opcional)',
+    broadcastIdLabel: 'User ID (opcional)',
+    recommendedBitrateNote: 'Recomendado Twitch: 6.000 kbps · 1080p60 · Keyframe 2s.',
+  },
+  youtube: {
+    id: 'youtube',
+    name: 'YouTube Live',
+    accentColor: '#FF0000',
+    badgeTextColor: '#FECACA',
+    ingestPresets: [
+      { label: 'YouTube Primário (RTMP)', url: 'rtmp://a.rtmp.youtube.com/live2' },
+      { label: 'YouTube Backup (RTMP)', url: 'rtmp://b.rtmp.youtube.com/live2?backup=1' },
+      { label: 'YouTube Seguro (RTMPS)', url: 'rtmps://a.rtmps.youtube.com/live2' },
+    ],
+    rtmpPlaceholder: 'rtmp://a.rtmp.youtube.com/live2',
+    keyPlaceholder: 'xxxx-xxxx-xxxx-xxxx-xxxx',
+    keyGuide: 'YouTube Studio → Criar → Transmitir ao vivo → Chave da transmissão.',
+    dashboardUrlLabel: 'studio.youtube.com',
+    channelLabel: 'Handle / ID do Canal',
+    channelPlaceholder: 'ex: @seucanal ou UC...',
+    clientIdLabel: 'API Key / Client ID (opcional Chat)',
+    tokenLabel: 'Access Token OAuth (opcional)',
+    broadcastIdLabel: 'Live Video ID (opcional)',
+    recommendedBitrateNote: 'YouTube aceita até 25.000 kbps (1440p60) ou 9.000 kbps (1080p60).',
+  },
+  kick: {
+    id: 'kick',
+    name: 'Kick',
+    accentColor: '#53FC18',
+    badgeTextColor: '#DCFCE7',
+    ingestPresets: [
+      {
+        label: 'Kick Global (RTMPS)',
+        url: 'rtmps://fa723fc1b171.global-contribute.live-video.net/app',
+      },
+    ],
+    rtmpPlaceholder: 'rtmps://fa723fc1b171.global-contribute.live-video.net/app',
+    keyPlaceholder: 'sk_us-west-2_xxxxxxxxxxxxxxxxxxxx',
+    keyGuide: 'Kick Creator Dashboard → Settings → Stream Key (copie Stream URL e Stream Key).',
+    dashboardUrlLabel: 'kick.com/dashboard',
+    channelLabel: 'Slug do Canal Kick',
+    channelPlaceholder: 'ex: seucanal',
+    clientIdLabel: 'Client ID / App Key (opcional)',
+    tokenLabel: 'Bearer Token (opcional)',
+    broadcastIdLabel: 'Chatroom ID (opcional)',
+    recommendedBitrateNote: 'Kick recomenda RTMPS em até 8.000 kbps (1080p60) e keyframe 2s.',
+  },
+  tiktok: {
+    id: 'tiktok',
+    name: 'TikTok LIVE',
+    accentColor: '#FE2C55',
+    badgeTextColor: '#FFE4E6',
+    ingestPresets: [
+      { label: 'Servidor Dinâmico (cole URL do TikTok LIVE)', url: '' },
+    ],
+    rtmpPlaceholder: 'rtmps://push-rtmp-... (copie do painel TikTok LIVE)',
+    keyPlaceholder: 'stream-xxxxxxxxxxxxxxxx?expire=...',
+    keyGuide: 'TikTok LIVE / LIVE Center → Transmitir com RTMP → copie URL do Servidor + Chave (mudam a cada live).',
+    dashboardUrlLabel: 'tiktok.com/live',
+    channelLabel: '@Usuário TikTok',
+    channelPlaceholder: 'ex: @seuperfil',
+    clientIdLabel: 'App Key / Session ID (opcional)',
+    tokenLabel: 'Cookie / Access Token (opcional)',
+    broadcastIdLabel: 'Room ID (opcional)',
+    recommendedBitrateNote: 'TikTok exige URL do servidor + chave gerada para a sessão (4.000–6.000 kbps).',
+  },
+};
+
+export const DEFAULT_STREAM_PLATFORMS: StreamPlatformConfig[] = [
+  {
+    id: 'twitch',
+    name: 'Twitch',
+    enabled: false,
+    rtmpUrl: 'rtmp://sao01.contribute.live-video.net/app',
+    streamKey: '',
+    channelHandle: '',
+    streamTitle: 'Jogando ao Vivo · Placa de Captura',
+    category: 'Nintendo Switch 2',
+    clientId: '',
+    accessToken: '',
+    broadcastId: '',
+  },
+  {
+    id: 'youtube',
+    name: 'YouTube Live',
+    enabled: false,
+    rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2',
+    streamKey: '',
+    channelHandle: '',
+    streamTitle: 'Gameplay ao Vivo · Placa de Captura',
+    category: 'Jogos',
+    clientId: '',
+    accessToken: '',
+    broadcastId: '',
+  },
+  {
+    id: 'kick',
+    name: 'Kick',
+    enabled: false,
+    rtmpUrl: 'rtmps://fa723fc1b171.global-contribute.live-video.net/app',
+    streamKey: '',
+    channelHandle: '',
+    streamTitle: 'Live Switch 2 · PulseCast Studio',
+    category: 'Games',
+    clientId: '',
+    accessToken: '',
+    broadcastId: '',
+  },
+  {
+    id: 'tiktok',
+    name: 'TikTok LIVE',
+    enabled: false,
+    rtmpUrl: '',
+    streamKey: '',
+    channelHandle: '',
+    streamTitle: 'Ao Vivo no Nintendo Switch 2',
+    category: 'Gaming',
+    clientId: '',
+    accessToken: '',
+    broadcastId: '',
+  },
+];
+
+export const DEFAULT_STREAM_BROADCAST_CONFIG: StreamBroadcastConfig = {
+  encoder: 'h264_nvenc',
+  resolution: '1920x1080',
+  fps: 60,
+  bitrateKbps: 6000,
+  audioBitrateKbps: 160,
+  includeOverlays: true,
+  recordBackup: false,
+};
+
+export const DEFAULT_MIC_CONFIG: MicInputConfig = {
+  enabled: false,
+  deviceId: '',
+  gain: 85,
+  muted: false,
+  noiseSuppression: true,
+};
+
+

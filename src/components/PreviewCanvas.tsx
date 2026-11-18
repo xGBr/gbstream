@@ -3,14 +3,15 @@ import {
   Camera,
   Circle,
   Download,
+  Expand,
   Eye,
   EyeOff,
   Maximize2,
   Minimize2,
   RefreshCw,
+  Shrink,
   SlidersHorizontal,
   Sparkles,
-  Square,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -19,6 +20,7 @@ import type {
   CaptureTelemetry,
   ImageAdjustmentConfig,
   ImagePresetId,
+  MicInputConfig,
   RecordingConfig,
   StreamerAlertType,
   TextOverlay,
@@ -73,6 +75,10 @@ interface PreviewCanvasProps {
   onToggleRecording: () => void;
   onRecordingBlob: (blob: Blob) => void;
   onAudioCaptureStatus: (status: string | null) => void;
+  micConfig: MicInputConfig;
+  onMicStatus?: (status: string | null) => void;
+  isStudioTabActive?: boolean;
+  broadcastStreamGetterRef?: React.MutableRefObject<((fps: number) => MediaStream | null) | null>;
 }
 
 interface DeviceOption {
@@ -113,6 +119,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   onToggleRecording,
   onRecordingBlob,
   onAudioCaptureStatus,
+  micConfig,
+  onMicStatus,
+  isStudioTabActive = true,
+  broadcastStreamGetterRef,
 }) => {
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const colorPopoverRef = useRef<HTMLDivElement | null>(null);
@@ -122,12 +132,16 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const shareAudioRef = useRef<HTMLAudioElement | null>(null);
   const videoStreamRef = useRef<MediaStream | null>(null);
   const audioStreamRef = useRef<MediaStream | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const micGainNodeRef = useRef<GainNode | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
   const shareGainNodeRef = useRef<GainNode | null>(null);
   const delayNodeRef = useRef<DelayNode | null>(null);
   const destAudioStreamRef = useRef<MediaStream | null>(null);
   const shareDestStreamRef = useRef<MediaStream | null>(null);
+  const broadcastDestStreamRef = useRef<MediaStream | null>(null);
+  const broadcastAudioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const hudTimerRef = useRef<number | null>(null);
@@ -408,6 +422,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!isStudioTabActive && !isFullscreen) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
       if (e.key === 'Escape' && isFullscreen && !document.fullscreenElement) {
@@ -427,9 +442,44 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
     };
-  }, [isFullscreen, toggleFullscreen, wakeFullscreenHud, onToggleOverlaysHidden]);
+  }, [isFullscreen, isStudioTabActive, toggleFullscreen, wakeFullscreenHud, onToggleOverlaysHidden]);
+
+  useEffect(() => {
+    if (!broadcastStreamGetterRef) return;
+    broadcastStreamGetterRef.current = (targetFps: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas || typeof canvas.captureStream !== 'function') return null;
+      const vStream = canvas.captureStream(targetFps);
+      const tracks = [...vStream.getVideoTracks()];
+      const audioTrack =
+        broadcastDestStreamRef.current?.getAudioTracks()[0] ??
+        shareDestStreamRef.current?.getAudioTracks()[0] ??
+        destAudioStreamRef.current?.getAudioTracks()[0];
+      if (audioTrack) tracks.push(audioTrack);
+      return new MediaStream(tracks);
+    };
+    return () => {
+      broadcastStreamGetterRef.current = null;
+    };
+  }, [broadcastStreamGetterRef]);
+
+  const stopMicPipeline = useCallback(() => {
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach((t) => t.stop());
+      micStreamRef.current = null;
+    }
+    if (micGainNodeRef.current) {
+      try {
+        micGainNodeRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      micGainNodeRef.current = null;
+    }
+  }, []);
 
   const stopAudioPipeline = useCallback(() => {
+    stopMicPipeline();
     if (audioStreamRef.current) {
       audioStreamRef.current.getTracks().forEach((t) => t.stop());
       audioStreamRef.current = null;
@@ -443,13 +493,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     delayNodeRef.current = null;
     destAudioStreamRef.current = null;
     shareDestStreamRef.current = null;
+    broadcastDestStreamRef.current = null;
+    broadcastAudioDestRef.current = null;
     if (monitorAudioRef.current) {
       monitorAudioRef.current.srcObject = null;
     }
     if (shareAudioRef.current) {
       shareAudioRef.current.srcObject = null;
     }
-  }, []);
+  }, [stopMicPipeline]);
 
   const stopPhysicalStream = useCallback(() => {
     if (videoStreamRef.current) {
@@ -542,7 +594,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
       if (!aStream || aStream.getAudioTracks().length === 0) {
         onAudioCaptureStatus(
-          'Vídeo USB ativo sem áudio UAC — selecione "Áudio Digital (HD60 S+)" no mixer ou libere permissão no Windows.'
+          'Vídeo ativo sem áudio UAC — selecione a entrada da placa nas Configurações de Som.'
         );
         return;
       }
@@ -565,6 +617,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         const shareGainNode = ctx.createGain();
         const dest = ctx.createMediaStreamDestination();
         const shareDest = ctx.createMediaStreamDestination();
+        const broadcastDest = ctx.createMediaStreamDestination();
+        const captureBroadcastGain = ctx.createGain();
+        captureBroadcastGain.gain.value = 1;
 
         const shouldPlayMonitor = hdmiMonitor && !hdmiMuted;
         const shouldPlayShare = shareEnabled;
@@ -579,6 +634,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         gain.connect(dest);
         delay.connect(shareGainNode);
         shareGainNode.connect(shareDest);
+        delay.connect(captureBroadcastGain);
+        captureBroadcastGain.connect(broadcastDest);
 
         audioCtxRef.current = ctx;
         gainNodeRef.current = gain;
@@ -586,6 +643,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         delayNodeRef.current = delay;
         destAudioStreamRef.current = dest.stream;
         shareDestStreamRef.current = shareDest.stream;
+        broadcastDestStreamRef.current = broadcastDest.stream;
+        broadcastAudioDestRef.current = broadcastDest;
 
         if (monitorAudioRef.current) {
           monitorAudioRef.current.srcObject = dest.stream;
@@ -636,6 +695,80 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     ]
   );
 
+  // Mixa entrada de microfone opcional apenas no fluxo de Saída 2 / Live / Gravação (sem eco no fone)
+  useEffect(() => {
+    if (!micConfig.enabled || !navigator.mediaDevices?.getUserMedia) {
+      stopMicPipeline();
+      onMicStatus?.(null);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const mStream = await navigator.mediaDevices.getUserMedia({
+          video: false,
+          audio: {
+            deviceId: micConfig.deviceId ? { exact: micConfig.deviceId } : undefined,
+            echoCancellation: micConfig.noiseSuppression,
+            noiseSuppression: micConfig.noiseSuppression,
+            autoGainControl: micConfig.noiseSuppression,
+          },
+        });
+        if (cancelled) {
+          mStream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stopMicPipeline();
+        micStreamRef.current = mStream;
+        const label = mStream.getAudioTracks()[0]?.label || 'Microfone';
+        onMicStatus?.(`Ativo: ${label}`);
+
+        if (audioCtxRef.current) {
+          const ctx = audioCtxRef.current;
+          const micSource = ctx.createMediaStreamSource(mStream);
+          const micGain = ctx.createGain();
+          micGain.gain.value = micConfig.muted ? 0 : Math.min(1.5, Math.max(0, micConfig.gain / 100));
+          micSource.connect(micGain);
+          if (broadcastAudioDestRef.current) {
+            micGain.connect(broadcastAudioDestRef.current);
+          } else if (shareGainNodeRef.current) {
+            micGain.connect(shareGainNodeRef.current);
+          }
+          micGainNodeRef.current = micGain;
+        }
+      } catch {
+        if (!cancelled) {
+          onMicStatus?.('Permissão de microfone recusada ou dispositivo indisponível.');
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    micConfig.enabled,
+    micConfig.deviceId,
+    micConfig.noiseSuppression,
+    stopMicPipeline,
+    onMicStatus,
+  ]);
+
+  useEffect(() => {
+    if (micGainNodeRef.current && audioCtxRef.current) {
+      const target =
+        micConfig.enabled && !micConfig.muted
+          ? Math.min(1.5, Math.max(0, micConfig.gain / 100))
+          : 0;
+      micGainNodeRef.current.gain.setTargetAtTime(
+        target,
+        audioCtxRef.current.currentTime,
+        0.015
+      );
+    }
+  }, [micConfig.enabled, micConfig.muted, micConfig.gain]);
+
   const startPhysicalCapture = useCallback(
     async (deviceId?: string) => {
       setDeviceStatus(null);
@@ -672,7 +805,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       } catch {
         setHasSignal(false);
         setDeviceStatus(
-          'Aguardando Elgato HD60 S+ via USB — conecte a placa ou clique em Conectar HD60 S+.'
+          'Aguardando sinal da placa de captura — conecte via USB/HDMI ou clique em Conectar Placa.'
         );
       }
     },
@@ -687,7 +820,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     ]
   );
 
-  // Inicia automaticamente em Captura USB (HD60 S+) ao abrir o app
+  // Inicia automaticamente em Captura da Placa ao abrir o app
   const initializedRef = useRef(false);
   useEffect(() => {
     if (initializedRef.current) return;
@@ -791,13 +924,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         ctx.textBaseline = 'middle';
         ctx.fillStyle = 'rgba(244, 244, 245, 0.9)';
         ctx.font = '600 24px "Plus Jakarta Sans", sans-serif';
-        ctx.fillText('ELGATO HD60 S+ · CAPTURA USB', lw / 2, lh / 2 - 24);
+        ctx.fillText('CAPTURA DA PLACA DE VÍDEO', lw / 2, lh / 2 - 24);
 
         ctx.fillStyle = 'rgba(161, 161, 170, 0.85)';
         ctx.font = '400 14px "DM Sans", sans-serif';
         ctx.fillText(
           deviceStatusRef.current ??
-            'Conecte a placa de captura HDMI via USB 3.0 e clique em "Conectar HD60 S+" acima.',
+            'Conecte a placa de captura via USB/HDMI e clique em "Conectar Placa" acima.',
           lw / 2,
           lh / 2 + 12
         );
@@ -934,7 +1067,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     try {
       const videoStream = canvas.captureStream(effectiveFps);
       const combinedTracks = [...videoStream.getVideoTracks()];
-      const audioTracks = destAudioStreamRef.current?.getAudioTracks() ?? [];
+      const audioTracks =
+        broadcastDestStreamRef.current?.getAudioTracks() ??
+        destAudioStreamRef.current?.getAudioTracks() ??
+        [];
       if (audioTracks.length > 0) {
         combinedTracks.push(audioTracks[0]);
       }
@@ -1046,33 +1182,34 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   return (
     <section
-      aria-label="Monitor de Captura USB HD60 S+"
+      aria-label="Monitor da Placa de Captura"
       className="flex-1 min-h-0 flex flex-col gap-2.5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+      <div className="rounded-xl bg-[#12151B]/80 border border-white/[0.08] px-3 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            data-testid="connect-capture-btn"
             onClick={() => startPhysicalCapture(selectedDeviceId || undefined)}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               hasSignal
                 ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                : 'bg-[#12151B] border-white/[0.1] text-zinc-100 hover:bg-zinc-800'
+                : 'bg-[#0B0D10] border-white/[0.1] text-zinc-100 hover:bg-zinc-800'
             }`}
           >
             <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{hasSignal ? 'HD60 S+ Conectada' : 'Conectar HD60 S+'}</span>
+            <span>{hasSignal ? 'Placa Conectada' : 'Conectar Placa'}</span>
           </button>
 
           {devices.length > 0 && (
             <select
-              aria-label="Selecionar dispositivo de vídeo"
+              aria-label="Selecionar placa de captura de vídeo"
               value={selectedDeviceId}
               onChange={(e) => {
                 setSelectedDeviceId(e.target.value);
                 startPhysicalCapture(e.target.value);
               }}
-              className="bg-[#12151B] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 max-w-[210px] truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+              className="bg-[#0B0D10] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 max-w-[210px] truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
             >
               {devices.map((d) => (
                 <option key={d.deviceId} value={d.deviceId}>
@@ -1086,14 +1223,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             type="button"
             onClick={() => scanCaptureDevices()}
             aria-label="Atualizar dispositivos de captura"
-            title="Atualizar lista de dispositivos USB"
-            className="p-1.5 rounded-lg bg-[#12151B] border border-white/[0.08] text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
+            title="Atualizar lista de placas de captura"
+            className="p-1.5 rounded-lg bg-[#0B0D10] border border-white/[0.08] text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <div ref={colorPopoverRef} className="relative flex items-center gap-1.5">
             <select
               aria-label="Preset de imagem"
@@ -1106,7 +1243,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 }
               }}
               title="Preset de correção de cor e nível de preto para a placa de captura"
-              className="bg-[#12151B] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 max-w-[195px] truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 cursor-pointer"
+              className="bg-[#0B0D10] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 max-w-[185px] truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 cursor-pointer"
             >
               {IMAGE_PRESET_OPTIONS.map((preset) => (
                 <option key={preset.id} value={preset.id}>
@@ -1122,18 +1259,19 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               type="button"
               data-testid="toggle-color-panel"
               aria-expanded={showColorPanel}
+              aria-label="Ajustar cor, brilho e contraste"
               onClick={() => setShowColorPanel((v) => !v)}
-              title="Ajustar brilho, contraste (expansão de preto) e saturação da imagem"
+              title="Ajustar brilho, contraste e saturação"
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 showColorPanel
                   ? 'bg-zinc-800 border-white/20 text-white'
                   : imageConfig.preset !== 'original'
                   ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/20'
-                  : 'bg-[#12151B] border-white/[0.08] text-zinc-300 hover:text-white'
+                  : 'bg-[#0B0D10] border-white/[0.08] text-zinc-300 hover:text-white'
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Ajustar Cor</span>
+              <span className="hidden sm:inline">Cor</span>
             </button>
 
             {showColorPanel && (
@@ -1292,60 +1430,47 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             )}
           </div>
 
-          <div
-            role="group"
-            aria-label="Modo de preenchimento do vídeo"
-            className="inline-flex items-center p-0.5 rounded-lg bg-[#12151B] border border-white/[0.08]"
+          {/* Único ícone alternador: Ajustar (Contain) <-> Preencher (Cover) */}
+          <button
+            type="button"
+            data-testid="toggle-fit-mode"
+            onClick={() => onChangeFitMode(fitMode === 'contain' ? 'cover' : 'contain')}
+            aria-label={
+              fitMode === 'cover'
+                ? 'Modo Preencher (Cover) — clique para Ajustar (Contain)'
+                : 'Modo Ajustar (Contain) — clique para Preencher (Cover)'
+            }
+            title={
+              fitMode === 'cover'
+                ? 'Preencher (Cover) ativo — clique para Ajustar (Contain)'
+                : 'Ajustar (Contain) ativo — clique para Preencher (Cover)'
+            }
+            className="p-1.5 rounded-lg bg-[#0B0D10] border border-white/[0.08] text-zinc-200 hover:bg-zinc-800 hover:text-white transition-colors shrink-0 cursor-pointer"
           >
-            <button
-              type="button"
-              onClick={() => onChangeFitMode('contain')}
-              aria-pressed={fitMode === 'contain'}
-              title="object-fit: contain — mostra o quadro inteiro mantendo proporção 16:9"
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                fitMode === 'contain'
-                  ? 'bg-zinc-800 text-zinc-100'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              Ajustar (Contain)
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeFitMode('cover')}
-              aria-pressed={fitMode === 'cover'}
-              title="object-fit: cover — preenche todo o espaço sem perder proporção"
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                fitMode === 'cover'
-                  ? 'bg-zinc-800 text-zinc-100'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              Preencher (Cover)
-            </button>
-          </div>
+            {fitMode === 'cover' ? (
+              <Shrink className="w-4 h-4 text-emerald-300" aria-hidden="true" />
+            ) : (
+              <Expand className="w-4 h-4 text-zinc-200" aria-hidden="true" />
+            )}
+          </button>
 
           <button
             type="button"
+            data-testid="toggle-overlays-btn"
             onClick={onToggleOverlaysHidden}
-            aria-pressed={overlaysHidden}
-            title="Mostrar ou ocultar sobreposições rapidamente (Atalho: O)"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            aria-pressed={!overlaysHidden}
+            aria-label={overlaysHidden ? 'Mostrar sobreposições (O)' : 'Ocultar sobreposições (O)'}
+            title="Mostrar ou ocultar sobreposições (Atalho: O)"
+            className={`p-1.5 rounded-lg border transition-colors shrink-0 cursor-pointer ${
               overlaysHidden
-                ? 'bg-[#12151B] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
+                ? 'bg-[#0B0D10] border-white/[0.08] text-zinc-400 hover:text-zinc-100'
                 : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
             }`}
           >
             {overlaysHidden ? (
-              <>
-                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Overlays Off (O)</span>
-              </>
+              <EyeOff className="w-4 h-4" aria-hidden="true" />
             ) : (
-              <>
-                <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Ocultar Overlays (O)</span>
-              </>
+              <Eye className="w-4 h-4" aria-hidden="true" />
             )}
           </button>
 
@@ -1356,35 +1481,29 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             aria-pressed={hdrEnabled && hdrSupport.supported}
             title={
               hdrSupport.supported
-                ? 'Habilitar ou desabilitar captura/renderização HDR10 P3'
-                : `${hdrSupport.label} — ative "Usar HDR" nas Configurações do Windows caso o monitor suporte`
+                ? 'Habilitar ou desabilitar captura HDR10 P3'
+                : `${hdrSupport.label} — ative "Usar HDR" no sistema caso o monitor suporte`
             }
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
               !hdrSupport.supported
-                ? 'bg-[#12151B] border-white/[0.06] text-zinc-500 cursor-not-allowed'
+                ? 'bg-[#0B0D10] border-white/[0.06] text-zinc-500 cursor-not-allowed'
                 : hdrEnabled
                 ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 cursor-pointer'
-                : 'bg-[#12151B] border-white/[0.08] text-zinc-300 hover:text-white cursor-pointer'
+                : 'bg-[#0B0D10] border-white/[0.08] text-zinc-300 hover:text-white cursor-pointer'
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>
-              {hdrSupport.supported
-                ? hdrEnabled
-                  ? 'HDR Ativo'
-                  : 'HDR Desativado'
-                : hdrSupport.label}
-            </span>
+            <span>{hdrSupport.supported ? (hdrEnabled ? 'HDR' : 'SDR') : 'SDR'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setUseNativeDisplayRes((v) => !v)}
             title="Alternar entre resolução nativa do monitor e resolução configurada"
-            className={`hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono tabular-nums border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`hidden xl:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-mono tabular-nums border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               useNativeDisplayRes || captureProfile.resolution === 'native'
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                : 'bg-[#12151B] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
+                : 'bg-[#0B0D10] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
             }`}
           >
             <span>
@@ -1392,33 +1511,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={onToggleRecording}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              isRecording
-                ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-                : 'bg-[#12151B] border-white/[0.08] text-zinc-200 hover:bg-zinc-800'
-            }`}
-          >
-            {isRecording ? (
-              <>
-                <Square className="w-3 h-3 fill-current" aria-hidden="true" />
-                <span>Parar Gravação</span>
-              </>
-            ) : (
-              <>
-                <Circle className="w-3 h-3 fill-rose-500 text-rose-500" aria-hidden="true" />
-                <span>Gravar {recordingConfig.format.toUpperCase()}</span>
-              </>
-            )}
-          </button>
-
           {recordedUrl && (
             <a
               href={recordedUrl}
-              download={lastFileName || `pulsecast-hd60s.${recordingConfig.format}`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 transition-colors whitespace-nowrap shrink-0"
+              download={lastFileName || `pulsecast-captura.${recordingConfig.format}`}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Baixar .{recordingConfig.format}</span>
@@ -1437,7 +1534,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         </div>
       </div>
 
-      {/* Vídeo mudo para leitura de quadros + áudio Web Audio para Fone (Saída 1) e TeamSpeak/Cabo Virtual (Saída 2) */}
+      {/* Vídeo mudo para leitura de quadros + áudio Web Audio para Fone (Saída 1) e Stream/Call (Saída 2) */}
       <video ref={videoRef} muted playsInline className="hidden" />
       <audio ref={monitorAudioRef} autoPlay playsInline className="hidden" />
       <audio ref={shareAudioRef} autoPlay playsInline className="hidden" />
@@ -1450,7 +1547,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         className={
           isFullscreen
             ? 'fixed inset-0 z-50 bg-black flex items-center justify-center overflow-hidden'
-            : 'relative w-full flex-1 min-h-[340px] flex items-center justify-center rounded-xl overflow-hidden bg-black border border-white/[0.08]'
+            : 'relative w-full flex-1 min-h-[380px] flex items-center justify-center rounded-xl overflow-hidden bg-black border border-white/[0.08]'
         }
       >
         <div className="relative w-full h-full aspect-video flex items-center justify-center overflow-hidden">
@@ -1481,49 +1578,47 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           />
         )}
 
-        {/* Controle discreto de volume em Tela Cheia (barra aparece ao passar o mouse) */}
-        {isFullscreen && (
-          <div
-            data-testid="fullscreen-volume-control"
-            onClick={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-            className="group absolute bottom-4 right-4 z-20 flex items-center gap-0 hover:gap-2.5 focus-within:gap-2.5 px-2.5 py-2 rounded-lg bg-zinc-950/65 hover:bg-zinc-950/90 focus-within:bg-zinc-950/90 backdrop-blur-md border border-white/10 opacity-55 hover:opacity-100 focus-within:opacity-100 transition-all duration-200"
+        {/* Controle discreto de volume no canto inferior direito (barra aparece ao passar o mouse) */}
+        <div
+          data-testid="fullscreen-volume-control"
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          className="group absolute bottom-4 right-4 z-20 flex items-center gap-0 hover:gap-2.5 focus-within:gap-2.5 px-2.5 py-2 rounded-lg bg-zinc-950/65 hover:bg-zinc-950/90 focus-within:bg-zinc-950/90 backdrop-blur-md border border-white/10 opacity-60 hover:opacity-100 focus-within:opacity-100 transition-all duration-200"
+        >
+          <button
+            type="button"
+            onClick={onToggleHdmiMute}
+            aria-label={hdmiMuted ? 'Ativar som da captura' : 'Silenciar som da captura'}
+            title="Volume da captura (passe o mouse para ajustar)"
+            className={`p-0.5 rounded transition-colors cursor-pointer ${
+              hdmiMuted ? 'text-rose-400' : 'text-zinc-200 hover:text-white'
+            }`}
           >
-            <button
-              type="button"
-              onClick={onToggleHdmiMute}
-              aria-label={hdmiMuted ? 'Ativar som da captura' : 'Silenciar som da captura'}
-              title="Volume da captura (passe o mouse para ajustar)"
-              className={`p-0.5 rounded transition-colors cursor-pointer ${
-                hdmiMuted ? 'text-rose-400' : 'text-zinc-200 hover:text-white'
-              }`}
-            >
-              {hdmiMuted || hdmiGain === 0 ? (
-                <VolumeX className="w-4 h-4" aria-hidden="true" />
-              ) : (
-                <Volume2 className="w-4 h-4" aria-hidden="true" />
-              )}
-            </button>
-            <div className="w-0 overflow-hidden opacity-0 group-hover:w-32 group-hover:opacity-100 group-focus-within:w-32 group-focus-within:opacity-100 transition-all duration-200 flex items-center gap-2 shrink-0">
-              <input
-                type="range"
-                aria-label="Volume em tela cheia"
-                min={0}
-                max={100}
-                value={hdmiMuted ? 0 : hdmiGain}
-                onChange={(e) => {
-                  const next = Number(e.target.value);
-                  if (hdmiMuted && next > 0) onToggleHdmiMute();
-                  onChangeHdmiGain(next);
-                }}
-                className="w-24 accent-rose-500 cursor-pointer"
-              />
-              <span className="text-[11px] font-mono tabular-nums text-zinc-300 w-7 text-right">
-                {hdmiMuted ? '0%' : `${hdmiGain}%`}
-              </span>
-            </div>
+            {hdmiMuted || hdmiGain === 0 ? (
+              <VolumeX className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <Volume2 className="w-4 h-4" aria-hidden="true" />
+            )}
+          </button>
+          <div className="w-0 overflow-hidden opacity-0 group-hover:w-32 group-hover:opacity-100 group-focus-within:w-32 group-focus-within:opacity-100 transition-all duration-200 flex items-center gap-2 shrink-0">
+            <input
+              type="range"
+              aria-label="Volume rápido da captura"
+              min={0}
+              max={100}
+              value={hdmiMuted ? 0 : hdmiGain}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                if (hdmiMuted && next > 0) onToggleHdmiMute();
+                onChangeHdmiGain(next);
+              }}
+              className="w-24 accent-rose-500 cursor-pointer"
+            />
+            <span className="text-[11px] font-mono tabular-nums text-zinc-300 w-7 text-right">
+              {hdmiMuted ? '0%' : `${hdmiGain}%`}
+            </span>
           </div>
-        )}
+        </div>
 
         {/* Barra flutuante auto-ocultável em Tela Cheia */}
         {isFullscreen && (

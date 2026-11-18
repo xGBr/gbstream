@@ -3,7 +3,9 @@ import type {
   DonationGoalConfig,
   RecordingConfig,
   RecordingFormat,
+  StreamBroadcastConfig,
   StreamerAlertEvent,
+  StreamPlatformConfig,
   TextOverlay,
 } from '../types/studio';
 
@@ -300,3 +302,151 @@ export function buildCanvasFilterString(config: {
   }
   return `brightness(${b}%) contrast(${c}%) saturate(${s}%)`;
 }
+
+export function maskStreamKey(key: string): string {
+  const trimmed = key.trim();
+  if (!trimmed) return 'Não configurada';
+  if (trimmed.length <= 8) return '••••••••';
+  return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
+}
+
+export function parseRtmpEndpoint(rtmpUrl: string): {
+  valid: boolean;
+  protocol: 'rtmp' | 'rtmps' | 'invalid';
+  host: string;
+  port: number;
+} {
+  const trimmed = rtmpUrl.trim();
+  const match = /^(rtmps?):\/\/([^/:?#\s]+)(?::(\d+))?(?:\/.*)?$/i.exec(trimmed);
+  if (!match) {
+    return { valid: false, protocol: 'invalid', host: '', port: 0 };
+  }
+  const protocol = match[1].toLowerCase() === 'rtmps' ? 'rtmps' : 'rtmp';
+  const host = match[2];
+  const explicitPort = match[3] ? Number(match[3]) : 0;
+  const port = explicitPort > 0 && explicitPort <= 65535 ? explicitPort : protocol === 'rtmps' ? 443 : 1935;
+  return { valid: true, protocol, host, port };
+}
+
+export function validateStreamPlatform(platform: StreamPlatformConfig): ValidationResult & {
+  protocol: 'rtmp' | 'rtmps' | 'invalid';
+  host: string;
+  port: number;
+} {
+  const { valid: endpointValid, protocol, host, port } = parseRtmpEndpoint(platform.rtmpUrl);
+  if (!endpointValid) {
+    return {
+      valid: false,
+      error:
+        platform.id === 'tiktok'
+          ? 'Cole a URL do servidor RTMP/RTMPS gerada no painel do TikTok LIVE.'
+          : `URL do servidor RTMP inválida para ${platform.name} (use rtmp:// ou rtmps://).`,
+      protocol,
+      host,
+      port,
+    };
+  }
+
+  const key = platform.streamKey.trim();
+  if (!key) {
+    return {
+      valid: false,
+      error: `Informe a Chave de Transmissão (Stream Key) de ${platform.name}.`,
+      protocol,
+      host,
+      port,
+    };
+  }
+
+  if (/\s/.test(key) || key.length < 6) {
+    return {
+      valid: false,
+      error: `Chave de Transmissão de ${platform.name} parece incompleta ou contém espaços.`,
+      protocol,
+      host,
+      port,
+    };
+  }
+
+  return { valid: true, protocol, host, port };
+}
+
+export function validateBroadcastTargets(
+  platforms: StreamPlatformConfig[],
+  broadcastConfig: StreamBroadcastConfig
+): ValidationResult & { readyPlatforms: StreamPlatformConfig[] } {
+  const enabled = platforms.filter((p) => p.enabled);
+  if (enabled.length === 0) {
+    return {
+      valid: false,
+      error: 'Ative pelo menos uma plataforma (Twitch, YouTube, Kick ou TikTok) antes de iniciar.',
+      readyPlatforms: [],
+    };
+  }
+
+  for (const p of enabled) {
+    const check = validateStreamPlatform(p);
+    if (!check.valid) {
+      return {
+        valid: false,
+        error: check.error,
+        readyPlatforms: [],
+      };
+    }
+  }
+
+  if (broadcastConfig.bitrateKbps < 1500 || broadcastConfig.bitrateKbps > 50000) {
+    return {
+      valid: false,
+      error: 'O bitrate da live deve ficar entre 1.500 e 50.000 kbps.',
+      readyPlatforms: [],
+    };
+  }
+
+  return { valid: true, readyPlatforms: enabled };
+}
+
+export function buildTauriBroadcastPayload(params: {
+  platforms: StreamPlatformConfig[];
+  broadcastConfig: StreamBroadcastConfig;
+  recordingConfig: RecordingConfig;
+  audioDelayMs: number;
+  videoDeviceName?: string;
+  audioDeviceName?: string;
+}) {
+  const [wStr, hStr] = params.broadcastConfig.resolution.split('x');
+  const width = Number(wStr) || 1920;
+  const height = Number(hStr) || 1080;
+
+  return {
+    video_device_name: params.videoDeviceName || 'Game Capture HD60 S+',
+    audio_device_name: params.audioDeviceName || 'Interface de áudio digital (Game Capture HD60 S+)',
+    mic_device_name: null,
+    audio_delay_ms: params.audioDelayMs,
+    encoder: params.broadcastConfig.encoder,
+    bitrate_kbps: params.broadcastConfig.bitrateKbps,
+    fps: params.broadcastConfig.fps,
+    width,
+    height,
+    targets: params.platforms.map((p) => ({
+      id: p.id,
+      name: p.name,
+      enabled: p.enabled,
+      rtmp_url: p.rtmpUrl.trim(),
+      stream_key: p.streamKey.trim(),
+    })),
+    recording: params.broadcastConfig.recordBackup
+      ? {
+          enabled: true,
+          output_dir: params.recordingConfig.outputDir,
+          format: params.recordingConfig.format,
+          filename: buildRecordingFileName(
+            params.recordingConfig.filenamePattern,
+            params.recordingConfig.format
+          ),
+          split_audio_tracks: params.recordingConfig.splitAudioTracks,
+        }
+      : null,
+  };
+}
+

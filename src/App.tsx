@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AudioMixerBar } from './components/AudioMixerBar';
+import { AudioSettingsView } from './components/AudioSettingsView';
 import { OverlaysView } from './components/OverlaysView';
 import { PreviewCanvas } from './components/PreviewCanvas';
 import { RecordingView } from './components/RecordingView';
-import { RustTauriView } from './components/RustTauriView';
 import { StreamerModeView } from './components/StreamerModeView';
 import { TopBar } from './components/TopBar';
 import type {
@@ -14,12 +13,17 @@ import type {
   ChatAlertConfig,
   DonationGoalConfig,
   ImageAdjustmentConfig,
+  MicInputConfig,
   NavTab,
   RecordingConfig,
   RecordingSession,
   ShareAudioConfig,
+  StreamBroadcastConfig,
   StreamerAlertEvent,
   StreamerAlertType,
+  StreamPlatformConfig,
+  StreamPlatformId,
+  StreamTargetDiagnostic,
   TextOverlay,
   VideoFitMode,
 } from './types/studio';
@@ -28,12 +32,16 @@ import {
   DEFAULT_CHAT_ALERT_CONFIG,
   DEFAULT_DONATION_GOAL,
   DEFAULT_IMAGE_CONFIG,
+  DEFAULT_MIC_CONFIG,
   DEFAULT_OVERLAYS,
   DEFAULT_RECORDING_CONFIG,
   DEFAULT_STREAMER_ALERTS,
+  DEFAULT_STREAM_BROADCAST_CONFIG,
+  DEFAULT_STREAM_PLATFORMS,
 } from './utils/defaultState';
 import {
   buildRecordingFileName,
+  buildTauriBroadcastPayload,
   calculateGoalProgress,
   detectHdrCompatibility,
   estimateRecordingSizeMb,
@@ -41,8 +49,10 @@ import {
   isElgatoAudioDevice,
   isVirtualAudioCableDevice,
   pickPreferredVirtualOutput,
+  resolveOverlayTokens,
   snapRefreshRateHz,
   upsertStreamerOverlayLayer,
+  validateBroadcastTargets,
   validateRecordingConfig,
 } from './utils/studioLogic';
 
@@ -53,12 +63,15 @@ const STORAGE_KEYS = {
   fitMode: 'pulsecast.fitMode.v2',
   audioOutput: 'pulsecast.audioOutput.v1',
   audioInput: 'pulsecast.audioInput.v1',
+  micConfig: 'pulsecast.micConfig.v1',
   hdrEnabled: 'pulsecast.hdrEnabled.v1',
   imageConfig: 'pulsecast.imageConfig.v1',
   shareConfig: 'pulsecast.shareConfig.v1',
   donationGoal: 'pulsecast.donationGoal.v1',
   chatAlertConfig: 'pulsecast.chatAlertConfig.v1',
   streamerAlerts: 'pulsecast.streamerAlerts.v1',
+  streamPlatforms: 'pulsecast.streamPlatforms.v1',
+  streamBroadcastConfig: 'pulsecast.streamBroadcast.v1',
 };
 
 function loadSaved<T>(key: string, fallback: T): T {
@@ -94,7 +107,7 @@ export default function App() {
   const [hasDirectoryHandle, setHasDirectoryHandle] = useState(false);
   const directoryHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
 
-  // Mixer de Áudio, Entradas USB (HD60 S+) & Saídas disponíveis
+  // Mixer de Áudio, Entradas USB, Microfone & Saídas disponíveis
   const [hdmiGain, setHdmiGain] = useState(90);
   const [hdmiMuted, setHdmiMuted] = useState(false);
   const [hdmiMonitor, setHdmiMonitor] = useState(true);
@@ -103,6 +116,10 @@ export default function App() {
     loadSaved<string>(STORAGE_KEYS.audioInput, '')
   );
   const [audioInputStatus, setAudioInputStatus] = useState<string | null>(null);
+  const [micConfig, setMicConfig] = useState<MicInputConfig>(() =>
+    loadSaved<MicInputConfig>(STORAGE_KEYS.micConfig, DEFAULT_MIC_CONFIG)
+  );
+  const [micStatus, setMicStatus] = useState<string | null>(null);
   const [audioOutputs, setAudioOutputs] = useState<AudioOutputDevice[]>([
     { deviceId: 'default', label: 'Padrão do Sistema', source: 'browser' },
   ]);
@@ -137,6 +154,41 @@ export default function App() {
     expiresAtMs: number;
   } | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
+
+  // Transmissão Multi-Plataforma (Twitch, YouTube, Kick & TikTok)
+  const [streamPlatforms, setStreamPlatforms] = useState<StreamPlatformConfig[]>(() => {
+    const saved = loadSaved<StreamPlatformConfig[]>(STORAGE_KEYS.streamPlatforms, []);
+    if (!Array.isArray(saved) || saved.length === 0) return DEFAULT_STREAM_PLATFORMS;
+    return DEFAULT_STREAM_PLATFORMS.map((def) => {
+      const match = saved.find((s) => s.id === def.id);
+      return match ? { ...def, ...match } : def;
+    });
+  });
+  const [streamBroadcastConfig, setStreamBroadcastConfig] = useState<StreamBroadcastConfig>(() =>
+    loadSaved(STORAGE_KEYS.streamBroadcastConfig, DEFAULT_STREAM_BROADCAST_CONFIG)
+  );
+  const [isStreamingLive, setIsStreamingLive] = useState(false);
+  const [streamDurationSec, setStreamDurationSec] = useState(0);
+  const [isVerifyingTargets, setIsVerifyingTargets] = useState(false);
+  const [targetDiagnostics, setTargetDiagnostics] = useState<
+    Partial<Record<StreamPlatformId, StreamTargetDiagnostic>>
+  >({});
+  const [ffmpegAvailable, setFfmpegAvailable] = useState<boolean | null>(null);
+  const [streamStatusMessage, setStreamStatusMessage] = useState<string | null>(null);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const [twitchChatConnected, setTwitchChatConnected] = useState(false);
+
+  const broadcastStreamGetterRef = useRef<((fps: number) => MediaStream | null) | null>(null);
+  const streamWsRef = useRef<WebSocket | null>(null);
+  const streamRecorderRef = useRef<MediaRecorder | null>(null);
+  const twitchIrcWsRef = useRef<WebSocket | null>(null);
+
+  const isTauriEnv =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as { __TAURI_INTERNALS__?: { invoke?: unknown } })
+        .__TAURI_INTERNALS__?.invoke
+    );
 
   // Overlays desativados por padrão, Taxa de Quadros do Monitor e HDR
   const [overlaysHidden, setOverlaysHidden] = useState(true);
@@ -275,6 +327,14 @@ export default function App() {
 
   useEffect(() => {
     try {
+      window.localStorage.setItem(STORAGE_KEYS.micConfig, JSON.stringify(micConfig));
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [micConfig]);
+
+  useEffect(() => {
+    try {
       window.localStorage.setItem(STORAGE_KEYS.hdrEnabled, JSON.stringify(hdrEnabled));
     } catch {
       // Ignora erro de quota
@@ -335,6 +395,63 @@ export default function App() {
       // Ignora erro de quota
     }
   }, [streamerAlerts]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.streamPlatforms,
+        JSON.stringify(streamPlatforms)
+      );
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [streamPlatforms]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.streamBroadcastConfig,
+        JSON.stringify(streamBroadcastConfig)
+      );
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [streamBroadcastConfig]);
+
+  useEffect(() => {
+    fetch('/api/stream/capabilities')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data.ffmpegAvailable === 'boolean') {
+          setFfmpegAvailable(data.ffmpegAvailable);
+        }
+      })
+      .catch(() => {
+        setFfmpegAvailable(false);
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!isStreamingLive) return;
+    const timer = window.setInterval(() => {
+      setStreamDurationSec((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isStreamingLive]);
+
+  useEffect(() => {
+    return () => {
+      if (streamRecorderRef.current && streamRecorderRef.current.state !== 'inactive') {
+        streamRecorderRef.current.stop();
+      }
+      if (streamWsRef.current) {
+        streamWsRef.current.close();
+      }
+      if (twitchIrcWsRef.current) {
+        twitchIrcWsRef.current.close();
+      }
+    };
+  }, []);
 
   const scanAudioDevices = useCallback(async (unlockLabels = false) => {
     setIsScanningOutputs(true);
@@ -656,6 +773,313 @@ export default function App() {
     }));
   }, []);
 
+  const handleUpdatePlatform = useCallback(
+    (id: StreamPlatformId, patch: Partial<StreamPlatformConfig>) => {
+      setStreamError(null);
+      setStreamPlatforms((prev) =>
+        prev.map((p) => (p.id === id ? { ...p, ...patch } : p))
+      );
+      if (patch.rtmpUrl !== undefined) {
+        setTargetDiagnostics((prev) => {
+          const copy = { ...prev };
+          delete copy[id];
+          return copy;
+        });
+      }
+    },
+    []
+  );
+
+  const handleVerifyStreamTargets = useCallback(async () => {
+    setStreamError(null);
+    setStreamStatusMessage(null);
+    const enabled = streamPlatforms.filter((p) => p.enabled);
+    if (enabled.length === 0) {
+      setStreamError(
+        'Ative pelo menos uma plataforma (Twitch, YouTube, Kick ou TikTok) para verificar servidor e chave.'
+      );
+      return;
+    }
+
+    const check = validateBroadcastTargets(streamPlatforms, streamBroadcastConfig);
+    if (!check.valid) {
+      setStreamError(check.error ?? 'Credenciais ou URL RTMP incompletas.');
+      return;
+    }
+
+    setIsVerifyingTargets(true);
+    try {
+      const res = await fetch('/api/stream/verify-targets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targets: enabled.map((t) => ({ id: t.id, rtmpUrl: t.rtmpUrl })),
+        }),
+      });
+      if (!res.ok) throw new Error('Falha HTTP');
+      const data = (await res.json()) as { results?: StreamTargetDiagnostic[] };
+      const map: Partial<Record<StreamPlatformId, StreamTargetDiagnostic>> = {};
+      for (const item of data.results ?? []) {
+        map[item.id] = item;
+      }
+      setTargetDiagnostics(map);
+      const allOk = (data.results ?? []).every((r) => r.reachable);
+      if (allOk) {
+        setStreamStatusMessage(
+          `Chaves preenchidas e ${enabled.length} servidor(es) RTMP/RTMPS respondendo normalmente.`
+        );
+      } else {
+        setStreamError(
+          'Uma ou mais URLs RTMP não responderam ao teste de conexão. Confira a URL do servidor ou firewall.'
+        );
+      }
+    } catch {
+      setStreamError('Não foi possível consultar os servidores RTMP no momento.');
+    } finally {
+      setIsVerifyingTargets(false);
+    }
+  }, [streamPlatforms, streamBroadcastConfig]);
+
+  const stopLiveWebRelay = useCallback(() => {
+    if (streamRecorderRef.current && streamRecorderRef.current.state !== 'inactive') {
+      try {
+        streamRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+      streamRecorderRef.current = null;
+    }
+    if (streamWsRef.current) {
+      try {
+        if (streamWsRef.current.readyState === WebSocket.OPEN) {
+          streamWsRef.current.send(JSON.stringify({ action: 'stop' }));
+        }
+        streamWsRef.current.close();
+      } catch {
+        // ignore
+      }
+      streamWsRef.current = null;
+    }
+  }, []);
+
+  const handleToggleLiveStream = useCallback(async () => {
+    setStreamError(null);
+    setStreamStatusMessage(null);
+
+    const tauriInvoke = (
+      window as unknown as {
+        __TAURI_INTERNALS__?: {
+          invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+        };
+      }
+    ).__TAURI_INTERNALS__?.invoke;
+
+    if (isStreamingLive) {
+      if (tauriInvoke) {
+        await tauriInvoke('stop_multistream').catch(() => undefined);
+      }
+      stopLiveWebRelay();
+      setIsStreamingLive(false);
+      setStreamStatusMessage('Transmissão encerrada.');
+      return;
+    }
+
+    const validation = validateBroadcastTargets(streamPlatforms, streamBroadcastConfig);
+    if (!validation.valid) {
+      setStreamError(validation.error ?? 'Configuração de live inválida.');
+      return;
+    }
+
+    const readyNames = validation.readyPlatforms.map((p) => p.name).join(', ');
+
+    if (tauriInvoke) {
+      try {
+        const activeOverlays = streamBroadcastConfig.includeOverlays
+          ? overlays
+              .filter((o) => o.visible)
+              .map((o) => ({
+                ...o,
+                text: resolveOverlayTokens(o.text, telemetry),
+              }))
+          : [];
+        await tauriInvoke('sync_overlays', { items: activeOverlays });
+        const payload = buildTauriBroadcastPayload({
+          platforms: streamPlatforms,
+          broadcastConfig: streamBroadcastConfig,
+          recordingConfig,
+          audioDelayMs: captureProfile.audioDelayMs,
+        });
+        await tauriInvoke('start_multistream', { config: payload });
+        setStreamDurationSec(0);
+        setIsStreamingLive(true);
+        setStreamStatusMessage(`Transmitindo ao vivo (Nativo) para: ${readyNames}.`);
+      } catch (err) {
+        setStreamError(
+          `Falha ao iniciar transmissão nativa: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+      return;
+    }
+
+    if (ffmpegAvailable === false) {
+      setStreamError(
+        `Credenciais validadas para ${readyNames}, mas o servidor web atual não tem FFmpeg no PATH para enviar pacotes RTMP. Use o app Desktop (.exe/.dmg via GitHub Releases) ou instale o FFmpeg localmente.`
+      );
+      return;
+    }
+
+    const sourceStream = broadcastStreamGetterRef.current?.(streamBroadcastConfig.fps);
+    if (!sourceStream) {
+      setStreamError('Canvas de captura indisponível para iniciar o relay.');
+      return;
+    }
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${protocol}//${window.location.host}/ws/stream`);
+    streamWsRef.current = ws;
+
+    ws.onopen = () => {
+      ws.send(
+        JSON.stringify({
+          action: 'start',
+          bitrateKbps: streamBroadcastConfig.bitrateKbps,
+          fps: streamBroadcastConfig.fps,
+          audioBitrateKbps: streamBroadcastConfig.audioBitrateKbps,
+          targets: validation.readyPlatforms.map((p) => ({
+            id: p.id,
+            rtmpUrl: p.rtmpUrl,
+            streamKey: p.streamKey,
+          })),
+        })
+      );
+    };
+
+    ws.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data);
+        if (msg.type === 'started') {
+          const mime = MediaRecorder.isTypeSupported('video/webm;codecs=h264')
+            ? 'video/webm;codecs=h264'
+            : MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
+            ? 'video/webm;codecs=vp8,opus'
+            : 'video/webm';
+          const recorder = new MediaRecorder(sourceStream, {
+            mimeType: mime,
+            videoBitsPerSecond: streamBroadcastConfig.bitrateKbps * 1000,
+          });
+          recorder.ondataavailable = (chunkEvt) => {
+            if (chunkEvt.data.size > 0 && ws.readyState === WebSocket.OPEN) {
+              ws.send(chunkEvt.data);
+            }
+          };
+          recorder.start(1000);
+          streamRecorderRef.current = recorder;
+          setStreamDurationSec(0);
+          setIsStreamingLive(true);
+          setStreamStatusMessage(`Transmitindo ao vivo para: ${readyNames}.`);
+        } else if (msg.type === 'error') {
+          stopLiveWebRelay();
+          setIsStreamingLive(false);
+          setStreamError(msg.message || 'Erro no relay RTMP.');
+        } else if (msg.type === 'ended') {
+          stopLiveWebRelay();
+          setIsStreamingLive(false);
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    ws.onerror = () => {
+      stopLiveWebRelay();
+      setIsStreamingLive(false);
+      setStreamError('Falha na conexão WebSocket /ws/stream.');
+    };
+  }, [
+    isStreamingLive,
+    stopLiveWebRelay,
+    streamPlatforms,
+    streamBroadcastConfig,
+    overlays,
+    telemetry,
+    recordingConfig,
+    captureProfile.audioDelayMs,
+    ffmpegAvailable,
+  ]);
+
+  const handleToggleTwitchChat = useCallback(() => {
+    if (twitchChatConnected) {
+      if (twitchIrcWsRef.current) {
+        twitchIrcWsRef.current.close();
+        twitchIrcWsRef.current = null;
+      }
+      setTwitchChatConnected(false);
+      return;
+    }
+
+    const twitch = streamPlatforms.find((p) => p.id === 'twitch');
+    const cleanChannel = twitch?.channelHandle.trim().replace(/^#/, '').toLowerCase();
+    if (!cleanChannel) {
+      setStreamError('Informe o nome do Canal Twitch para conectar ao Chat IRC.');
+      return;
+    }
+
+    setStreamError(null);
+    const ws = new WebSocket('wss://irc-ws.chat.twitch.tv:443');
+    twitchIrcWsRef.current = ws;
+
+    ws.onopen = () => {
+      const token = twitch?.accessToken.trim();
+      ws.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
+      if (token) {
+        ws.send(`PASS ${token.startsWith('oauth:') ? token : `oauth:${token}`}`);
+        ws.send(`NICK ${cleanChannel}`);
+      } else {
+        ws.send(`NICK justinfan${Math.floor(10000 + Math.random() * 89999)}`);
+      }
+      ws.send(`JOIN #${cleanChannel}`);
+      setTwitchChatConnected(true);
+      setStreamStatusMessage(`Chat IRC conectado ao canal #${cleanChannel}.`);
+    };
+
+    ws.onmessage = (evt) => {
+      const lines = String(evt.data).split('\r\n');
+      for (const line of lines) {
+        if (line.startsWith('PING')) {
+          ws.send('PONG :tmi.twitch.tv');
+          continue;
+        }
+        const privIdx = line.indexOf(' PRIVMSG ');
+        if (privIdx !== -1) {
+          const after = line.slice(privIdx + 9);
+          const colonIdx = after.indexOf(' :');
+          if (colonIdx !== -1) {
+            const msgText = after.slice(colonIdx + 2).trim();
+            let author = 'TwitchViewer';
+            if (line.startsWith('@')) {
+              const tags = line.slice(1, line.indexOf(' ')).split(';');
+              const disp = tags.find((t) => t.startsWith('display-name='));
+              if (disp && disp.slice(13)) author = disp.slice(13);
+            }
+            if (msgText) {
+              handleTriggerAlert({ type: 'chat', author, message: msgText });
+            }
+          }
+        }
+      }
+    };
+
+    ws.onclose = () => {
+      twitchIrcWsRef.current = null;
+      setTwitchChatConnected(false);
+    };
+
+    ws.onerror = () => {
+      setStreamError('Não foi possível conectar ao WebSocket do chat da Twitch.');
+      setTwitchChatConnected(false);
+    };
+  }, [twitchChatConnected, streamPlatforms, handleTriggerAlert]);
+
   const finalizeRecordingSession = useCallback(
     (blob?: Blob) => {
       const duration = Math.max(1, recordingDurationSec);
@@ -767,6 +1191,9 @@ export default function App() {
         recordingDurationSec={recordingDurationSec}
         recordingFormat={recordingConfig.format}
         onToggleRecording={handleToggleRecording}
+        isStreamingLive={isStreamingLive}
+        streamDurationSec={streamDurationSec}
+        livePlatformCount={streamPlatforms.filter((p) => p.enabled).length}
       />
 
       {appError && (
@@ -786,86 +1213,54 @@ export default function App() {
       )}
 
       <main className="flex-1 flex flex-col min-h-0">
-        {activeTab === 'studio' && (
-          <div className="w-full flex-1 min-h-0 px-4 py-3 flex flex-col gap-3">
-            <PreviewCanvas
-              overlays={overlays}
-              telemetry={telemetry}
-              captureProfile={captureProfile}
-              effectiveFps={effectiveFps}
-              isRecording={isRecording}
-              recordingConfig={recordingConfig}
-              fitMode={fitMode}
-              hdmiGain={hdmiGain}
-              hdmiMuted={hdmiMuted}
-              hdmiMonitor={hdmiMonitor}
-              audioDelayMs={captureProfile.audioDelayMs}
-              selectedAudioInputId={selectedAudioInputId}
-              audioOutputId={selectedAudioOutputId}
-              shareEnabled={shareConfig.enabled}
-              shareOutputId={shareConfig.outputId}
-              shareGain={shareConfig.gain}
-              overlaysHidden={overlaysHidden}
-              hdrEnabled={hdrEnabled}
-              hdrSupport={hdrSupport}
-              imageConfig={imageConfig}
-              activeBannerAlert={activeBannerAlert}
-              onChangeFitMode={setFitMode}
-              onChangeImageConfig={setImageConfig}
-              onChangeHdmiGain={setHdmiGain}
-              onToggleHdmiMute={() => setHdmiMuted((v) => !v)}
-              onToggleOverlaysHidden={handleToggleOverlays}
-              onHideSingleOverlay={handleHideSingleOverlay}
-              onToggleHdr={() => {
-                if (hdrSupport.supported) setHdrEnabled((v) => !v);
-              }}
-              onMoveOverlay={handleMoveOverlay}
-              onToggleRecording={handleToggleRecording}
-              onRecordingBlob={finalizeRecordingSession}
-              onAudioCaptureStatus={setAudioInputStatus}
-            />
-
-            <AudioMixerBar
-              hdmiGain={hdmiGain}
-              hdmiMuted={hdmiMuted}
-              hdmiMonitor={hdmiMonitor}
-              audioDelayMs={captureProfile.audioDelayMs}
-              audioInputs={audioInputs}
-              selectedAudioInputId={selectedAudioInputId}
-              audioInputStatus={audioInputStatus}
-              audioOutputs={audioOutputs}
-              selectedAudioOutputId={selectedAudioOutputId}
-              audioOutputStatus={audioOutputStatus}
-              isScanningOutputs={isScanningOutputs}
-              shareConfig={shareConfig}
-              onChangeHdmiGain={setHdmiGain}
-              onToggleHdmiMute={() => setHdmiMuted((v) => !v)}
-              onToggleHdmiMonitor={() => setHdmiMonitor((v) => !v)}
-              onChangeAudioDelay={(ms) =>
-                setCaptureProfile((prev) => ({ ...prev, audioDelayMs: ms }))
-              }
-              onSelectAudioInput={setSelectedAudioInputId}
-              onSelectAudioOutput={setSelectedAudioOutputId}
-              onVerifyAudioOutputs={() => scanAudioDevices(true)}
-              onToggleShareEnabled={() =>
-                setShareConfig((prev) => ({ ...prev, enabled: !prev.enabled }))
-              }
-              onChangeShareMode={(mode) =>
-                setShareConfig((prev) => ({
-                  ...prev,
-                  mode,
-                  gain: mode === 'stream' && prev.gain < 70 ? 85 : prev.gain,
-                }))
-              }
-              onSelectShareOutput={(outputId) =>
-                setShareConfig((prev) => ({ ...prev, outputId }))
-              }
-              onChangeShareGain={(gain) =>
-                setShareConfig((prev) => ({ ...prev, gain }))
-              }
-            />
-          </div>
-        )}
+        <div
+          className={
+            activeTab === 'studio'
+              ? 'w-full flex-1 min-h-0 px-4 py-3 flex flex-col gap-3'
+              : 'hidden'
+          }
+        >
+          <PreviewCanvas
+            overlays={overlays}
+            telemetry={telemetry}
+            captureProfile={captureProfile}
+            effectiveFps={effectiveFps}
+            isRecording={isRecording}
+            recordingConfig={recordingConfig}
+            fitMode={fitMode}
+            hdmiGain={hdmiGain}
+            hdmiMuted={hdmiMuted}
+            hdmiMonitor={hdmiMonitor}
+            audioDelayMs={captureProfile.audioDelayMs}
+            selectedAudioInputId={selectedAudioInputId}
+            audioOutputId={selectedAudioOutputId}
+            shareEnabled={shareConfig.enabled}
+            shareOutputId={shareConfig.outputId}
+            shareGain={shareConfig.gain}
+            overlaysHidden={overlaysHidden}
+            hdrEnabled={hdrEnabled}
+            hdrSupport={hdrSupport}
+            imageConfig={imageConfig}
+            activeBannerAlert={activeBannerAlert}
+            isStudioTabActive={activeTab === 'studio'}
+            broadcastStreamGetterRef={broadcastStreamGetterRef}
+            onChangeFitMode={setFitMode}
+            onChangeImageConfig={setImageConfig}
+            onChangeHdmiGain={setHdmiGain}
+            onToggleHdmiMute={() => setHdmiMuted((v) => !v)}
+            onToggleOverlaysHidden={handleToggleOverlays}
+            onHideSingleOverlay={handleHideSingleOverlay}
+            onToggleHdr={() => {
+              if (hdrSupport.supported) setHdrEnabled((v) => !v);
+            }}
+            onMoveOverlay={handleMoveOverlay}
+            onToggleRecording={handleToggleRecording}
+            onRecordingBlob={finalizeRecordingSession}
+            onAudioCaptureStatus={setAudioInputStatus}
+            micConfig={micConfig}
+            onMicStatus={setMicStatus}
+          />
+        </div>
 
         {activeTab === 'streamer' && (
           <StreamerModeView
@@ -890,6 +1285,24 @@ export default function App() {
             onToggleOverlayLayer={handleToggleStreamerOverlayLayer}
             onActivateStreamPreset={handleActivateStreamPreset}
             onNavigateOverlays={() => setActiveTab('overlays')}
+            streamPlatforms={streamPlatforms}
+            streamBroadcastConfig={streamBroadcastConfig}
+            isStreamingLive={isStreamingLive}
+            streamDurationSec={streamDurationSec}
+            isVerifyingTargets={isVerifyingTargets}
+            targetDiagnostics={targetDiagnostics}
+            ffmpegAvailable={ffmpegAvailable}
+            isTauriEnv={isTauriEnv}
+            streamStatusMessage={streamStatusMessage}
+            streamError={streamError}
+            twitchChatConnected={twitchChatConnected}
+            onUpdatePlatform={handleUpdatePlatform}
+            onUpdateBroadcastConfig={(patch) =>
+              setStreamBroadcastConfig((prev) => ({ ...prev, ...patch }))
+            }
+            onVerifyTargets={handleVerifyStreamTargets}
+            onToggleLiveStream={handleToggleLiveStream}
+            onToggleTwitchChat={handleToggleTwitchChat}
           />
         )}
 
@@ -937,7 +1350,52 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'tauri' && <RustTauriView />}
+        {activeTab === 'audio' && (
+          <AudioSettingsView
+            hdmiGain={hdmiGain}
+            hdmiMuted={hdmiMuted}
+            hdmiMonitor={hdmiMonitor}
+            audioDelayMs={captureProfile.audioDelayMs}
+            audioInputs={audioInputs}
+            selectedAudioInputId={selectedAudioInputId}
+            audioInputStatus={audioInputStatus}
+            micConfig={micConfig}
+            micStatus={micStatus}
+            audioOutputs={audioOutputs}
+            selectedAudioOutputId={selectedAudioOutputId}
+            audioOutputStatus={audioOutputStatus}
+            isScanningOutputs={isScanningOutputs}
+            shareConfig={shareConfig}
+            onChangeHdmiGain={setHdmiGain}
+            onToggleHdmiMute={() => setHdmiMuted((v) => !v)}
+            onToggleHdmiMonitor={() => setHdmiMonitor((v) => !v)}
+            onChangeAudioDelay={(ms) =>
+              setCaptureProfile((prev) => ({ ...prev, audioDelayMs: ms }))
+            }
+            onSelectAudioInput={setSelectedAudioInputId}
+            onUpdateMicConfig={(patch) =>
+              setMicConfig((prev) => ({ ...prev, ...patch }))
+            }
+            onSelectAudioOutput={setSelectedAudioOutputId}
+            onVerifyAudioOutputs={() => scanAudioDevices(true)}
+            onToggleShareEnabled={() =>
+              setShareConfig((prev) => ({ ...prev, enabled: !prev.enabled }))
+            }
+            onChangeShareMode={(mode) =>
+              setShareConfig((prev) => ({
+                ...prev,
+                mode,
+                gain: mode === 'stream' && prev.gain < 70 ? 85 : prev.gain,
+              }))
+            }
+            onSelectShareOutput={(outputId) =>
+              setShareConfig((prev) => ({ ...prev, outputId }))
+            }
+            onChangeShareGain={(gain) =>
+              setShareConfig((prev) => ({ ...prev, gain }))
+            }
+          />
+        )}
       </main>
     </div>
   );

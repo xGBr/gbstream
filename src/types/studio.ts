@@ -1,4 +1,4 @@
-export type NavTab = 'studio' | 'streamer' | 'overlays' | 'recording' | 'tauri';
+export type NavTab = 'studio' | 'streamer' | 'audio' | 'overlays' | 'recording';
 
 export type CapturePixelFormat = 'NV12' | 'YUY2' | 'MJPEG';
 
@@ -67,6 +67,14 @@ export interface AudioInputDevice {
   isElgato: boolean;
 }
 
+export interface MicInputConfig {
+  enabled: boolean;
+  deviceId: string;
+  gain: number;
+  muted: boolean;
+  noiseSuppression: boolean;
+}
+
 export interface CaptureProfile {
   resolution: 'native' | '1920x1080' | '1280x720' | '2560x1440' | '3840x2160';
   fps: 'auto' | 30 | 60 | 120 | 144;
@@ -133,3 +141,47 @@ export interface RecordingSession {
   createdAtMs: number;
   downloadUrl?: string;
 }
+
+export type StreamPlatformId = 'twitch' | 'youtube' | 'kick' | 'tiktok';
+
+export type StreamEncoder =
+  | 'h264_nvenc'
+  | 'h264_qsv'
+  | 'h264_amf'
+  | 'h264_videotoolbox'
+  | 'libx264';
+
+export interface StreamPlatformConfig {
+  id: StreamPlatformId;
+  name: string;
+  enabled: boolean;
+  rtmpUrl: string;
+  streamKey: string;
+  channelHandle: string;
+  streamTitle: string;
+  category: string;
+  clientId: string;
+  accessToken: string;
+  broadcastId: string;
+}
+
+export interface StreamBroadcastConfig {
+  encoder: StreamEncoder;
+  resolution: '1920x1080' | '1280x720' | '2560x1440';
+  fps: 30 | 60 | 120;
+  bitrateKbps: number;
+  audioBitrateKbps: 160 | 256 | 320;
+  includeOverlays: boolean;
+  recordBackup: boolean;
+}
+
+export interface StreamTargetDiagnostic {
+  id: StreamPlatformId;
+  reachable: boolean;
+  protocol: 'rtmp' | 'rtmps' | 'invalid';
+  host: string;
+  port: number;
+  latencyMs?: number;
+  detail: string;
+}
+

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildCanvasFilterString,
   buildRecordingFileName,
+  buildTauriBroadcastPayload,
   calculateGoalProgress,
   clampOverlayPosition,
   detectHdrCompatibility,
@@ -13,14 +14,18 @@ import {
   isElgatoAudioDevice,
   isVirtualAudioCableDevice,
   mapPointerToCanvasPercent,
+  maskStreamKey,
+  parseRtmpEndpoint,
   pickPreferredVirtualOutput,
   resolveCanvasDimensions,
   resolveOverlayTokens,
   snapRefreshRateHz,
   upsertStreamerOverlayLayer,
+  validateBroadcastTargets,
   validateRecordingConfig,
+  validateStreamPlatform,
 } from './studioLogic';
-import type { RecordingConfig, TextOverlay } from '../types/studio';
+import type { RecordingConfig, StreamBroadcastConfig, StreamPlatformConfig, TextOverlay } from '../types/studio';
 
 test('formatUptime formats seconds into HH:MM:SS', () => {
   assert.equal(formatUptime(0), '00:00:00');
@@ -219,3 +224,100 @@ test('buildCanvasFilterString returns none for neutral and CSS filter string for
     'brightness(96%) contrast(124%) saturate(116%)'
   );
 });
+
+test('maskStreamKey, parseRtmpEndpoint and validateStreamPlatform handle Twitch/YouTube/Kick/TikTok', () => {
+  assert.equal(maskStreamKey(''), 'Não configurada');
+  assert.equal(maskStreamKey('live_123456_secret99'), 'live••••et99');
+
+  assert.deepEqual(parseRtmpEndpoint('rtmp://a.rtmp.youtube.com/live2'), {
+    valid: true,
+    protocol: 'rtmp',
+    host: 'a.rtmp.youtube.com',
+    port: 1935,
+  });
+  assert.deepEqual(parseRtmpEndpoint('rtmps://fa723fc1b171.global-contribute.live-video.net/app'), {
+    valid: true,
+    protocol: 'rtmps',
+    host: 'fa723fc1b171.global-contribute.live-video.net',
+    port: 443,
+  });
+  assert.equal(parseRtmpEndpoint('https://invalid.url').valid, false);
+
+  const tiktokMissingUrl: StreamPlatformConfig = {
+    id: 'tiktok',
+    name: 'TikTok LIVE',
+    enabled: true,
+    rtmpUrl: '',
+    streamKey: 'stream-123456',
+    channelHandle: '@user',
+    streamTitle: 'Live',
+    category: 'Gaming',
+    clientId: '',
+    accessToken: '',
+    broadcastId: '',
+  };
+  assert.equal(validateStreamPlatform(tiktokMissingUrl).valid, false);
+
+  const twitchReady: StreamPlatformConfig = {
+    ...tiktokMissingUrl,
+    id: 'twitch',
+    name: 'Twitch',
+    rtmpUrl: 'rtmp://sao01.contribute.live-video.net/app',
+    streamKey: 'live_999999_abcdef12345',
+  };
+  assert.equal(validateStreamPlatform(twitchReady).valid, true);
+});
+
+test('validateBroadcastTargets and buildTauriBroadcastPayload enforce target readiness and dimensions', () => {
+  const broadcastConfig: StreamBroadcastConfig = {
+    encoder: 'h264_nvenc',
+    resolution: '1920x1080',
+    fps: 60,
+    bitrateKbps: 6000,
+    audioBitrateKbps: 160,
+    includeOverlays: true,
+    recordBackup: true,
+  };
+
+  const disabledPlatform: StreamPlatformConfig = {
+    id: 'youtube',
+    name: 'YouTube Live',
+    enabled: false,
+    rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2',
+    streamKey: 'abcd-efgh-ijkl-mnop',
+    channelHandle: '@canal',
+    streamTitle: 'Live',
+    category: 'Jogos',
+    clientId: '',
+    accessToken: '',
+    broadcastId: '',
+  };
+
+  assert.equal(validateBroadcastTargets([disabledPlatform], broadcastConfig).valid, false);
+
+  const activePlatform = { ...disabledPlatform, enabled: true };
+  const validCheck = validateBroadcastTargets([activePlatform], broadcastConfig);
+  assert.equal(validCheck.valid, true);
+  assert.equal(validCheck.readyPlatforms.length, 1);
+
+  const payload = buildTauriBroadcastPayload({
+    platforms: [activePlatform],
+    broadcastConfig,
+    recordingConfig: {
+      outputDir: 'C:\\Videos\\PulseCast',
+      format: 'mkv',
+      filenamePattern: 'Live_{data}',
+      qualityPreset: 'high_bitrate',
+      bitrateKbps: 16000,
+      splitAudioTracks: true,
+    },
+    audioDelayMs: 15,
+  });
+
+  assert.equal(payload.width, 1920);
+  assert.equal(payload.height, 1080);
+  assert.equal(payload.bitrate_kbps, 6000);
+  assert.equal(payload.targets[0].rtmp_url, 'rtmp://a.rtmp.youtube.com/live2');
+  assert.equal(payload.recording?.enabled, true);
+});
+

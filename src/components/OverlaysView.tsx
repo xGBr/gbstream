@@ -38,7 +38,7 @@ export const OverlaysView: React.FC<OverlaysViewProps> = ({
     const newItem: TextOverlay = {
       id: `ov-${Date.now()}`,
       label: `Sobreposição ${overlays.length + 1}`,
-      text: 'HD60 S+ · {{fps}} FPS',
+      text: 'Captura · {{fps}} FPS',
       visible: true,
       xPercent: 8,
       yPercent: 18,
