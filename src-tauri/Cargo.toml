@@ -1,7 +1,7 @@
 [package]
 name = "pulsecast-studio"
 version = "0.1.0"
-description = "Aplicativo minimalista para captura USB Elgato HD60 S+, áudio UAC 48kHz e gravação local MP4/MKV."
+description = "Aplicativo minimalista para captura da placa de vídeo USB/HDMI, áudio UAC 48kHz e gravação local MP4/MKV."
 authors = ["PulseCast Contributors"]
 edition = "2021"
 

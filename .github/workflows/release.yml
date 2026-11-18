@@ -19,12 +19,12 @@ jobs:
 
     steps:
       - name: Baixar código do repositório
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Configurar Node.js 20
-        uses: actions/setup-node@v4
+      - name: Configurar Node.js 24
+        uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: "24"
 
       - name: Configurar Rust Stable
         uses: dtolnay/rust-toolchain@stable
@@ -46,7 +46,7 @@ jobs:
         run: npx tauri build --target x86_64-pc-windows-msvc
 
       - name: Enviar instaladores como Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pulsecast-studio-windows
           path: |
@@ -63,10 +63,10 @@ jobs:
 
     steps:
       - name: Baixar código para ler versão
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Baixar instaladores compilados
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: pulsecast-studio-windows
           path: release-assets
@@ -75,7 +75,7 @@ jobs:
         id: meta
         shell: bash
         run: |
-          APP_VERSION=$(node -e "console.log(JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json','utf8')).version)")
+          APP_VERSION=$(jq -r .version src-tauri/tauri.conf.json)
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             TAG_NAME="${{ github.ref_name }}"
           else
@@ -85,7 +85,7 @@ jobs:
           echo "version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Criar GitHub Release com .exe e .msi
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: PulseCast Studio ${{ steps.meta.outputs.tag }}
