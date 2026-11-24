@@ -35,16 +35,26 @@ export const TopBar: React.FC<TopBarProps> = ({
   livePlatformCount = 0,
 }) => {
   return (
-    <header className="h-14 border-b border-white/[0.08] bg-[#0B0D10] px-6 flex items-center justify-between gap-8 shrink-0">
+    <header className="h-14 border-b border-white/[0.08] bg-[#090C11] px-6 flex items-center justify-between gap-8 shrink-0">
       <a
         href="#studio"
         onClick={(e) => {
           e.preventDefault();
           onSelectTab('studio');
         }}
-        className="font-display text-lg font-bold tracking-tight text-zinc-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 rounded-sm"
+        className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-zinc-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded-md"
       >
-        PulseCast
+        <span className="w-8 h-8 rounded-lg overflow-hidden bg-black border border-white/[0.1] flex items-start justify-center shrink-0">
+          <img
+            src="/assets/aistudio/image_a7a461b4.png"
+            alt="Emblema Arara ARACAST"
+            referrerPolicy="no-referrer"
+            className="w-full h-[120%] max-w-none object-cover object-top"
+          />
+        </span>
+        <span className="tracking-wide">
+          ARA<span className="text-sky-400">CAST</span>
+        </span>
       </a>
 
       <nav aria-label="Navegação principal" className="flex items-center gap-6 overflow-x-auto">
@@ -56,9 +66,9 @@ export const TopBar: React.FC<TopBarProps> = ({
               type="button"
               onClick={() => onSelectTab(item.id)}
               aria-current={active ? 'page' : undefined}
-              className={`relative py-4 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+              className={`relative py-4 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
                 active
-                  ? 'text-zinc-100'
+                  ? 'text-zinc-50'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -66,7 +76,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               {active && (
                 <span
                   aria-hidden="true"
-                  className="absolute inset-x-0 bottom-0 h-[2px] bg-rose-500"
+                  className="absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-sky-400 via-emerald-400 to-amber-400"
                 />
               )}
             </button>
@@ -92,23 +102,23 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onToggleRecording}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0D10] ${
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#090C11] ${
             isRecording
-              ? 'bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-white/15 focus-visible:ring-zinc-400'
-              : 'bg-rose-600 hover:bg-rose-500 text-white focus-visible:ring-rose-500'
+              ? 'bg-rose-600/20 hover:bg-rose-600/30 text-rose-100 border border-rose-500/45 focus-visible:ring-rose-400'
+              : 'bg-sky-400 hover:bg-sky-300 text-slate-950 focus-visible:ring-sky-400'
           }`}
         >
           {isRecording ? (
             <>
               <Square className="w-3.5 h-3.5 fill-current text-rose-500" aria-hidden="true" />
               <span>Parar Gravação</span>
-              <span className="font-mono tabular-nums text-zinc-300">
+              <span className="font-mono tabular-nums text-rose-200">
                 · {formatUptime(recordingDurationSec)}
               </span>
             </>
           ) : (
             <>
-              <Circle className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+              <Circle className="w-3 h-3 fill-rose-600 text-rose-600" aria-hidden="true" />
               <span>Gravar {recordingFormat.toUpperCase()}</span>
             </>
           )}

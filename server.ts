@@ -203,7 +203,7 @@ async function startServer() {
   app.use(express.json());
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'pulsecast-studio' });
+    res.json({ ok: true, service: 'aracast' });
   });
 
   app.get('/api/system/metrics', async (_req, res) => {
@@ -356,7 +356,7 @@ async function startServer() {
       );
 
       const desktopPkg = {
-        name: 'pulsecast-studio',
+        name: 'aracast',
         version: '0.1.0',
         private: true,
         type: 'module',
@@ -375,7 +375,7 @@ async function startServer() {
 
       const outBuffer = await zip.generateAsync({ type: 'nodebuffer' });
       res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', 'attachment; filename="pulsecast-studio-windows-tauri.zip"');
+      res.setHeader('Content-Disposition', 'attachment; filename="aracast-windows-tauri.zip"');
       res.send(outBuffer);
     } catch {
       res.status(500).json({ error: 'Falha ao empacotar o projeto Tauri para download.' });
@@ -592,7 +592,7 @@ async function startServer() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`PulseCast Studio ativo em http://localhost:${PORT}`);
+    console.log(`ARACAST ativo em http://localhost:${PORT}`);
   });
 }
 

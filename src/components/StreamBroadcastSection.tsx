@@ -147,7 +147,7 @@ export const StreamBroadcastSection: React.FC<StreamBroadcastSectionProps> = ({
     <section
       aria-label="Transmissão Multi-Plataforma"
       data-testid="multi-platform-stream-section"
-      className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-4"
+      className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-4"
     >
       {/* Cabeçalho e botões principais de Live */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
@@ -196,7 +196,7 @@ export const StreamBroadcastSection: React.FC<StreamBroadcastSectionProps> = ({
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               isStreamingLive
                 ? 'bg-zinc-800 hover:bg-zinc-700 border border-rose-500/40 text-zinc-100'
-                : 'bg-rose-600 hover:bg-rose-500 text-white'
+                : 'bg-sky-400 hover:bg-sky-300 text-slate-950'
             }`}
           >
             {isStreamingLive ? (
@@ -285,12 +285,12 @@ export const StreamBroadcastSection: React.FC<StreamBroadcastSectionProps> = ({
                   openPlatformSubmenu(platform);
                 }
               }}
-              className={`rounded-xl border p-3.5 flex flex-col gap-2.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+              className={`rounded-xl border p-3.5 flex flex-col gap-2.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
                 isEditing
                   ? PLATFORM_BORDER_ACTIVE_CLASS[platform.id]
                   : platform.enabled
-                  ? 'bg-[#0B0D10] border-emerald-500/30 hover:border-emerald-500/50'
-                  : 'bg-[#0B0D10] border-white/[0.07] hover:border-white/20'
+                  ? 'bg-[#090C11] border-emerald-500/30 hover:border-emerald-500/50'
+                  : 'bg-[#090C11] border-white/[0.07] hover:border-white/20'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -350,7 +350,7 @@ export const StreamBroadcastSection: React.FC<StreamBroadcastSectionProps> = ({
       {platformDraft && activeMeta && (
         <div
           data-testid={`platform-submenu-${platformDraft.id}`}
-          className="rounded-xl bg-[#0B0D10] border border-white/15 p-5 flex flex-col gap-4 shadow-xl"
+          className="rounded-xl bg-[#090C11] border border-white/15 p-5 flex flex-col gap-4 shadow-xl"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -405,7 +405,7 @@ export const StreamBroadcastSection: React.FC<StreamBroadcastSectionProps> = ({
                       setPlatformDraft({ ...platformDraft, rtmpUrl: e.target.value });
                     }
                   }}
-                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs text-zinc-200 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs text-zinc-200 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
                 >
                   {activeMeta.ingestPresets.map((preset) => (
                     <option key={preset.label} value={preset.url}>
@@ -437,7 +437,7 @@ export const StreamBroadcastSection: React.FC<StreamBroadcastSectionProps> = ({
                 onChange={(e) =>
                   setPlatformDraft({ ...platformDraft, rtmpUrl: e.target.value })
                 }
-                className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
               />
             </label>
           </div>
@@ -467,7 +467,7 @@ export const StreamBroadcastSection: React.FC<StreamBroadcastSectionProps> = ({
                 onChange={(e) =>
                   setPlatformDraft({ ...platformDraft, streamKey: e.target.value })
                 }
-                className="flex-1 min-w-0 bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                className="flex-1 min-w-0 bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
               />
               <button
                 type="button"
@@ -502,7 +502,7 @@ export const StreamBroadcastSection: React.FC<StreamBroadcastSectionProps> = ({
                 onChange={(e) =>
                   setPlatformDraft({ ...platformDraft, channelHandle: e.target.value })
                 }
-                className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
               />
             </label>
 
@@ -515,7 +515,7 @@ export const StreamBroadcastSection: React.FC<StreamBroadcastSectionProps> = ({
                 onChange={(e) =>
                   setPlatformDraft({ ...platformDraft, streamTitle: e.target.value })
                 }
-                className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
               />
             </label>
           </div>

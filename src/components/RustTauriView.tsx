@@ -100,7 +100,7 @@ export const RustTauriView: React.FC = () => {
           type="button"
           onClick={handleDownloadZip}
           disabled={files.length === 0}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:opacity-40 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Download className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Baixar Projeto Windows + Tauri (.zip)</span>
@@ -119,9 +119,9 @@ export const RustTauriView: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-2">
+          <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
-              <Terminal className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" />
+              <Terminal className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
               <span>Opção 1: Gerar no seu PC Windows (1 comando)</span>
             </div>
             <p className="text-xs text-zinc-400 leading-relaxed">
@@ -135,7 +135,7 @@ export const RustTauriView: React.FC = () => {
             </p>
           </div>
 
-          <div className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-2">
+          <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
               <FileCode2 className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
               <span>Opção 2: GitHub Actions Automático (Releases .exe / .msi)</span>
@@ -144,7 +144,7 @@ export const RustTauriView: React.FC = () => {
               O arquivo <code className="font-mono text-zinc-300">.github/workflows/release.yml</code> já está configurado no repositório. A cada deploy para <code className="font-mono text-zinc-300">main</code> ou tag <code className="font-mono text-zinc-300">v*</code>, o GitHub compila o app e cria uma Release com os instaladores:
             </p>
             <pre className="rounded-md bg-black/50 border border-white/[0.06] px-3 py-2 text-xs font-mono text-zinc-200 overflow-x-auto">
-              Aba GitHub Releases → PulseCast Studio (.exe / .msi)
+              Aba GitHub Releases → ARACAST (.exe / .msi)
             </pre>
           </div>
         </div>
@@ -159,7 +159,7 @@ export const RustTauriView: React.FC = () => {
           {ARCHITECTURE_SUGGESTIONS.map((item) => (
             <div
               key={item.title}
-              className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-2"
+              className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-2"
             >
               <h3 className="font-display text-sm font-semibold text-zinc-100">
                 {item.title}
@@ -187,7 +187,7 @@ export const RustTauriView: React.FC = () => {
         </div>
 
         {loading ? (
-          <div className="rounded-xl bg-[#12151B] border border-white/[0.08] p-8 text-center text-xs text-zinc-400">
+          <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-8 text-center text-xs text-zinc-400">
             Carregando arquivos Rust e Tauri...
           </div>
         ) : error ? (
@@ -195,7 +195,7 @@ export const RustTauriView: React.FC = () => {
             {error}
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 rounded-xl bg-[#12151B] border border-white/[0.08] overflow-hidden">
+          <div className="grid grid-cols-1 lg:grid-cols-12 rounded-xl bg-[#10151E] border border-white/[0.08] overflow-hidden">
             {/* Lista de Arquivos */}
             <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-white/[0.08] p-3 flex flex-col gap-1 max-h-[540px] overflow-y-auto">
               {files.map((file) => {

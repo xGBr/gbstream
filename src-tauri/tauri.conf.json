@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "PulseCast Studio",
+  "productName": "ARACAST",
   "version": "0.1.0",
-  "identifier": "app.pulsecast.studio",
+  "identifier": "app.aracast.studio",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:3000",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "PulseCast Studio — Captura da Placa de Vídeo",
+        "title": "ARACAST — Captura da Placa de Vídeo",
         "width": 1600,
         "height": 900,
         "minWidth": 1024,

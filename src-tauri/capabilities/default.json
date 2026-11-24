@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissões padrão para janela principal e comandos IPC do PulseCast Studio",
+  "description": "Permissões padrão para janela principal e comandos IPC do ARACAST",
   "windows": ["main"],
   "permissions": [
     "core:default",

@@ -19,6 +19,45 @@ export interface ImageAdjustmentConfig {
   saturate: number;
 }
 
+export type FrameGenMethod =
+  | 'temporal_blend'
+  | 'optical_flow_gpu'
+  | 'external_lossless';
+
+export type FrameGenMotionSource = 'zero_motion' | 'optical_flow';
+
+export type FrameGenMultiplier = 2 | 3 | 4;
+
+export interface FrameGenConfig {
+  enabled: boolean;
+  method: FrameGenMethod;
+  motionSource: FrameGenMotionSource;
+  multiplier: FrameGenMultiplier;
+  performanceMode: boolean;
+  strictPacing: boolean;
+  adaptiveMultiplier: boolean;
+  framePacingRepair: boolean;
+  autoHudLock: boolean;
+  edgeProtection: boolean;
+  motionQuality: 'low' | 'medium' | 'high';
+}
+
+export interface StudioEnhancementsConfig {
+  sharpness: number;
+  lowLatencyMode: boolean;
+  instantReplayEnabled: boolean;
+  instantReplaySec: 15 | 30 | 60;
+  showSafeGrid: boolean;
+  mirrorHorizontal: boolean;
+}
+
+export type StudioInspectorTab =
+  | 'quality'
+  | 'framegen'
+  | 'color'
+  | 'audio'
+  | 'display';
+
 export interface AudioOutputDevice {
   deviceId: string;
   label: string;

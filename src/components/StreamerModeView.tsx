@@ -224,7 +224,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
       {/* Cabeçalho principal */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
         <div>
-          <div className="inline-flex items-center gap-2 text-xs font-medium text-rose-400 mb-1">
+          <div className="inline-flex items-center gap-2 text-xs font-medium text-sky-400 mb-1">
             <Radio className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Central de Live, Plataformas &amp; Sobreposições</span>
           </div>
@@ -263,7 +263,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
             type="button"
             data-testid="activate-stream-mode"
             onClick={onActivateStreamPreset}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Ativar Modo Stream</span>
@@ -273,7 +273,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
 
       {/* Resumo rápido de Saída 2 & Sobreposições */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="rounded-xl bg-[#12151B] border border-white/[0.08] p-4 flex items-center justify-between gap-3">
+        <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-4 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[11px] text-zinc-400">Saída 2 de Áudio</p>
             <p className="text-xs font-semibold text-zinc-100 mt-0.5 truncate">
@@ -293,7 +293,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
           />
         </div>
 
-        <div className="rounded-xl bg-[#12151B] border border-white/[0.08] p-4 flex items-center justify-between gap-3">
+        <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-4 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[11px] text-zinc-400">Camada Meta (&#123;&#123;meta&#125;&#125;)</p>
             <p className="text-xs font-semibold text-zinc-100 mt-0.5 truncate">
@@ -318,7 +318,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
           </button>
         </div>
 
-        <div className="rounded-xl bg-[#12151B] border border-white/[0.08] p-4 flex items-center justify-between gap-3">
+        <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-4 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[11px] text-zinc-400">Camada Alerta (&#123;&#123;ultimo_alerta&#125;&#125;)</p>
             <p className="text-xs font-semibold text-zinc-100 mt-0.5 truncate">
@@ -327,7 +327,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
             <button
               type="button"
               onClick={onNavigateOverlays}
-              className="text-[11px] text-rose-400 hover:text-rose-300 underline mt-0.5 cursor-pointer"
+              className="text-[11px] text-sky-400 hover:text-sky-300 underline mt-0.5 cursor-pointer"
             >
               Editar posição/cores em Sobreposições
             </button>
@@ -370,7 +370,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
       {/* Grupo 2: Opções do Streamer (seletor em cards -> submenu -> Salvar e Ocultar) */}
       <section
         aria-label="Opções do Streamer"
-        className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-4"
+        className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
           <div>
@@ -400,15 +400,15 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
             data-testid="module-card-encoder"
             aria-expanded={activeModule === 'encoder'}
             onClick={() => openModule('encoder')}
-            className={`rounded-xl border p-4 flex flex-col gap-2.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+            className={`rounded-xl border p-4 flex flex-col gap-2.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
               activeModule === 'encoder'
-                ? 'bg-zinc-900 border-rose-500/50'
-                : 'bg-[#0B0D10] border-white/[0.07] hover:border-white/20'
+                ? 'bg-zinc-900 border-sky-400/50'
+                : 'bg-[#090C11] border-white/[0.07] hover:border-white/20'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 text-sm font-semibold text-zinc-100">
-                <Sliders className="w-4 h-4 text-rose-400" aria-hidden="true" />
+                <Sliders className="w-4 h-4 text-sky-400" aria-hidden="true" />
                 Qualidade &amp; Encoder
               </span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-900 border border-white/[0.08] text-zinc-300">
@@ -433,10 +433,10 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
             data-testid="module-card-goal"
             aria-expanded={activeModule === 'goal'}
             onClick={() => openModule('goal')}
-            className={`rounded-xl border p-4 flex flex-col gap-2.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+            className={`rounded-xl border p-4 flex flex-col gap-2.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
               activeModule === 'goal'
                 ? 'bg-zinc-900 border-emerald-500/50'
-                : 'bg-[#0B0D10] border-white/[0.07] hover:border-white/20'
+                : 'bg-[#090C11] border-white/[0.07] hover:border-white/20'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
@@ -472,15 +472,15 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
             data-testid="module-card-alerts"
             aria-expanded={activeModule === 'alerts'}
             onClick={() => openModule('alerts')}
-            className={`rounded-xl border p-4 flex flex-col gap-2.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+            className={`rounded-xl border p-4 flex flex-col gap-2.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
               activeModule === 'alerts'
-                ? 'bg-zinc-900 border-rose-500/50'
-                : 'bg-[#0B0D10] border-white/[0.07] hover:border-white/20'
+                ? 'bg-zinc-900 border-amber-400/50'
+                : 'bg-[#090C11] border-white/[0.07] hover:border-white/20'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 text-sm font-semibold text-zinc-100">
-                <Bell className="w-4 h-4 text-rose-400" aria-hidden="true" />
+                <Bell className="w-4 h-4 text-amber-400" aria-hidden="true" />
                 Alertas &amp; Chat
               </span>
               <span
@@ -510,11 +510,11 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
         {activeModule === 'encoder' && (
           <div
             data-testid="streamer-submenu-encoder"
-            className="rounded-xl bg-[#0B0D10] border border-white/15 p-5 flex flex-col gap-4 shadow-xl"
+            className="rounded-xl bg-[#090C11] border border-white/15 p-5 flex flex-col gap-4 shadow-xl"
           >
             <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
               <div className="flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-rose-400" aria-hidden="true" />
+                <Sliders className="w-4 h-4 text-sky-400" aria-hidden="true" />
                 <h3 className="text-sm font-semibold text-zinc-100">
                   Configurar Qualidade &amp; Encoder da Transmissão
                 </h3>
@@ -644,7 +644,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
                   onChange={(e) =>
                     setEncoderDraft({ ...encoderDraft, includeOverlays: e.target.checked })
                   }
-                  className="accent-rose-500 rounded cursor-pointer"
+                  className="accent-sky-400 rounded cursor-pointer"
                 />
                 <span>Enviar Overlays na Live</span>
               </label>
@@ -656,7 +656,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
                   onChange={(e) =>
                     setEncoderDraft({ ...encoderDraft, recordBackup: e.target.checked })
                   }
-                  className="accent-rose-500 rounded cursor-pointer"
+                  className="accent-sky-400 rounded cursor-pointer"
                 />
                 <span>Gravar cópia local junto</span>
               </label>
@@ -700,7 +700,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
         {activeModule === 'goal' && (
           <div
             data-testid="streamer-submenu-goal"
-            className="rounded-xl bg-[#0B0D10] border border-white/15 p-5 flex flex-col gap-4 shadow-xl"
+            className="rounded-xl bg-[#090C11] border border-white/15 p-5 flex flex-col gap-4 shadow-xl"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
               <div className="flex items-center gap-2">
@@ -734,7 +734,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
               </div>
             </div>
 
-            <div className="rounded-lg bg-[#12151B] border border-white/[0.06] p-3.5 space-y-2.5">
+            <div className="rounded-lg bg-[#10151E] border border-white/[0.06] p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-medium text-zinc-200 truncate">
                   {goalDraft.title || 'Meta de Doações'}
@@ -766,7 +766,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
                   aria-label="Título da meta de doações"
                   value={goalDraft.title}
                   onChange={(e) => setGoalDraft({ ...goalDraft, title: e.target.value })}
-                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
                 />
               </label>
 
@@ -784,7 +784,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
                       currentBrl: Math.max(0, Number(e.target.value) || 0),
                     })
                   }
-                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
                 />
               </label>
 
@@ -802,7 +802,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
                       targetBrl: Math.max(1, Number(e.target.value) || 1),
                     })
                   }
-                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
                 />
               </label>
             </div>
@@ -874,11 +874,11 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
         {activeModule === 'alerts' && (
           <div
             data-testid="streamer-submenu-alerts"
-            className="rounded-xl bg-[#0B0D10] border border-white/15 p-5 flex flex-col gap-4 shadow-xl"
+            className="rounded-xl bg-[#090C11] border border-white/15 p-5 flex flex-col gap-4 shadow-xl"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
               <div className="flex items-center gap-2">
-                <Bell className="w-4 h-4 text-rose-400" aria-hidden="true" />
+                <Bell className="w-4 h-4 text-amber-400" aria-hidden="true" />
                 <h3 className="text-sm font-semibold text-zinc-100">
                   Configurar Alertas de Chat &amp; Live
                 </h3>
@@ -910,7 +910,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
                   }
                   className={`px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
                     alertConfigDraft.showInCanvas
-                      ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                      ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
                       : 'bg-zinc-900 border-white/[0.08] text-zinc-400'
                   }`}
                 >
@@ -961,7 +961,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
                       durationSec: Number(e.target.value),
                     })
                   }
-                  className="accent-rose-500 cursor-pointer"
+                  className="accent-sky-400 cursor-pointer"
                 />
               </label>
               <label className="flex flex-col gap-1">
@@ -980,14 +980,14 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
                       minDonationBrl: Number(e.target.value),
                     })
                   }
-                  className="accent-rose-500 cursor-pointer"
+                  className="accent-sky-400 cursor-pointer"
                 />
               </label>
             </div>
 
             <form
               onSubmit={handleSubmitAlert}
-              className="rounded-lg bg-[#12151B] border border-white/[0.06] p-3.5 space-y-3"
+              className="rounded-lg bg-[#10151E] border border-white/[0.06] p-3.5 space-y-3"
             >
               <span className="text-xs font-medium text-zinc-200 block">
                 Disparar / Testar Alerta (atualiza {'{{ultimo_alerta}}'} e Meta)
@@ -1044,7 +1044,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
                 <button
                   type="submit"
                   data-testid="send-custom-alert"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-semibold cursor-pointer"
                 >
                   <Play className="w-3 h-3 fill-current" aria-hidden="true" />
                   <span>Disparar Alerta</span>
@@ -1115,7 +1115,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
               </div>
 
               {alerts.length === 0 ? (
-                <p className="text-xs text-zinc-500 py-3 text-center rounded-lg bg-[#12151B] border border-white/[0.05]">
+                <p className="text-xs text-zinc-500 py-3 text-center rounded-lg bg-[#10151E] border border-white/[0.05]">
                   Nenhum alerta disparado ainda.
                 </p>
               ) : (
@@ -1126,7 +1126,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
                   {alerts.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-3 rounded-lg bg-[#12151B] border border-white/[0.06] px-3 py-2 text-xs"
+                      className="flex items-center justify-between gap-3 rounded-lg bg-[#10151E] border border-white/[0.06] px-3 py-2 text-xs"
                     >
                       <div className="min-w-0">
                         <span

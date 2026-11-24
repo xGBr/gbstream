@@ -2,6 +2,7 @@ import type {
   CaptureProfile,
   ChatAlertConfig,
   DonationGoalConfig,
+  FrameGenConfig,
   ImageAdjustmentConfig,
   ImagePresetId,
   MicInputConfig,
@@ -10,6 +11,7 @@ import type {
   StreamerAlertEvent,
   StreamPlatformConfig,
   StreamPlatformId,
+  StudioEnhancementsConfig,
   TextOverlay,
 } from '../types/studio';
 
@@ -30,15 +32,15 @@ export const IMAGE_PRESET_OPTIONS: Array<{
 }> = [
   {
     id: 'switch2_deep',
-    label: 'Switch 2 · Preto Profundo',
-    description: 'Remove aspecto lavado da placa de captura mantendo detalhes nas sombras.',
+    label: 'Preto Profundo (Console / HDMI)',
+    description: 'Remove o aspecto lavado típico de placas de captura mantendo detalhes nas sombras.',
     brightness: 96,
     contrast: 124,
     saturate: 116,
   },
   {
     id: 'full_range',
-    label: 'Expandir RGB (16-235 → 0-255)',
+    label: 'Expansão RGB (16–235 → 0–255)',
     description: 'Corrige sinal HDMI em faixa limitada (Limited RGB) para preto e branco puros.',
     brightness: 100,
     contrast: 117,
@@ -46,16 +48,16 @@ export const IMAGE_PRESET_OPTIONS: Array<{
   },
   {
     id: 'samsung_odyssey',
-    label: 'Samsung Odyssey G5 (VA)',
-    description: 'Calibrado para o contraste do LS27CG552ELMZD com pretos firmes.',
+    label: 'Alto Contraste (Painel VA / Escuro)',
+    description: 'Contraste firme e saturação equilibrada para monitores de alto contraste ou ambiente escuro.',
     brightness: 94,
     contrast: 128,
     saturate: 120,
   },
   {
     id: 'vivid',
-    label: 'Vívido / Cores Vibrantes',
-    description: 'Aumenta contraste e saturação para jogos coloridos da Nintendo.',
+    label: 'Vívido (Cores Vibrantes)',
+    description: 'Aumenta contraste e saturação para jogos coloridos e transmissões vibrantes.',
     brightness: 102,
     contrast: 120,
     saturate: 132,
@@ -63,7 +65,7 @@ export const IMAGE_PRESET_OPTIONS: Array<{
   {
     id: 'original',
     label: 'Original (Sem Correção)',
-    description: 'Exibe o sinal bruto da placa de captura sem ajustes.',
+    description: 'Exibe o sinal bruto da placa de captura sem ajustes de cor.',
     brightness: 100,
     contrast: 100,
     saturate: 100,
@@ -75,6 +77,29 @@ export const DEFAULT_IMAGE_CONFIG: ImageAdjustmentConfig = {
   brightness: 96,
   contrast: 124,
   saturate: 116,
+};
+
+export const DEFAULT_FRAME_GEN_CONFIG: FrameGenConfig = {
+  enabled: false,
+  method: 'temporal_blend',
+  motionSource: 'optical_flow',
+  multiplier: 2,
+  performanceMode: false,
+  strictPacing: false,
+  adaptiveMultiplier: false,
+  framePacingRepair: false,
+  autoHudLock: true,
+  edgeProtection: true,
+  motionQuality: 'medium',
+};
+
+export const DEFAULT_STUDIO_ENHANCEMENTS: StudioEnhancementsConfig = {
+  sharpness: 0,
+  lowLatencyMode: true,
+  instantReplayEnabled: false,
+  instantReplaySec: 30,
+  showSafeGrid: false,
+  mirrorHorizontal: false,
 };
 
 export const DEFAULT_OVERLAYS: TextOverlay[] = [
@@ -165,9 +190,9 @@ export const DEFAULT_STREAMER_ALERTS: StreamerAlertEvent[] = [
 ];
 
 export const DEFAULT_RECORDING_CONFIG: RecordingConfig = {
-  outputDir: 'C:\\Users\\Gabriel\\Videos\\PulseCast',
+  outputDir: 'C:\\Users\\Gabriel\\Videos\\ARACAST',
   format: 'mkv',
-  filenamePattern: 'PulseCast_{data}_{hora}',
+  filenamePattern: 'ARACAST_{data}_{hora}',
   qualityPreset: 'high_bitrate',
   bitrateKbps: 16000,
   splitAudioTracks: true,
@@ -286,7 +311,7 @@ export const DEFAULT_STREAM_PLATFORMS: StreamPlatformConfig[] = [
     streamKey: '',
     channelHandle: '',
     streamTitle: 'Jogando ao Vivo · Placa de Captura',
-    category: 'Nintendo Switch 2',
+    category: 'Gameplay',
     clientId: '',
     accessToken: '',
     broadcastId: '',
@@ -311,7 +336,7 @@ export const DEFAULT_STREAM_PLATFORMS: StreamPlatformConfig[] = [
     rtmpUrl: 'rtmps://fa723fc1b171.global-contribute.live-video.net/app',
     streamKey: '',
     channelHandle: '',
-    streamTitle: 'Live Switch 2 · PulseCast Studio',
+    streamTitle: 'Transmissão ao Vivo · ARACAST',
     category: 'Games',
     clientId: '',
     accessToken: '',
@@ -324,7 +349,7 @@ export const DEFAULT_STREAM_PLATFORMS: StreamPlatformConfig[] = [
     rtmpUrl: '',
     streamKey: '',
     channelHandle: '',
-    streamTitle: 'Ao Vivo no Nintendo Switch 2',
+    streamTitle: 'Gameplay ao Vivo · ARACAST',
     category: 'Gaming',
     clientId: '',
     accessToken: '',

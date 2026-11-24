@@ -208,11 +208,11 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
           {/* Card 1: Entrada de Som da Placa de Captura */}
           <section
             aria-label="Entrada de Som da Placa de Captura"
-            className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-4"
+            className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-4"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Volume2 className="w-4 h-4 text-rose-400" aria-hidden="true" />
+                <Volume2 className="w-4 h-4 text-sky-400" aria-hidden="true" />
                 <h2 className="text-sm font-semibold text-zinc-100">
                   Entrada de Som (Placa de Captura)
                 </h2>
@@ -270,7 +270,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                 data-testid="capture-audio-input-select"
                 value={selectedAudioInputId}
                 onChange={(e) => onSelectAudioInput(e.target.value)}
-                className="w-full bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                className="w-full bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
               >
                 {audioInputs.length === 0 ? (
                   <option value="">Entrada HDMI/USB Automática</option>
@@ -298,7 +298,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                 max={100}
                 value={hdmiGain}
                 onChange={(e) => onChangeHdmiGain(Number(e.target.value))}
-                className="w-full accent-rose-500 cursor-pointer"
+                className="w-full accent-sky-400 cursor-pointer"
               />
             </div>
 
@@ -311,7 +311,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
           <section
             aria-label="Entrada de Microfone"
             data-testid="mic-settings-card"
-            className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-4"
+            className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-4"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -376,7 +376,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                 data-testid="mic-input-select"
                 value={micConfig.deviceId}
                 onChange={(e) => onUpdateMicConfig({ deviceId: e.target.value })}
-                className="w-full bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                className="w-full bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
               >
                 {audioInputs.length === 0 ? (
                   <option value="">Microfone Padrão do Sistema</option>
@@ -430,7 +430,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
           {/* Card 3: Saída de Som Principal (Seu Fone / Caixa) */}
           <section
             aria-label="Saída de Som Principal"
-            className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-4"
+            className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-4"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -468,7 +468,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                 data-testid="audio-output-select"
                 value={selectedAudioOutputId}
                 onChange={(e) => onSelectAudioOutput(e.target.value)}
-                className="w-full bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                className="w-full bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
               >
                 {audioOutputs.length === 0 ? (
                   <option value="default">Padrão do Sistema</option>
@@ -492,7 +492,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
           <section
             aria-label="Saída 2 e Sincronia"
             data-testid="teamspeak-output-card"
-            className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-4"
+            className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -561,7 +561,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                   onClick={() => setShowTsGuide(true)}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-xs text-zinc-300 hover:text-white cursor-pointer"
                 >
-                  <HelpCircle className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" />
+                  <HelpCircle className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
                   <span>Guia</span>
                 </button>
                 <button
@@ -584,7 +584,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                   aria-label="Selecionar 2ª saída para Stream ou TeamSpeak"
                   value={shareConfig.outputId || selectedAudioOutputId}
                   onChange={(e) => onSelectShareOutput(e.target.value)}
-                  className="w-full bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                  className="w-full bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
                 >
                   {audioOutputs.length === 0 ? (
                     <option value="default">Padrão do Sistema</option>
@@ -641,7 +641,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
             <div className="pt-3 border-t border-white/[0.06] flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 text-zinc-300 font-medium">
-                  <Sliders className="w-3.5 h-3.5 text-rose-400" aria-hidden="true" />
+                  <Sliders className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
                   Sincronia Áudio / Vídeo
                 </span>
                 <div className="flex items-center gap-2">
@@ -658,7 +658,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                     title="Redefinir atraso de sincronia para 0 ms"
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border text-[11px] transition-colors cursor-pointer ${
                       audioDelayMs !== 0
-                        ? 'border-rose-500/40 text-rose-300 hover:bg-rose-500/15'
+                        ? 'border-sky-400/40 text-sky-300 hover:bg-sky-500/15'
                         : 'border-white/[0.08] text-zinc-400 hover:text-white'
                     }`}
                   >
@@ -676,7 +676,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                 step={5}
                 value={audioDelayMs}
                 onChange={(e) => onChangeAudioDelay(Number(e.target.value))}
-                className="w-full accent-rose-500 cursor-pointer"
+                className="w-full accent-sky-400 cursor-pointer"
               />
             </div>
           </section>
@@ -694,7 +694,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
             aria-labelledby="ts-guide-title"
             data-testid="teamspeak-guide-dialog"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl rounded-xl bg-[#12151B] border border-white/15 p-5 shadow-2xl space-y-4 text-xs text-zinc-300 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-2xl rounded-xl bg-[#10151E] border border-white/15 p-5 shadow-2xl space-y-4 text-xs text-zinc-300 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -715,8 +715,8 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
               </button>
             </div>
 
-            <div className="rounded-lg bg-[#0B0D10] border border-rose-500/25 p-3.5 space-y-2 leading-relaxed">
-              <p className="font-semibold text-rose-300">
+            <div className="rounded-lg bg-[#090C11] border border-sky-400/25 p-3.5 space-y-2 leading-relaxed">
+              <p className="font-semibold text-sky-300">
                 Modo Stream (OBS / Streamlabs — áudio do jogo isolado da sua call)
               </p>
               <ol className="list-decimal list-inside space-y-1 text-zinc-300">
@@ -732,7 +732,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
               </ol>
             </div>
 
-            <div className="rounded-lg bg-[#0B0D10] border border-emerald-500/25 p-3.5 space-y-2 leading-relaxed">
+            <div className="rounded-lg bg-[#090C11] border border-emerald-500/25 p-3.5 space-y-2 leading-relaxed">
               <p className="font-semibold text-emerald-300">
                 Modo TeamSpeak (compartilhar o som do jogo com amigos na call)
               </p>

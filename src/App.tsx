@@ -4,7 +4,7 @@ import { OverlaysView } from './components/OverlaysView';
 import { PreviewCanvas } from './components/PreviewCanvas';
 import { RecordingView } from './components/RecordingView';
 import { StreamerModeView } from './components/StreamerModeView';
-import { TelemetrySidebar } from './components/TelemetrySidebar';
+import { StudioInspectorSidebar } from './components/StudioInspectorSidebar';
 import { TopBar } from './components/TopBar';
 import { useSystemPerformance } from './hooks/useSystemPerformance';
 import type {
@@ -14,6 +14,7 @@ import type {
   CaptureTelemetry,
   ChatAlertConfig,
   DonationGoalConfig,
+  FrameGenConfig,
   ImageAdjustmentConfig,
   MicInputConfig,
   NavTab,
@@ -26,6 +27,8 @@ import type {
   StreamPlatformConfig,
   StreamPlatformId,
   StreamTargetDiagnostic,
+  StudioEnhancementsConfig,
+  StudioInspectorTab,
   TextOverlay,
   VideoFitMode,
 } from './types/studio';
@@ -33,6 +36,7 @@ import {
   DEFAULT_CAPTURE_PROFILE,
   DEFAULT_CHAT_ALERT_CONFIG,
   DEFAULT_DONATION_GOAL,
+  DEFAULT_FRAME_GEN_CONFIG,
   DEFAULT_IMAGE_CONFIG,
   DEFAULT_MIC_CONFIG,
   DEFAULT_OVERLAYS,
@@ -40,6 +44,7 @@ import {
   DEFAULT_STREAMER_ALERTS,
   DEFAULT_STREAM_BROADCAST_CONFIG,
   DEFAULT_STREAM_PLATFORMS,
+  DEFAULT_STUDIO_ENHANCEMENTS,
 } from './utils/defaultState';
 import {
   buildRecordingFileName,
@@ -76,6 +81,8 @@ const STORAGE_KEYS = {
   streamBroadcastConfig: 'pulsecast.streamBroadcast.v1',
   telemetrySidebar: 'pulsecast.telemetrySidebar.v1',
   perfOverlay: 'pulsecast.perfOverlay.v1',
+  frameGen: 'pulsecast.frameGen.v1',
+  studioEnhancements: 'pulsecast.studioEnhancements.v1',
 };
 
 function loadSaved<T>(key: string, fallback: T): T {
@@ -221,6 +228,15 @@ export default function App() {
   const [perfOverlayVisible, setPerfOverlayVisible] = useState<boolean>(() =>
     loadSaved<boolean>(STORAGE_KEYS.perfOverlay, true)
   );
+  const [frameGenConfig, setFrameGenConfig] = useState<FrameGenConfig>(() => ({
+    ...DEFAULT_FRAME_GEN_CONFIG,
+    ...loadSaved<Partial<FrameGenConfig>>(STORAGE_KEYS.frameGen, {}),
+  }));
+  const [studioEnhancements, setStudioEnhancements] = useState<StudioEnhancementsConfig>(() => ({
+    ...DEFAULT_STUDIO_ENHANCEMENTS,
+    ...loadSaved<Partial<StudioEnhancementsConfig>>(STORAGE_KEYS.studioEnhancements, {}),
+  }));
+  const [studioInspectorTab, setStudioInspectorTab] = useState<StudioInspectorTab>('framegen');
 
   // Mede a taxa de atualização real do monitor (60 / 120 / 144 / 165Hz) via rAF
   useEffect(() => {
@@ -449,6 +465,28 @@ export default function App() {
       // Ignora erro de quota
     }
   }, [perfOverlayVisible]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.frameGen,
+        JSON.stringify(frameGenConfig)
+      );
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [frameGenConfig]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.studioEnhancements,
+        JSON.stringify(studioEnhancements)
+      );
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [studioEnhancements]);
 
   useEffect(() => {
     fetch('/api/stream/capabilities')
@@ -1224,7 +1262,7 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col bg-[#0B0D10] text-zinc-100 ${
+      className={`min-h-screen flex flex-col bg-[#090C11] text-zinc-100 ${
         activeTab === 'studio' ? 'lg:h-screen lg:overflow-hidden' : ''
       }`}
     >
@@ -1263,7 +1301,7 @@ export default function App() {
         <div
           className={
             activeTab === 'studio'
-              ? 'w-full flex-1 min-h-0 px-4 py-3 flex flex-col lg:flex-row gap-3'
+              ? 'w-full flex-1 min-h-0 flex flex-col lg:flex-row bg-[#06090E]'
               : 'hidden'
           }
         >
@@ -1273,6 +1311,7 @@ export default function App() {
               telemetry={telemetry}
               captureProfile={captureProfile}
               effectiveFps={effectiveFps}
+              monitorFps={monitorFps}
               isRecording={isRecording}
               recordingConfig={recordingConfig}
               fitMode={fitMode}
@@ -1289,6 +1328,8 @@ export default function App() {
               hdrEnabled={hdrEnabled}
               hdrSupport={hdrSupport}
               imageConfig={imageConfig}
+              frameGenConfig={frameGenConfig}
+              enhancements={studioEnhancements}
               activeBannerAlert={activeBannerAlert}
               isStudioTabActive={activeTab === 'studio'}
               broadcastStreamGetterRef={broadcastStreamGetterRef}
@@ -1298,13 +1339,13 @@ export default function App() {
               onToggleTelemetrySidebar={() => setTelemetrySidebarOpen((v) => !v)}
               onChangeFitMode={setFitMode}
               onChangeImageConfig={setImageConfig}
+              onUpdateEnhancements={(patch) =>
+                setStudioEnhancements((prev) => ({ ...prev, ...patch }))
+              }
               onChangeHdmiGain={setHdmiGain}
               onToggleHdmiMute={() => setHdmiMuted((v) => !v)}
               onToggleOverlaysHidden={handleToggleOverlays}
               onHideSingleOverlay={handleHideSingleOverlay}
-              onToggleHdr={() => {
-                if (hdrSupport.supported) setHdrEnabled((v) => !v);
-              }}
               onMoveOverlay={handleMoveOverlay}
               onToggleRecording={handleToggleRecording}
               onRecordingBlob={finalizeRecordingSession}
@@ -1315,15 +1356,83 @@ export default function App() {
           </div>
 
           {telemetrySidebarOpen && (
-            <TelemetrySidebar
+            <StudioInspectorSidebar
+              activeTab={studioInspectorTab}
+              onSelectTab={setStudioInspectorTab}
+              onCollapse={() => setTelemetrySidebarOpen(false)}
+              frameGenConfig={frameGenConfig}
+              onUpdateFrameGen={(patch) =>
+                setFrameGenConfig((prev) => ({ ...prev, ...patch }))
+              }
+              onResetFrameGen={() =>
+                setFrameGenConfig({ ...DEFAULT_FRAME_GEN_CONFIG })
+              }
+              captureProfile={captureProfile}
+              onUpdateCaptureProfile={(patch) =>
+                setCaptureProfile((prev) => ({ ...prev, ...patch }))
+              }
+              enhancements={studioEnhancements}
+              onUpdateEnhancements={(patch) =>
+                setStudioEnhancements((prev) => ({ ...prev, ...patch }))
+              }
+              onResetQuality={() => {
+                setStudioEnhancements((prev) => ({
+                  ...prev,
+                  sharpness: DEFAULT_STUDIO_ENHANCEMENTS.sharpness,
+                  lowLatencyMode: DEFAULT_STUDIO_ENHANCEMENTS.lowLatencyMode,
+                  instantReplayEnabled:
+                    DEFAULT_STUDIO_ENHANCEMENTS.instantReplayEnabled,
+                  instantReplaySec:
+                    DEFAULT_STUDIO_ENHANCEMENTS.instantReplaySec,
+                }));
+                setCaptureProfile((prev) => ({
+                  ...prev,
+                  resolution: DEFAULT_CAPTURE_PROFILE.resolution,
+                  fps: DEFAULT_CAPTURE_PROFILE.fps,
+                  pixelFormat: DEFAULT_CAPTURE_PROFILE.pixelFormat,
+                }));
+              }}
+              imageConfig={imageConfig}
+              onChangeImageConfig={setImageConfig}
+              hdmiGain={hdmiGain}
+              hdmiMuted={hdmiMuted}
+              hdmiMonitor={hdmiMonitor}
+              audioDelayMs={captureProfile.audioDelayMs}
+              shareConfig={shareConfig}
+              onChangeHdmiGain={setHdmiGain}
+              onToggleHdmiMute={() => setHdmiMuted((v) => !v)}
+              onToggleHdmiMonitor={() => setHdmiMonitor((v) => !v)}
+              onChangeAudioDelay={(ms) =>
+                setCaptureProfile((prev) => ({ ...prev, audioDelayMs: ms }))
+              }
+              onToggleShareEnabled={() =>
+                setShareConfig((prev) => ({ ...prev, enabled: !prev.enabled }))
+              }
+              onChangeShareMode={(mode) =>
+                setShareConfig((prev) => ({
+                  ...prev,
+                  mode,
+                  gain: mode === 'stream' && prev.gain < 70 ? 85 : prev.gain,
+                }))
+              }
+              onOpenFullAudioSettings={() => setActiveTab('audio')}
+              fitMode={fitMode}
+              onChangeFitMode={setFitMode}
+              hdrEnabled={hdrEnabled}
+              hdrSupport={hdrSupport}
+              onToggleHdr={() => {
+                if (hdrSupport.supported) setHdrEnabled((v) => !v);
+              }}
+              overlaysHidden={overlaysHidden}
+              onToggleOverlaysHidden={handleToggleOverlays}
               metrics={perfMetrics}
               cpuHistory={cpuHistory}
-              targetFps={effectiveFps}
+              sourceFps={effectiveFps}
+              monitorFps={monitorFps}
               isRecording={isRecording}
               isStreamingLive={isStreamingLive}
               perfOverlayVisible={perfOverlayVisible}
               onTogglePerfOverlay={() => setPerfOverlayVisible((v) => !v)}
-              onCollapse={() => setTelemetrySidebarOpen(false)}
             />
           )}
         </div>

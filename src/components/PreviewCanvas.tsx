@@ -1,44 +1,47 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
   AlertTriangle,
   Camera,
+  Check,
   Circle,
   Cpu,
   Download,
   Expand,
-  Eye,
-  EyeOff,
   HardDrive,
+  History,
   Maximize2,
   Minimize2,
+  PanelRightClose,
+  PanelRightOpen,
   RefreshCw,
-  RotateCcw,
+  Save,
   Shrink,
-  SlidersHorizontal,
-  Sparkles,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import type {
   CaptureProfile,
   CaptureTelemetry,
+  FrameGenConfig,
   ImageAdjustmentConfig,
   ImagePresetId,
   MicInputConfig,
   RecordingConfig,
   StreamerAlertType,
+  StudioEnhancementsConfig,
   SystemPerformanceMetrics,
   TextOverlay,
   VideoFitMode,
 } from '../types/studio';
-import { DEFAULT_IMAGE_CONFIG, IMAGE_PRESET_OPTIONS } from '../utils/defaultState';
+import { IMAGE_PRESET_OPTIONS } from '../utils/defaultState';
 import {
   buildCanvasFilterString,
   buildRecordingFileName,
+  buildSharpenKernel,
   clampOverlayPosition,
   classifyPerformanceLoad,
   detectNativeDisplayResolution,
+  evaluateFrameGenPlan,
   formatMemoryGb,
   isElgatoAudioDevice,
   mapPointerToCanvasPercent,
@@ -51,6 +54,7 @@ interface PreviewCanvasProps {
   telemetry: CaptureTelemetry;
   captureProfile: CaptureProfile;
   effectiveFps: number;
+  monitorFps: number;
   isRecording: boolean;
   recordingConfig: RecordingConfig;
   fitMode: VideoFitMode;
@@ -67,6 +71,8 @@ interface PreviewCanvasProps {
   hdrEnabled: boolean;
   hdrSupport: { supported: boolean; label: string };
   imageConfig: ImageAdjustmentConfig;
+  frameGenConfig: FrameGenConfig;
+  enhancements: StudioEnhancementsConfig;
   activeBannerAlert?: {
     text: string;
     type: StreamerAlertType;
@@ -74,11 +80,11 @@ interface PreviewCanvasProps {
   } | null;
   onChangeFitMode: (mode: VideoFitMode) => void;
   onChangeImageConfig: (next: ImageAdjustmentConfig) => void;
+  onUpdateEnhancements: (patch: Partial<StudioEnhancementsConfig>) => void;
   onChangeHdmiGain: (val: number) => void;
   onToggleHdmiMute: () => void;
   onToggleOverlaysHidden: () => void;
   onHideSingleOverlay: (id: string) => void;
-  onToggleHdr: () => void;
   onMoveOverlay: (id: string, xPercent: number, yPercent: number) => void;
   onToggleRecording: () => void;
   onRecordingBlob: (blob: Blob) => void;
@@ -103,6 +109,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   telemetry,
   captureProfile,
   effectiveFps,
+  monitorFps,
   isRecording,
   recordingConfig,
   fitMode,
@@ -119,14 +126,16 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   hdrEnabled,
   hdrSupport,
   imageConfig,
+  frameGenConfig,
+  enhancements,
   activeBannerAlert,
   onChangeFitMode,
   onChangeImageConfig,
+  onUpdateEnhancements,
   onChangeHdmiGain,
   onToggleHdmiMute,
   onToggleOverlaysHidden,
   onHideSingleOverlay,
-  onToggleHdr,
   onMoveOverlay,
   onToggleRecording,
   onRecordingBlob,
@@ -141,7 +150,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   onToggleTelemetrySidebar,
 }) => {
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
-  const colorPopoverRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const monitorAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -160,7 +168,18 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const broadcastAudioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
+  const replayRecorderRef = useRef<MediaRecorder | null>(null);
+  const replayInitChunkRef = useRef<Blob | null>(null);
+  const replayRollingChunksRef = useRef<Blob[]>([]);
+  const replayMimeRef = useRef<string>('video/webm');
+  const prevFrameCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const currFrameCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const macawImgRef = useRef<HTMLImageElement | null>(null);
+  const lastVideoTimeRef = useRef<number>(-1);
+  const lastVideoChangeMsRef = useRef<number>(0);
+  const hasPrevFrameRef = useRef<boolean>(false);
   const hudTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   const [hasSignal, setHasSignal] = useState(false);
   const [devices, setDevices] = useState<DeviceOption[]>([]);
@@ -169,11 +188,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const [lastFileName, setLastFileName] = useState<string>('');
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [stageToast, setStageToast] = useState<string | null>(null);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showFullscreenHud, setShowFullscreenHud] = useState(true);
-  const [showColorPanel, setShowColorPanel] = useState(false);
-  const [useNativeDisplayRes, setUseNativeDisplayRes] = useState(true);
   const [nativeDisplay, setNativeDisplay] = useState(() =>
     detectNativeDisplayResolution(
       typeof window !== 'undefined' ? window.screen.width : 1920,
@@ -197,12 +215,36 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     return () => window.removeEventListener('resize', syncDisplay);
   }, []);
 
+  useEffect(() => {
+    const img = new Image();
+    img.src = '/assets/aistudio/image_a7a461b4.png';
+    macawImgRef.current = img;
+  }, []);
+
   const canvasDims = useMemo(() => {
-    if (isFullscreen || useNativeDisplayRes || captureProfile.resolution === 'native') {
+    if (isFullscreen || captureProfile.resolution === 'native') {
       return { width: nativeDisplay.width, height: nativeDisplay.height };
     }
     return resolveCanvasDimensions(captureProfile.resolution, nativeDisplay);
-  }, [isFullscreen, useNativeDisplayRes, captureProfile.resolution, nativeDisplay]);
+  }, [isFullscreen, captureProfile.resolution, nativeDisplay]);
+
+  const frameGenPlan = useMemo(
+    () => evaluateFrameGenPlan(frameGenConfig, effectiveFps, monitorFps),
+    [frameGenConfig, effectiveFps, monitorFps]
+  );
+
+  const sharpenKernel = useMemo(
+    () => buildSharpenKernel(enhancements.sharpness),
+    [enhancements.sharpness]
+  );
+
+  const showToast = useCallback((msg: string) => {
+    setStageToast(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setStageToast(null);
+    }, 2600);
+  }, []);
 
   const applyAudioElementSink = useCallback(
     async (el: HTMLAudioElement | null, sinkId: string) => {
@@ -304,6 +346,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const effectiveFpsRef = useRef(effectiveFps);
   const deviceStatusRef = useRef(deviceStatus);
   const imageConfigRef = useRef(imageConfig);
+  const frameGenConfigRef = useRef(frameGenConfig);
+  const enhancementsRef = useRef(enhancements);
   const activeBannerAlertRef = useRef(activeBannerAlert);
 
   useEffect(() => {
@@ -335,29 +379,22 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   }, [imageConfig]);
 
   useEffect(() => {
+    frameGenConfigRef.current = frameGenConfig;
+  }, [frameGenConfig]);
+
+  useEffect(() => {
+    enhancementsRef.current = enhancements;
+  }, [enhancements]);
+
+  useEffect(() => {
     activeBannerAlertRef.current = activeBannerAlert;
   }, [activeBannerAlert]);
 
   useEffect(() => {
-    if (!showColorPanel) return;
-    const onPointerDownOutside = (e: PointerEvent) => {
-      if (
-        colorPopoverRef.current &&
-        !colorPopoverRef.current.contains(e.target as Node)
-      ) {
-        setShowColorPanel(false);
-      }
-    };
-    const onEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowColorPanel(false);
-    };
-    document.addEventListener('pointerdown', onPointerDownOutside);
-    window.addEventListener('keydown', onEscape);
     return () => {
-      document.removeEventListener('pointerdown', onPointerDownOutside);
-      window.removeEventListener('keydown', onEscape);
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
-  }, [showColorPanel]);
+  }, []);
 
   const applyImagePreset = useCallback(
     (presetId: Exclude<ImagePresetId, 'custom'>) => {
@@ -897,23 +934,99 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       ctx.setTransform(1, 0, 0, 1, 0, 0);
 
       if (isLiveVideo && videoRef.current) {
+        const vid = videoRef.current;
+        const fg = frameGenConfigRef.current;
+        const enh = enhancementsRef.current;
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
-        if ('filter' in ctx) {
-          ctx.filter = buildCanvasFilterString(imageConfigRef.current);
+
+        const baseFilter = buildCanvasFilterString(imageConfigRef.current);
+        const sharpFilter = enh.sharpness > 0 ? 'url(#aracast-sharpen)' : '';
+        const combinedFilter =
+          baseFilter === 'none'
+            ? sharpFilter || 'none'
+            : sharpFilter
+            ? `${baseFilter} ${sharpFilter}`
+            : baseFilter;
+
+        ctx.save();
+        if (enh.mirrorHorizontal) {
+          ctx.translate(w, 0);
+          ctx.scale(-1, 1);
         }
-        ctx.drawImage(videoRef.current, 0, 0, w, h);
+        if ('filter' in ctx) {
+          ctx.filter = combinedFilter;
+        }
+
+        if (fg.enabled) {
+          if (!prevFrameCanvasRef.current) {
+            prevFrameCanvasRef.current = document.createElement('canvas');
+          }
+          if (!currFrameCanvasRef.current) {
+            currFrameCanvasRef.current = document.createElement('canvas');
+          }
+          const prevC = prevFrameCanvasRef.current;
+          const currC = currFrameCanvasRef.current;
+          if (prevC.width !== w || prevC.height !== h) {
+            prevC.width = w;
+            prevC.height = h;
+            hasPrevFrameRef.current = false;
+          }
+          if (currC.width !== w || currC.height !== h) {
+            currC.width = w;
+            currC.height = h;
+            hasPrevFrameRef.current = false;
+          }
+
+          const vidTime = vid.currentTime;
+          if (vidTime !== lastVideoTimeRef.current) {
+            const prevCtx = prevC.getContext('2d');
+            const currCtx = currC.getContext('2d');
+            if (prevCtx && currCtx) {
+              if (lastVideoTimeRef.current >= 0) {
+                prevCtx.clearRect(0, 0, w, h);
+                prevCtx.drawImage(currC, 0, 0, w, h);
+                hasPrevFrameRef.current = true;
+              }
+              currCtx.clearRect(0, 0, w, h);
+              currCtx.drawImage(vid, 0, 0, w, h);
+            }
+            lastVideoTimeRef.current = vidTime;
+            lastVideoChangeMsRef.current = timeMs;
+            ctx.drawImage(currC, 0, 0, w, h);
+          } else if (hasPrevFrameRef.current) {
+            const intervalMs = 1000 / Math.max(15, effectiveFpsRef.current);
+            const rawProgress = Math.min(
+              0.88,
+              Math.max(0.18, (timeMs - lastVideoChangeMsRef.current) / intervalMs)
+            );
+            const blendAlpha =
+              fg.autoHudLock || fg.edgeProtection
+                ? 0.42 + rawProgress * 0.5
+                : rawProgress;
+            ctx.drawImage(prevC, 0, 0, w, h);
+            ctx.globalAlpha = blendAlpha;
+            ctx.drawImage(currC, 0, 0, w, h);
+            ctx.globalAlpha = 1;
+          } else {
+            ctx.drawImage(vid, 0, 0, w, h);
+          }
+        } else {
+          ctx.drawImage(vid, 0, 0, w, h);
+        }
+
         if ('filter' in ctx) {
           ctx.filter = 'none';
         }
+        ctx.restore();
         ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
       } else {
         if ('filter' in ctx) {
           ctx.filter = 'none';
         }
         const grad = ctx.createLinearGradient(0, 0, w, h);
-        grad.addColorStop(0, '#0B0E13');
-        grad.addColorStop(1, '#080A0D');
+        grad.addColorStop(0, '#090D14');
+        grad.addColorStop(1, '#06080D');
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, w, h);
 
@@ -922,7 +1035,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         const lw = 1280;
         const lh = 720;
 
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.035)';
         ctx.lineWidth = 1;
         const step = 64;
         ctx.beginPath();
@@ -936,30 +1049,60 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         }
         ctx.stroke();
 
+        // Emblema da Arara ARACAST no centro do palco em standby
+        const macawImg = macawImgRef.current;
+        if (macawImg && macawImg.complete && macawImg.naturalWidth > 0) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighten';
+          const cropH = Math.round(macawImg.naturalHeight * 0.84);
+          const drawH = 124;
+          const drawW = Math.round((macawImg.naturalWidth / cropH) * drawH);
+          ctx.drawImage(
+            macawImg,
+            0,
+            0,
+            macawImg.naturalWidth,
+            cropH,
+            (lw - drawW) / 2,
+            lh / 2 - 156,
+            drawW,
+            drawH
+          );
+          ctx.restore();
+        }
+
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = 'rgba(244, 244, 245, 0.9)';
-        ctx.font = '600 24px "Plus Jakarta Sans", sans-serif';
-        ctx.fillText('CAPTURA DA PLACA DE VÍDEO', lw / 2, lh / 2 - 24);
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.94)';
+        ctx.font = '700 24px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('ARACAST · CAPTURA DA PLACA DE VÍDEO', lw / 2, lh / 2 + 2);
 
-        ctx.fillStyle = 'rgba(161, 161, 170, 0.85)';
+        // Filete discreto com as cores da Arara-Canindé (Azul · Verde · Ouro)
+        const accentGrad = ctx.createLinearGradient(lw / 2 - 64, 0, lw / 2 + 64, 0);
+        accentGrad.addColorStop(0, '#0EA5E9');
+        accentGrad.addColorStop(0.5, '#10B981');
+        accentGrad.addColorStop(1, '#FACC15');
+        ctx.fillStyle = accentGrad;
+        ctx.fillRect(lw / 2 - 64, lh / 2 + 22, 128, 2);
+
+        ctx.fillStyle = 'rgba(161, 161, 170, 0.88)';
         ctx.font = '400 14px "DM Sans", sans-serif';
         ctx.fillText(
           deviceStatusRef.current ??
             'Conecte a placa de captura via USB/HDMI e clique em "Conectar Placa" acima.',
           lw / 2,
-          lh / 2 + 12
+          lh / 2 + 46
         );
 
         const activePresetLabel =
           IMAGE_PRESET_OPTIONS.find((p) => p.id === imageConfigRef.current.preset)?.label ??
           'Personalizado';
-        ctx.fillStyle = 'rgba(110, 231, 183, 0.8)';
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.88)';
         ctx.font = '500 12px "JetBrains Mono", monospace';
         ctx.fillText(
           `Cor: ${activePresetLabel} · B ${imageConfigRef.current.brightness}% · C ${imageConfigRef.current.contrast}% · S ${imageConfigRef.current.saturate}%`,
           lw / 2,
-          lh / 2 + 44
+          lh / 2 + 76
         );
         ctx.textAlign = 'left';
       }
@@ -1132,6 +1275,110 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     onRecordingBlob,
   ]);
 
+  // Buffer circular de Replay Instantâneo
+  useEffect(() => {
+    const stopReplay = () => {
+      if (replayRecorderRef.current && replayRecorderRef.current.state !== 'inactive') {
+        try {
+          replayRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      replayRecorderRef.current = null;
+      replayInitChunkRef.current = null;
+      replayRollingChunksRef.current = [];
+    };
+
+    if (!enhancements.instantReplayEnabled) {
+      stopReplay();
+      return;
+    }
+
+    const canvas = canvasRef.current;
+    if (!canvas || typeof MediaRecorder === 'undefined') return;
+
+    stopReplay();
+    try {
+      const videoStream = canvas.captureStream(Math.min(60, effectiveFps));
+      const tracks = [...videoStream.getVideoTracks()];
+      const audioTrack =
+        broadcastDestStreamRef.current?.getAudioTracks()[0] ??
+        destAudioStreamRef.current?.getAudioTracks()[0];
+      if (audioTrack) tracks.push(audioTrack);
+      const stream = new MediaStream(tracks);
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+        ? 'video/webm;codecs=vp9'
+        : 'video/webm';
+      replayMimeRef.current = mime;
+
+      const recorder = new MediaRecorder(stream, { mimeType: mime });
+      const maxChunks = enhancements.instantReplaySec;
+      recorder.ondataavailable = (evt) => {
+        if (evt.data.size <= 0) return;
+        if (!replayInitChunkRef.current) {
+          replayInitChunkRef.current = evt.data;
+          return;
+        }
+        replayRollingChunksRef.current.push(evt.data);
+        if (replayRollingChunksRef.current.length > maxChunks) {
+          replayRollingChunksRef.current.shift();
+        }
+      };
+      recorder.start(1000);
+      replayRecorderRef.current = recorder;
+    } catch {
+      // Silencioso caso o ambiente bloqueie segundo MediaRecorder
+    }
+
+    return () => {
+      stopReplay();
+    };
+  }, [enhancements.instantReplayEnabled, enhancements.instantReplaySec, effectiveFps]);
+
+  const handleTakeScreenshot = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    try {
+      const dataUrl = canvas.toDataURL('image/png');
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `ARACAST_Screenshot_${stamp}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast('Screenshot PNG salvo');
+    } catch {
+      showToast('Não foi possível salvar o screenshot');
+    }
+  }, [showToast]);
+
+  const handleSaveInstantReplay = useCallback(() => {
+    const parts: Blob[] = [];
+    if (replayInitChunkRef.current) parts.push(replayInitChunkRef.current);
+    parts.push(...replayRollingChunksRef.current);
+    if (parts.length === 0) {
+      showToast('Buffer do Replay aquecendo — aguarde 2 segundos');
+      return;
+    }
+    const blob = new Blob(parts, { type: replayMimeRef.current });
+    const url = URL.createObjectURL(blob);
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ARACAST_Replay_${enhancements.instantReplaySec}s_${stamp}.webm`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    showToast(`Clipe de ${enhancements.instantReplaySec}s salvo`);
+  }, [enhancements.instantReplaySec, showToast]);
+
   const findOverlayAtPointer = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas || overlaysHidden) return null;
@@ -1199,18 +1446,33 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   return (
     <section
       aria-label="Monitor da Placa de Captura"
-      className="flex-1 min-h-0 flex flex-col gap-2.5"
+      className="flex-1 min-h-0 flex flex-col bg-black"
     >
-      <div className="rounded-xl bg-[#12151B]/80 border border-white/[0.08] px-3 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Filtro SVG GPU para Nitidez em Tempo Real */}
+      <svg className="sr-only" aria-hidden="true">
+        <defs>
+          <filter id="aracast-sharpen">
+            <feConvolveMatrix
+              order="3"
+              kernelMatrix={sharpenKernel}
+              preserveAlpha="true"
+            />
+          </filter>
+        </defs>
+      </svg>
+
+      {/* Barra superior compacta do Studio */}
+      <div className="h-11 bg-[#0D121A] border-b border-white/[0.08] px-3 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
+        {/* Esquerda: Placa de Captura + Especificações de sinal limpas */}
+        <div className="flex items-center gap-1.5 min-w-0 shrink-0">
           <button
             type="button"
             data-testid="connect-capture-btn"
             onClick={() => startPhysicalCapture(selectedDeviceId || undefined)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               hasSignal
-                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                : 'bg-[#0B0D10] border-white/[0.1] text-zinc-100 hover:bg-zinc-800'
+                ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-300'
+                : 'bg-[#090C11] border-white/[0.1] text-zinc-200 hover:bg-zinc-800'
             }`}
           >
             <Camera className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1225,7 +1487,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 setSelectedDeviceId(e.target.value);
                 startPhysicalCapture(e.target.value);
               }}
-              className="bg-[#0B0D10] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 max-w-[210px] truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+              className="bg-[#090C11] border border-white/[0.08] rounded-md px-2 py-1 text-xs text-zinc-200 max-w-[140px] truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
             >
               {devices.map((d) => (
                 <option key={d.deviceId} value={d.deviceId}>
@@ -1240,224 +1502,132 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             onClick={() => scanCaptureDevices()}
             aria-label="Atualizar dispositivos de captura"
             title="Atualizar lista de placas de captura"
-            className="p-1.5 rounded-lg bg-[#0B0D10] border border-white/[0.08] text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
+            className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
+
+          <span
+            aria-hidden="true"
+            className="hidden md:inline-block h-4 w-px bg-white/[0.08] mx-0.5 shrink-0"
+          />
+
+          <div
+            data-testid="studio-signal-spec"
+            className="hidden md:flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-zinc-400 whitespace-nowrap"
+          >
+            <span className="text-zinc-200">
+              {canvasDims.width}×{canvasDims.height}
+            </span>
+            <span aria-hidden="true" className="text-zinc-600">·</span>
+            <span>{effectiveFps}fps</span>
+            <span aria-hidden="true" className="hidden 2xl:inline text-zinc-600">·</span>
+            <span className="hidden 2xl:inline">
+              {enhancements.lowLatencyMode ? 'Baixa Latência' : 'Padrão'}
+            </span>
+            <span aria-hidden="true" className="text-zinc-600">·</span>
+            <span>{hdrEnabled && hdrSupport.supported ? 'HDR' : 'SDR'}</span>
+            {frameGenConfig.enabled && (
+              <>
+                <span aria-hidden="true" className="text-zinc-600">·</span>
+                <span
+                  data-testid="toolbar-framegen-readout"
+                  className="text-emerald-300 font-semibold"
+                >
+                  FG {frameGenPlan.effectiveMultiplier}X ({frameGenPlan.outputFps}fps)
+                </span>
+              </>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div ref={colorPopoverRef} className="relative flex items-center gap-1.5">
-            <select
-              aria-label="Preset de imagem"
-              data-testid="image-preset-select"
-              value={imageConfig.preset}
-              onChange={(e) => {
-                const val = e.target.value as ImagePresetId;
-                if (val !== 'custom') {
-                  applyImagePreset(val);
-                }
-              }}
-              title="Preset de correção de cor e nível de preto para a placa de captura"
-              className="bg-[#0B0D10] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 max-w-[185px] truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 cursor-pointer"
-            >
-              {IMAGE_PRESET_OPTIONS.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.label}
-                </option>
-              ))}
-              {imageConfig.preset === 'custom' && (
-                <option value="custom">Personalizado</option>
-              )}
-            </select>
+        {/* Direita: Screenshot, Replay Instantâneo, Preset, Fit, Tela Cheia e Painel */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            data-testid="studio-screenshot-btn"
+            onClick={handleTakeScreenshot}
+            title="Capturar imagem instantânea (PNG)"
+            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#090C11] border border-white/[0.08] text-xs font-medium text-zinc-200 hover:text-white hover:border-sky-400/35 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Camera className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+            <span className="hidden xl:inline">Screenshot</span>
+          </button>
 
+          <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#090C11] border border-white/[0.08] shrink-0">
+            <History
+              className={`w-3.5 h-3.5 ${
+                enhancements.instantReplayEnabled
+                  ? 'text-emerald-400'
+                  : 'text-zinc-400'
+              }`}
+              aria-hidden="true"
+            />
+            <span className="hidden 2xl:inline text-[11px] text-zinc-300 whitespace-nowrap">
+              Replay {enhancements.instantReplaySec}s
+            </span>
             <button
               type="button"
-              data-testid="toggle-color-panel"
-              aria-expanded={showColorPanel}
-              aria-label="Ajustar cor, brilho e contraste"
-              onClick={() => setShowColorPanel((v) => !v)}
-              title="Ajustar brilho, contraste e saturação"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                showColorPanel
-                  ? 'bg-zinc-800 border-white/20 text-white'
-                  : imageConfig.preset !== 'original'
-                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/20'
-                  : 'bg-[#0B0D10] border-white/[0.08] text-zinc-300 hover:text-white'
+              role="switch"
+              aria-checked={enhancements.instantReplayEnabled}
+              aria-label={`Ativar Replay Instantâneo (${enhancements.instantReplaySec}s)`}
+              title={`Replay Instantâneo (${enhancements.instantReplaySec}s)`}
+              data-testid="studio-instant-replay-toggle"
+              onClick={() =>
+                onUpdateEnhancements({
+                  instantReplayEnabled: !enhancements.instantReplayEnabled,
+                })
+              }
+              className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                enhancements.instantReplayEnabled ? 'bg-sky-500' : 'bg-zinc-700'
               }`}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Cor</span>
+              <span
+                aria-hidden="true"
+                className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${
+                  enhancements.instantReplayEnabled
+                    ? 'translate-x-3.5'
+                    : 'translate-x-0.5'
+                }`}
+              />
             </button>
-
-            {showColorPanel && (
-              <div
-                data-testid="color-calibration-popover"
-                role="dialog"
-                aria-label="Calibração de imagem da captura"
-                className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 z-30 w-80 sm:w-96 rounded-xl bg-[#12151B] border border-white/15 p-4 shadow-2xl space-y-3.5"
+            {enhancements.instantReplayEnabled && (
+              <button
+                type="button"
+                data-testid="save-replay-clip-btn"
+                onClick={handleSaveInstantReplay}
+                title={`Salvar últimos ${enhancements.instantReplaySec}s`}
+                className="inline-flex items-center gap-1 ml-0.5 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25 cursor-pointer"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-semibold text-zinc-100">
-                      Correção de Cor &amp; Preto (GPU em Tempo Real)
-                    </h3>
-                    <p className="text-[11px] text-zinc-400 mt-0.5 leading-relaxed">
-                      {activePresetMeta
-                        ? activePresetMeta.description
-                        : 'Ajuste manual aplicado tanto na tela ao vivo quanto na gravação.'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => applyImagePreset('switch2_deep')}
-                    className="text-[11px] font-medium text-emerald-300 hover:text-emerald-200 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Switch 2
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 gap-1.5">
-                  {IMAGE_PRESET_OPTIONS.map((preset) => {
-                    const active = imageConfig.preset === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => applyImagePreset(preset.id)}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-xs transition-colors flex items-center justify-between gap-2 cursor-pointer ${
-                          active
-                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200 font-medium'
-                            : 'bg-[#0B0D10] border-white/[0.06] text-zinc-300 hover:border-white/15 hover:text-white'
-                        }`}
-                      >
-                        <span className="truncate">{preset.label}</span>
-                        <span className="text-[10px] font-mono tabular-nums text-zinc-400 shrink-0">
-                          {preset.brightness}/{preset.contrast}/{preset.saturate}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="space-y-2.5 pt-1 border-t border-white/[0.08]">
-                  <label className="block space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-zinc-300">Brilho (Nível de Preto)</span>
-                      <span className="font-mono tabular-nums text-zinc-400">
-                        {imageConfig.brightness}%
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      aria-label="Brilho da imagem"
-                      min={70}
-                      max={130}
-                      value={imageConfig.brightness}
-                      onChange={(e) =>
-                        onChangeImageConfig({
-                          ...imageConfig,
-                          preset: 'custom',
-                          brightness: Number(e.target.value),
-                        })
-                      }
-                      className="w-full accent-rose-500 cursor-pointer"
-                    />
-                  </label>
-
-                  <label className="block space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-zinc-300">Contraste (Expansão RGB)</span>
-                      <span className="font-mono tabular-nums text-zinc-400">
-                        {imageConfig.contrast}%
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      aria-label="Contraste da imagem"
-                      min={80}
-                      max={160}
-                      value={imageConfig.contrast}
-                      onChange={(e) =>
-                        onChangeImageConfig({
-                          ...imageConfig,
-                          preset: 'custom',
-                          contrast: Number(e.target.value),
-                        })
-                      }
-                      className="w-full accent-rose-500 cursor-pointer"
-                    />
-                  </label>
-
-                  <label className="block space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-zinc-300">Saturação de Cores</span>
-                      <span className="font-mono tabular-nums text-zinc-400">
-                        {imageConfig.saturate}%
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      aria-label="Saturação da imagem"
-                      min={60}
-                      max={160}
-                      value={imageConfig.saturate}
-                      onChange={(e) =>
-                        onChangeImageConfig({
-                          ...imageConfig,
-                          preset: 'custom',
-                          saturate: Number(e.target.value),
-                        })
-                      }
-                      className="w-full accent-rose-500 cursor-pointer"
-                    />
-                  </label>
-                </div>
-
-                <div className="rounded-lg bg-[#0B0D10] border border-white/[0.06] p-2.5 text-[11px] text-zinc-400 space-y-1 leading-relaxed">
-                  <p className="text-zinc-200 font-medium">
-                    Dica para Switch 2 + Samsung Odyssey G5 (LS27CG552ELMZD):
-                  </p>
-                  <p>
-                    • No Switch 2: <span className="text-zinc-300">Tela → Saída da TV → Faixa RGB: Completa</span> e deixe o HDR em <span className="text-zinc-300">Desativado</span> se usar captura SDR.
-                  </p>
-                  <p>
-                    • No monitor Samsung: menu <span className="text-zinc-300">Jogo → Equalizador de Preto</span> para <span className="text-zinc-300">9–11</span>.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      data-testid="reset-color-config-btn"
-                      onClick={() => onChangeImageConfig({ ...DEFAULT_IMAGE_CONFIG })}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0B0D10] border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white cursor-pointer"
-                    >
-                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                      <span>Redefinir Padrão</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyImagePreset('original')}
-                      className="px-2.5 py-1 rounded-md bg-[#0B0D10] border border-white/[0.08] text-[11px] text-zinc-400 hover:text-white cursor-pointer"
-                    >
-                      Sem Filtro
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowColorPanel(false)}
-                    className="px-3 py-1 rounded-md bg-zinc-100 hover:bg-white text-zinc-950 text-[11px] font-semibold cursor-pointer"
-                  >
-                    Concluir
-                  </button>
-                </div>
-              </div>
+                <Save className="w-3 h-3" aria-hidden="true" />
+                <span>Clipe</span>
+              </button>
             )}
           </div>
 
-          {/* Único ícone alternador: Ajustar (Contain) <-> Preencher (Cover) */}
+          <select
+            aria-label="Preset de imagem"
+            data-testid="image-preset-select"
+            value={imageConfig.preset}
+            onChange={(e) => {
+              const val = e.target.value as ImagePresetId;
+              if (val !== 'custom') {
+                applyImagePreset(val);
+              }
+            }}
+            title="Preset de correção de cor e nível de preto"
+            className="bg-[#090C11] border border-white/[0.08] rounded-md px-2 py-1 text-xs text-zinc-200 max-w-[144px] truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+          >
+            {IMAGE_PRESET_OPTIONS.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {preset.label}
+              </option>
+            ))}
+            {imageConfig.preset === 'custom' && (
+              <option value="custom">Personalizado</option>
+            )}
+          </select>
+
           <button
             type="button"
             data-testid="toggle-fit-mode"
@@ -1472,82 +1642,35 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 ? 'Preencher (Cover) ativo — clique para Ajustar (Contain)'
                 : 'Ajustar (Contain) ativo — clique para Preencher (Cover)'
             }
-            className="p-1.5 rounded-lg bg-[#0B0D10] border border-white/[0.08] text-zinc-200 hover:bg-zinc-800 hover:text-white transition-colors shrink-0 cursor-pointer"
+            className="p-1.5 rounded-md bg-[#090C11] border border-white/[0.08] text-zinc-200 hover:bg-zinc-800 hover:text-white transition-colors shrink-0 cursor-pointer"
           >
             {fitMode === 'cover' ? (
-              <Shrink className="w-4 h-4 text-emerald-300" aria-hidden="true" />
+              <Shrink className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />
             ) : (
-              <Expand className="w-4 h-4 text-zinc-200" aria-hidden="true" />
+              <Expand className="w-3.5 h-3.5 text-zinc-200" aria-hidden="true" />
             )}
-          </button>
-
-          <button
-            type="button"
-            data-testid="toggle-overlays-btn"
-            onClick={onToggleOverlaysHidden}
-            aria-pressed={!overlaysHidden}
-            aria-label={overlaysHidden ? 'Mostrar sobreposições (O)' : 'Ocultar sobreposições (O)'}
-            title="Mostrar ou ocultar sobreposições (Atalho: O)"
-            className={`p-1.5 rounded-lg border transition-colors shrink-0 cursor-pointer ${
-              overlaysHidden
-                ? 'bg-[#0B0D10] border-white/[0.08] text-zinc-400 hover:text-zinc-100'
-                : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-            }`}
-          >
-            {overlaysHidden ? (
-              <EyeOff className="w-4 h-4" aria-hidden="true" />
-            ) : (
-              <Eye className="w-4 h-4" aria-hidden="true" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleHdr}
-            disabled={!hdrSupport.supported}
-            aria-pressed={hdrEnabled && hdrSupport.supported}
-            title={
-              hdrSupport.supported
-                ? 'Habilitar ou desabilitar captura HDR10 P3'
-                : `${hdrSupport.label} — ative "Usar HDR" no sistema caso o monitor suporte`
-            }
-            className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
-              !hdrSupport.supported
-                ? 'bg-[#0B0D10] border-white/[0.06] text-zinc-500 cursor-not-allowed'
-                : hdrEnabled
-                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 cursor-pointer'
-                : 'bg-[#0B0D10] border-white/[0.08] text-zinc-300 hover:text-white cursor-pointer'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{hdrSupport.supported ? (hdrEnabled ? 'HDR' : 'SDR') : 'SDR'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setUseNativeDisplayRes((v) => !v)}
-            title="Alternar entre resolução nativa do monitor e resolução configurada"
-            className={`hidden xl:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-mono tabular-nums border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              useNativeDisplayRes || captureProfile.resolution === 'native'
-                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                : 'bg-[#0B0D10] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <span>
-              {canvasDims.width}×{canvasDims.height} · {effectiveFps}fps
-            </span>
           </button>
 
           {recordedUrl && (
             <a
               href={recordedUrl}
-              download={lastFileName || `pulsecast-captura.${recordingConfig.format}`}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 transition-colors whitespace-nowrap shrink-0"
+              download={lastFileName || `aracast-captura.${recordingConfig.format}`}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Baixar .{recordingConfig.format}</span>
+              <span>.{recordingConfig.format}</span>
             </a>
           )}
+
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            title="Jogar em Tela Cheia (Atalho: F ou F11)"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-slate-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Tela Cheia</span>
+          </button>
 
           {onToggleTelemetrySidebar && (
             <button
@@ -1555,27 +1678,24 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               data-testid="toggle-telemetry-sidebar-btn"
               aria-pressed={telemetrySidebarOpen}
               onClick={onToggleTelemetrySidebar}
-              title="Mostrar ou ocultar barra lateral de telemetria (CPU/Memória)"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              title={
                 telemetrySidebarOpen
-                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                  : 'bg-[#0B0D10] border-white/[0.08] text-zinc-300 hover:text-white'
+                  ? 'Ocultar painel lateral do Studio'
+                  : 'Exibir painel lateral do Studio'
+              }
+              className={`p-1.5 rounded-md border transition-colors shrink-0 cursor-pointer ${
+                telemetrySidebarOpen
+                  ? 'bg-sky-500/15 border-sky-400/40 text-sky-300'
+                  : 'bg-[#090C11] border-white/[0.08] text-zinc-300 hover:text-white'
               }`}
             >
-              <Activity className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Telemetria</span>
+              {telemetrySidebarOpen ? (
+                <PanelRightClose className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <PanelRightOpen className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            title="Jogar em Tela Cheia usando a resolução e taxa de quadros do monitor (Atalho: F ou F11)"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-zinc-100 hover:bg-white text-zinc-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Tela Cheia</span>
-          </button>
         </div>
       </div>
 
@@ -1584,7 +1704,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       <audio ref={monitorAudioRef} autoPlay playsInline className="hidden" />
       <audio ref={shareAudioRef} autoPlay playsInline className="hidden" />
 
-      {/* Contêiner aspect-ratio dinâmico com object-fit: cover/contain preenchendo toda a área disponível */}
+      {/* Palco de vídeo edge-to-edge */}
       <div
         ref={stageContainerRef}
         onMouseMove={isFullscreen ? wakeFullscreenHud : undefined}
@@ -1592,10 +1712,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         className={
           isFullscreen
             ? 'fixed inset-0 z-50 bg-black flex items-center justify-center overflow-hidden'
-            : 'relative w-full flex-1 min-h-[380px] flex items-center justify-center rounded-xl overflow-hidden bg-black border border-white/[0.08]'
+            : 'relative w-full flex-1 min-h-[380px] flex items-center justify-center overflow-hidden bg-black'
         }
       >
-        <div className="relative w-full h-full aspect-video flex items-center justify-center overflow-hidden">
+        <div className="relative w-full h-full flex items-center justify-center overflow-hidden">
           <canvas
             ref={canvasRef}
             data-testid="broadcast-preview-canvas"
@@ -1612,18 +1732,41 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           />
         </div>
 
+        {/* Grade de enquadramento (Regra dos Terços) opcional */}
+        {enhancements.showSafeGrid && (
+          <div
+            aria-hidden="true"
+            data-testid="canvas-safe-grid"
+            className="pointer-events-none absolute inset-0 z-10 grid grid-cols-3 grid-rows-3"
+          >
+            {Array.from({ length: 9 }).map((_, idx) => (
+              <div key={idx} className="border border-white/[0.12]" />
+            ))}
+          </div>
+        )}
+
         {/* Indicador pulsante na borda durante gravação */}
         {isRecording && (
           <div
             aria-hidden="true"
             data-testid="recording-pulse-border"
-            className={`pointer-events-none absolute inset-0 z-10 border-2 border-rose-500 shadow-[inset_0_0_24px_rgba(244,63,94,0.42)] animate-pulse ${
-              isFullscreen ? '' : 'rounded-xl'
-            }`}
+            className="pointer-events-none absolute inset-0 z-10 border-2 border-rose-500 shadow-[inset_0_0_24px_rgba(244,63,94,0.42)] animate-pulse"
           />
         )}
 
-        {/* Overlay de Performance (CPU / Memória / FPS) em tempo real sobre o vídeo */}
+        {/* Toast discreto de ação (Screenshot / Clipe Replay) */}
+        {stageToast && (
+          <div
+            role="status"
+            data-testid="studio-stage-toast"
+            className="pointer-events-none absolute bottom-4 left-4 z-30 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-950/90 border border-emerald-500/40 text-xs font-medium text-emerald-200 backdrop-blur-md shadow-lg"
+          >
+            <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+            <span>{stageToast}</span>
+          </div>
+        )}
+
+        {/* Overlay de Performance (CPU / Memória / FPS / Frame Gen) em tempo real sobre o vídeo */}
         {perfOverlayVisible && perfMetrics && (() => {
           const load = classifyPerformanceLoad({
             cpuPercent: perfMetrics.cpuPercent,
@@ -1642,10 +1785,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             <div
               data-testid="canvas-perf-overlay"
               aria-label="Overlay de monitoramento de performance"
-              className={`pointer-events-none absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2.5 px-3 py-1.5 rounded-lg backdrop-blur-md border text-[11px] font-mono tabular-nums transition-colors ${frameTone}`}
+              className={`pointer-events-none absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2 px-2.5 py-1 rounded-md backdrop-blur-md border text-[11px] font-mono tabular-nums transition-colors ${frameTone}`}
             >
               <span className="inline-flex items-center gap-1">
-                <Cpu className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                <Cpu className="w-3 h-3 text-emerald-400" aria-hidden="true" />
                 <span>CPU {perfMetrics.cpuPercent}%</span>
               </span>
               <span aria-hidden="true" className="text-zinc-600">·</span>
@@ -1657,16 +1800,24 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                     : undefined
                 }
               >
-                <HardDrive className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+                <HardDrive className="w-3 h-3 text-sky-400" aria-hidden="true" />
                 <span>RAM {perfMetrics.memoryPercent}%</span>
               </span>
               <span aria-hidden="true" className="text-zinc-600">·</span>
               <span className="text-zinc-300">{perfMetrics.renderFps} fps</span>
+              {frameGenConfig.enabled && (
+                <>
+                  <span aria-hidden="true" className="text-zinc-600">·</span>
+                  <span className="text-emerald-300">
+                    FG {frameGenPlan.effectiveMultiplier}X ({frameGenPlan.outputFps}fps)
+                  </span>
+                </>
+              )}
               {load.level !== 'normal' && (
                 <>
                   <span aria-hidden="true" className="text-zinc-600">·</span>
                   <span className="inline-flex items-center gap-1 font-semibold uppercase tracking-wide">
-                    <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                    <AlertTriangle className="w-3 h-3" aria-hidden="true" />
                     <span>{load.label}</span>
                   </span>
                 </>
@@ -1675,7 +1826,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           );
         })()}
 
-        {/* Controle discreto de volume no canto inferior direito (barra aparece ao passar o mouse) */}
+        {/* Controle discreto de volume no canto inferior direito */}
         <div
           data-testid="fullscreen-volume-control"
           onClick={(e) => e.stopPropagation()}
@@ -1709,7 +1860,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 if (hdmiMuted && next > 0) onToggleHdmiMute();
                 onChangeHdmiGain(next);
               }}
-              className="w-24 accent-rose-500 cursor-pointer"
+              className="w-24 accent-sky-400 cursor-pointer"
             />
             <span className="text-[11px] font-mono tabular-nums text-zinc-300 w-7 text-right">
               {hdmiMuted ? '0%' : `${hdmiGain}%`}
@@ -1753,7 +1904,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               title="Alternar preset de cor e preto em tempo real"
               className="px-2.5 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-200 font-medium whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Cor: {activePresetMeta ? activePresetMeta.label.split('·')[0].trim() : 'Personalizado'}
+              Cor: {activePresetMeta ? activePresetMeta.label.split('(')[0].trim() : 'Personalizado'}
             </button>
             <button
               type="button"
@@ -1798,12 +1949,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           </div>
         )}
       </div>
-
-      <p className="text-[11px] text-zinc-500 shrink-0">
-        Monitor: <span className="font-mono text-zinc-300">{nativeDisplay.label} · {effectiveFps}Hz</span> ·{' '}
-        <kbd className="font-mono text-zinc-300">O</kbd> alterna sobreposições (desativadas por padrão) ·{' '}
-        <kbd className="font-mono text-zinc-300">F</kbd>/<kbd className="font-mono text-zinc-300">F11</kbd> ou duplo clique para Tela Cheia.
-      </p>
     </section>
   );
 };

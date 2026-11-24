@@ -108,7 +108,7 @@ export const OverlaysView: React.FC<OverlaysViewProps> = ({
           <button
             type="button"
             onClick={handleCreate}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Nova Sobreposição</span>
@@ -117,7 +117,7 @@ export const OverlaysView: React.FC<OverlaysViewProps> = ({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-4 rounded-xl bg-[#12151B] border border-white/[0.08] p-3 flex flex-col gap-2">
+        <div className="lg:col-span-4 rounded-xl bg-[#10151E] border border-white/[0.08] p-3 flex flex-col gap-2">
           <h2 className="text-xs font-semibold text-zinc-400 px-2 py-1">
             Camadas ({overlays.length})
           </h2>
@@ -223,7 +223,7 @@ export const OverlaysView: React.FC<OverlaysViewProps> = ({
                       }}
                       className={`absolute px-3 py-1.5 rounded-md border whitespace-nowrap ${
                         ov.id === selected.id
-                          ? 'border-rose-500'
+                          ? 'border-sky-400'
                           : 'border-white/15'
                       }`}
                     >
@@ -232,7 +232,7 @@ export const OverlaysView: React.FC<OverlaysViewProps> = ({
                   ))}
               </div>
 
-              <div className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="md:col-span-2 flex items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
                   <span className="text-xs font-semibold text-zinc-200">
                     Propriedades da Camada
@@ -261,7 +261,7 @@ export const OverlaysView: React.FC<OverlaysViewProps> = ({
                     onChange={(e) =>
                       onUpdateOverlay(selected.id, { label: e.target.value })
                     }
-                    className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                    className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
                   />
                 </label>
 
@@ -291,7 +291,7 @@ export const OverlaysView: React.FC<OverlaysViewProps> = ({
                       onChange={(e) =>
                         onUpdateOverlay(selected.id, { text: e.target.value })
                       }
-                      className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                      className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
                     />
                   </label>
 
@@ -329,7 +329,7 @@ export const OverlaysView: React.FC<OverlaysViewProps> = ({
                         xPercent: Number(e.target.value),
                       })
                     }
-                    className="accent-rose-500 cursor-pointer"
+                    className="accent-sky-400 cursor-pointer"
                   />
                 </label>
 
@@ -348,7 +348,7 @@ export const OverlaysView: React.FC<OverlaysViewProps> = ({
                         yPercent: Number(e.target.value),
                       })
                     }
-                    className="accent-rose-500 cursor-pointer"
+                    className="accent-sky-400 cursor-pointer"
                   />
                 </label>
 
@@ -366,7 +366,7 @@ export const OverlaysView: React.FC<OverlaysViewProps> = ({
                         fontSize: Number(e.target.value),
                       })
                     }
-                    className="accent-rose-500 cursor-pointer"
+                    className="accent-sky-400 cursor-pointer"
                   />
                 </label>
 
@@ -385,7 +385,7 @@ export const OverlaysView: React.FC<OverlaysViewProps> = ({
                         bgOpacity: Number(e.target.value),
                       })
                     }
-                    className="accent-rose-500 cursor-pointer"
+                    className="accent-sky-400 cursor-pointer"
                   />
                 </label>
 
@@ -415,7 +415,7 @@ export const OverlaysView: React.FC<OverlaysViewProps> = ({
               </div>
             </>
           ) : (
-            <div className="rounded-xl bg-[#12151B] border border-white/[0.08] p-8 text-center text-sm text-zinc-400">
+            <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-8 text-center text-sm text-zinc-400">
               Selecione ou crie uma sobreposição para editar.
             </div>
           )}

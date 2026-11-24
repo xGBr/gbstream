@@ -76,5 +76,5 @@ fn main() {
             connect_twitch_chat
         ])
         .run(tauri::generate_context!())
-        .expect("Falha ao iniciar o PulseCast Studio");
+        .expect("Falha ao iniciar o ARACAST");
 }

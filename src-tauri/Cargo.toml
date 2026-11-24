@@ -1,8 +1,8 @@
 [package]
-name = "pulsecast-studio"
+name = "aracast"
 version = "0.1.0"
 description = "Aplicativo minimalista para captura da placa de vídeo USB/HDMI, áudio UAC 48kHz e gravação local MP4/MKV."
-authors = ["PulseCast Contributors"]
+authors = ["ARACAST Contributors"]
 edition = "2021"
 
 [build-dependencies]

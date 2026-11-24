@@ -175,18 +175,18 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
             onClick={onToggleRecording}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 ${
               isRecording
-                ? 'bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-white/15'
-                : 'bg-rose-600 hover:bg-rose-500 text-white'
+                ? 'bg-rose-600/20 hover:bg-rose-600/30 text-rose-200 border border-rose-500/40'
+                : 'bg-sky-400 hover:bg-sky-300 text-slate-950'
             }`}
           >
             {isRecording ? (
               <>
-                <Square className="w-3.5 h-3.5 fill-current text-rose-500" aria-hidden="true" />
+                <Square className="w-3.5 h-3.5 fill-current text-rose-400" aria-hidden="true" />
                 <span>Parar Gravação</span>
               </>
             ) : (
               <>
-                <Circle className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                <Circle className="w-3.5 h-3.5 fill-rose-600 text-rose-600" aria-hidden="true" />
                 <span>Iniciar Gravação ({config.format.toUpperCase()})</span>
               </>
             )}
@@ -206,7 +206,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
       {/* Perfil de Captura USB */}
       <section
         aria-label="Perfil de Captura da Placa de Vídeo"
-        className="rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-4"
+        className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-4"
       >
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-display text-sm font-semibold text-zinc-100">
@@ -290,7 +290,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <section
           aria-label="Diretório de destino e nomenclatura"
-          className="lg:col-span-7 rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-5"
+          className="lg:col-span-7 rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-5"
         >
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-base font-semibold text-zinc-100">
@@ -319,8 +319,8 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                 disabled={isRecording}
                 value={config.outputDir}
                 onChange={(e) => onUpdateConfig({ outputDir: e.target.value })}
-                placeholder="Ex: C:\Users\Gabriel\Videos\PulseCast"
-                className="flex-1 min-w-0 bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-60"
+                placeholder="Ex: C:\Users\Gabriel\Videos\ARACAST"
+                className="flex-1 min-w-0 bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:opacity-60"
               />
               <button
                 type="button"
@@ -354,7 +354,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
               onChange={(e) =>
                 onUpdateConfig({ filenamePattern: e.target.value })
               }
-              className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-60"
+              className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:opacity-60"
             />
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
               <span>
@@ -384,7 +384,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                 onChange={(e) =>
                   onUpdateConfig({ splitAudioTracks: e.target.checked })
                 }
-                className="w-4 h-4 accent-rose-500 cursor-pointer"
+                className="w-4 h-4 accent-sky-400 cursor-pointer"
               />
             </label>
           </div>
@@ -392,7 +392,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
 
         <section
           aria-label="Formato do arquivo e qualidade de gravação"
-          className="lg:col-span-5 rounded-xl bg-[#12151B] border border-white/[0.08] p-5 flex flex-col gap-5"
+          className="lg:col-span-5 rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-5"
         >
           <div>
             <div className="flex items-center justify-between gap-2 mb-3">
@@ -422,7 +422,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                     onClick={() => onUpdateConfig({ format: fmt.id })}
                     className={`text-left rounded-lg p-3.5 border transition-colors cursor-pointer disabled:opacity-60 ${
                       active
-                        ? 'bg-zinc-800/80 border-rose-500/60'
+                        ? 'bg-sky-500/10 border-sky-400/55'
                         : 'bg-zinc-900/50 border-white/[0.08] hover:border-white/20'
                     }`}
                   >
@@ -501,7 +501,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
         </div>
 
         {sessions.length === 0 ? (
-          <div className="rounded-xl bg-[#12151B] border border-white/[0.08] p-8 text-center">
+          <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-8 text-center">
             <p className="text-xs text-zinc-400 mb-3">
               Nenhuma gravação registrada nesta sessão ainda. Clique em{' '}
               <strong className="text-zinc-200">Iniciar Gravação</strong> acima ou em{' '}
@@ -509,7 +509,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
             </p>
           </div>
         ) : (
-          <div className="rounded-xl bg-[#12151B] border border-white/[0.08] overflow-hidden divide-y divide-white/[0.06]">
+          <div className="rounded-xl bg-[#10151E] border border-white/[0.08] overflow-hidden divide-y divide-white/[0.06]">
             {sessions.map((item) => (
               <div
                 key={item.id}

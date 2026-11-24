@@ -1,0 +1,1420 @@
+import React, { useMemo } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  Cpu,
+  Eye,
+  EyeOff,
+  Gauge,
+  HardDrive,
+  Headphones,
+  Layers,
+  Monitor,
+  PanelRightClose,
+  RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import type {
+  CapturePixelFormat,
+  CaptureProfile,
+  FrameGenConfig,
+  FrameGenMethod,
+  FrameGenMultiplier,
+  ImageAdjustmentConfig,
+  ImagePresetId,
+  ShareAudioConfig,
+  ShareAudioMode,
+  StudioEnhancementsConfig,
+  StudioInspectorTab,
+  SystemPerformanceMetrics,
+  VideoFitMode,
+} from '../types/studio';
+import {
+  DEFAULT_FRAME_GEN_CONFIG,
+  DEFAULT_IMAGE_CONFIG,
+  DEFAULT_STUDIO_ENHANCEMENTS,
+  IMAGE_PRESET_OPTIONS,
+} from '../utils/defaultState';
+import {
+  classifyPerformanceLoad,
+  evaluateFrameGenPlan,
+  formatMemoryGb,
+} from '../utils/studioLogic';
+
+interface StudioInspectorSidebarProps {
+  activeTab: StudioInspectorTab;
+  onSelectTab: (tab: StudioInspectorTab) => void;
+  onCollapse: () => void;
+
+  // Frame Gen
+  frameGenConfig: FrameGenConfig;
+  onUpdateFrameGen: (patch: Partial<FrameGenConfig>) => void;
+  onResetFrameGen: () => void;
+
+  // Quality & Enhancements
+  captureProfile: CaptureProfile;
+  onUpdateCaptureProfile: (patch: Partial<CaptureProfile>) => void;
+  enhancements: StudioEnhancementsConfig;
+  onUpdateEnhancements: (patch: Partial<StudioEnhancementsConfig>) => void;
+  onResetQuality: () => void;
+
+  // Color
+  imageConfig: ImageAdjustmentConfig;
+  onChangeImageConfig: (next: ImageAdjustmentConfig) => void;
+
+  // Audio quick controls
+  hdmiGain: number;
+  hdmiMuted: boolean;
+  hdmiMonitor: boolean;
+  audioDelayMs: number;
+  shareConfig: ShareAudioConfig;
+  onChangeHdmiGain: (val: number) => void;
+  onToggleHdmiMute: () => void;
+  onToggleHdmiMonitor: () => void;
+  onChangeAudioDelay: (ms: number) => void;
+  onToggleShareEnabled: () => void;
+  onChangeShareMode: (mode: ShareAudioMode) => void;
+  onOpenFullAudioSettings: () => void;
+
+  // Display & Telemetry
+  fitMode: VideoFitMode;
+  onChangeFitMode: (mode: VideoFitMode) => void;
+  hdrEnabled: boolean;
+  hdrSupport: { supported: boolean; label: string };
+  onToggleHdr: () => void;
+  overlaysHidden: boolean;
+  onToggleOverlaysHidden: () => void;
+  metrics: SystemPerformanceMetrics;
+  cpuHistory: number[];
+  sourceFps: number;
+  monitorFps: number;
+  isRecording: boolean;
+  isStreamingLive: boolean;
+  perfOverlayVisible: boolean;
+  onTogglePerfOverlay: () => void;
+}
+
+const INSPECTOR_TABS: Array<{ id: StudioInspectorTab; label: string }> = [
+  { id: 'quality', label: 'Qualidade' },
+  { id: 'framegen', label: 'Frame Gen' },
+  { id: 'color', label: 'Cor' },
+  { id: 'audio', label: 'Áudio' },
+  { id: 'display', label: 'Tela' },
+];
+
+interface SwitchControlProps {
+  checked: boolean;
+  onChange: () => void;
+  label: string;
+  disabled?: boolean;
+  testId?: string;
+}
+
+const SwitchControl: React.FC<SwitchControlProps> = ({
+  checked,
+  onChange,
+  label,
+  disabled = false,
+  testId,
+}) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-label={label}
+    data-testid={testId}
+    disabled={disabled}
+    onClick={onChange}
+    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+      disabled
+        ? 'bg-zinc-800 opacity-50 cursor-not-allowed'
+        : checked
+        ? 'bg-sky-500 cursor-pointer'
+        : 'bg-zinc-700 hover:bg-zinc-600 cursor-pointer'
+    }`}
+  >
+    <span
+      aria-hidden="true"
+      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+        checked ? 'translate-x-[18px]' : 'translate-x-[3px]'
+      }`}
+    />
+  </button>
+);
+
+interface ToggleRowProps {
+  title: string;
+  description: string;
+  checked: boolean;
+  onChange: () => void;
+  disabled?: boolean;
+  testId?: string;
+}
+
+const ToggleRow: React.FC<ToggleRowProps> = ({
+  title,
+  description,
+  checked,
+  onChange,
+  disabled = false,
+  testId,
+}) => (
+  <div className="flex items-start justify-between gap-3 py-1">
+    <div className="min-w-0">
+      <div className="text-xs font-medium text-zinc-100 leading-snug">{title}</div>
+      <p className="text-[11px] text-zinc-400 leading-relaxed mt-0.5">{description}</p>
+    </div>
+    <div className="pt-0.5 shrink-0">
+      <SwitchControl
+        checked={checked}
+        onChange={onChange}
+        label={title}
+        disabled={disabled}
+        testId={testId}
+      />
+    </div>
+  </div>
+);
+
+export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
+  activeTab,
+  onSelectTab,
+  onCollapse,
+  frameGenConfig,
+  onUpdateFrameGen,
+  onResetFrameGen,
+  captureProfile,
+  onUpdateCaptureProfile,
+  enhancements,
+  onUpdateEnhancements,
+  onResetQuality,
+  imageConfig,
+  onChangeImageConfig,
+  hdmiGain,
+  hdmiMuted,
+  hdmiMonitor,
+  audioDelayMs,
+  shareConfig,
+  onChangeHdmiGain,
+  onToggleHdmiMute,
+  onToggleHdmiMonitor,
+  onChangeAudioDelay,
+  onToggleShareEnabled,
+  onChangeShareMode,
+  onOpenFullAudioSettings,
+  fitMode,
+  onChangeFitMode,
+  hdrEnabled,
+  hdrSupport,
+  onToggleHdr,
+  overlaysHidden,
+  onToggleOverlaysHidden,
+  metrics,
+  cpuHistory,
+  sourceFps,
+  monitorFps,
+  isRecording,
+  isStreamingLive,
+  perfOverlayVisible,
+  onTogglePerfOverlay,
+}) => {
+  const frameGenPlan = useMemo(
+    () => evaluateFrameGenPlan(frameGenConfig, sourceFps, monitorFps),
+    [frameGenConfig, sourceFps, monitorFps]
+  );
+
+  const load = classifyPerformanceLoad({
+    cpuPercent: metrics.cpuPercent,
+    memoryPercent: metrics.memoryPercent,
+    renderFps: metrics.renderFps,
+    targetFps: sourceFps,
+  });
+
+  const badgeTone =
+    load.level === 'overloaded'
+      ? 'bg-rose-500/20 border-rose-500/45 text-rose-300 animate-pulse'
+      : load.level === 'elevated'
+      ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+      : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300';
+
+  const cpuBarTone =
+    metrics.cpuPercent >= 85
+      ? '[&::-webkit-progress-value]:bg-rose-500 [&::-moz-progress-bar]:bg-rose-500'
+      : metrics.cpuPercent >= 65
+      ? '[&::-webkit-progress-value]:bg-amber-400 [&::-moz-progress-bar]:bg-amber-400'
+      : '[&::-webkit-progress-value]:bg-emerald-500 [&::-moz-progress-bar]:bg-emerald-500';
+
+  const memBarTone =
+    metrics.memoryPercent >= 88
+      ? '[&::-webkit-progress-value]:bg-rose-500 [&::-moz-progress-bar]:bg-rose-500'
+      : metrics.memoryPercent >= 75
+      ? '[&::-webkit-progress-value]:bg-amber-400 [&::-moz-progress-bar]:bg-amber-400'
+      : '[&::-webkit-progress-value]:bg-sky-400 [&::-moz-progress-bar]:bg-sky-400';
+
+  const sparklinePoints = (
+    cpuHistory.length > 1 ? cpuHistory : [metrics.cpuPercent, metrics.cpuPercent]
+  )
+    .map((val, idx, arr) => {
+      const x = (idx / Math.max(1, arr.length - 1)) * 120;
+      const y = 26 - (Math.min(100, Math.max(0, val)) / 100) * 22;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+
+  const applyPreset = (presetId: Exclude<ImagePresetId, 'custom'>) => {
+    const found = IMAGE_PRESET_OPTIONS.find((p) => p.id === presetId);
+    if (!found) return;
+    onChangeImageConfig({
+      preset: found.id,
+      brightness: found.brightness,
+      contrast: found.contrast,
+      saturate: found.saturate,
+    });
+  };
+
+  const activePresetMeta =
+    IMAGE_PRESET_OPTIONS.find((p) => p.id === imageConfig.preset) ?? null;
+
+  return (
+    <aside
+      aria-label="Painel lateral de ajustes e telemetria do Studio"
+      data-testid="studio-telemetry-sidebar"
+      className="w-full lg:w-[348px] shrink-0 bg-[#10151E] border-t lg:border-t-0 lg:border-l border-white/[0.08] flex flex-col min-h-0"
+    >
+      {/* Abas superiores do Inspetor (Qualidade | Frame Gen | Cor | Áudio | Tela) */}
+      <div className="h-11 px-2.5 border-b border-white/[0.08] flex items-center justify-between gap-1 shrink-0 bg-[#0D121A]">
+        <div
+          role="tablist"
+          aria-label="Seções do painel do Studio"
+          className="flex items-center gap-0.5 min-w-0 overflow-x-auto"
+        >
+          {INSPECTOR_TABS.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`inspector-tab-${tab.id}`}
+                onClick={() => onSelectTab(tab.id)}
+                className={`relative px-2 py-2.5 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  active
+                    ? 'text-zinc-50'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {tab.label}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-1.5 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-sky-400 via-emerald-400 to-amber-400"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          data-testid="collapse-telemetry-sidebar"
+          onClick={onCollapse}
+          aria-label="Ocultar painel lateral do Studio"
+          title="Ocultar painel lateral"
+          className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
+        >
+          <PanelRightClose className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* Conteúdo rolável da aba ativa */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-4">
+        {/* ================= ABA: FRAME GEN ================= */}
+        {activeTab === 'framegen' && (
+          <div className="space-y-4" data-testid="inspector-panel-framegen">
+            {/* Cartão Mestre do Frame Gen */}
+            <div className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
+                    frameGenConfig.enabled
+                      ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                      : 'bg-zinc-900 border-white/[0.08] text-zinc-400'
+                  }`}
+                >
+                  <Layers className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-zinc-100 leading-tight">
+                    Frame Gen
+                  </div>
+                  <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                    {frameGenConfig.enabled
+                      ? `${frameGenPlan.effectiveMultiplier}X · ${frameGenPlan.outputFps} fps (~+${frameGenPlan.estimatedLatencyMs} ms)`
+                      : 'Aplicado após filtros · Desativado'}
+                  </p>
+                </div>
+              </div>
+              <SwitchControl
+                checked={frameGenConfig.enabled}
+                onChange={() =>
+                  onUpdateFrameGen({ enabled: !frameGenConfig.enabled })
+                }
+                label="Ativar Frame Gen"
+                testId="toggle-framegen-master"
+              />
+            </div>
+
+            {/* Método de geração */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="framegen-method"
+                  className="text-xs font-medium text-zinc-200"
+                >
+                  Método de geração
+                </label>
+              </div>
+              <p className="text-[11px] text-zinc-400 leading-relaxed">
+                Interpolação Temporal roda em tempo real no preview; Fluxo Óptico de GPU requer build nativo ou Lossless Scaling no Windows.
+              </p>
+              <select
+                id="framegen-method"
+                data-testid="framegen-method-select"
+                value={frameGenConfig.method}
+                onChange={(e) =>
+                  onUpdateFrameGen({ method: e.target.value as FrameGenMethod })
+                }
+                className="w-full bg-[#090C11] border border-white/[0.1] rounded-lg px-2.5 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+              >
+                <option value="temporal_blend">
+                  Interpolação Temporal (Tempo Real)
+                </option>
+                <option value="optical_flow_gpu">
+                  Fluxo Óptico GPU (Desktop Nativo)
+                </option>
+                <option value="external_lossless">
+                  Lossless Scaling (Janela Externa)
+                </option>
+              </select>
+
+              {frameGenConfig.method !== 'temporal_blend' && (
+                <div className="rounded-lg bg-[#090C11] border border-white/[0.08] px-2.5 py-2 text-[11px] text-zinc-400 leading-relaxed">
+                  {frameGenConfig.method === 'optical_flow_gpu'
+                    ? 'No modo navegador, o preview usa interpolação temporal como fallback. Fluxo óptico NVOF/FSR3/RIFE exige pipeline GPU nativo no app Desktop.'
+                    : 'Dica: deixe o ARACAST em janela sem borda ou Tela Cheia e aplique o LSFG do Lossless Scaling diretamente sobre a janela de captura.'}
+                </div>
+              )}
+            </div>
+
+            {/* Fonte de movimento */}
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-zinc-200">
+                Fonte de movimento
+              </div>
+              <p className="text-[11px] text-zinc-400 leading-relaxed">
+                Zero Motion mantém menor latência em cenas estáticas; Fluxo Óptico suaviza panorâmicas rápidas.
+              </p>
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#090C11] p-1 border border-white/[0.08]">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateFrameGen({ motionSource: 'zero_motion' })
+                  }
+                  className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                    frameGenConfig.motionSource === 'zero_motion'
+                      ? 'bg-[#192231] text-sky-200 border border-sky-400/25'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Zero Motion
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateFrameGen({ motionSource: 'optical_flow' })
+                  }
+                  className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                    frameGenConfig.motionSource === 'optical_flow'
+                      ? 'bg-[#192231] text-sky-200 border border-sky-400/25'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Fluxo Óptico
+                </button>
+              </div>
+            </div>
+
+            {/* Multiplicador + Aviso dinâmico de taxa do monitor */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-medium text-zinc-200">
+                    Multiplicador
+                  </div>
+                  <div className="text-[11px] text-zinc-400 font-mono tabular-nums">
+                    Entrada {sourceFps} fps → Alvo {frameGenPlan.outputFps} fps
+                  </div>
+                </div>
+                <div className="inline-flex items-center rounded-lg bg-[#090C11] p-0.5 border border-white/[0.08]">
+                  {([2, 3, 4] as FrameGenMultiplier[]).map((mult) => {
+                    const selected = frameGenConfig.multiplier === mult;
+                    return (
+                      <button
+                        key={mult}
+                        type="button"
+                        data-testid={`framegen-mult-${mult}`}
+                        onClick={() => onUpdateFrameGen({ multiplier: mult })}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-sky-400 text-slate-950'
+                            : 'text-zinc-400 hover:text-zinc-100'
+                        }`}
+                      >
+                        {mult}X
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {frameGenPlan.warningText && (
+                <div
+                  role="status"
+                  data-testid="framegen-hz-warning"
+                  className="rounded-lg bg-amber-500/10 border border-amber-500/35 px-2.5 py-2 text-[11px] text-amber-300 leading-snug flex items-start gap-2"
+                >
+                  <AlertTriangle
+                    className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400"
+                    aria-hidden="true"
+                  />
+                  <span>{frameGenPlan.warningText}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Switches granulares de Frame Gen */}
+            <div className="space-y-2.5 border-t border-white/[0.08] pt-3">
+              <ToggleRow
+                title="Modo Performance"
+                description="Reduz custo de composição por quadro e ajuda a manter multiplicadores maiores com menos carga."
+                checked={frameGenConfig.performanceMode}
+                onChange={() =>
+                  onUpdateFrameGen({
+                    performanceMode: !frameGenConfig.performanceMode,
+                  })
+                }
+              />
+
+              <ToggleRow
+                title="Cadência Estrita (Frame Sync)"
+                description="Alinha a entrega dos quadros intermediários ao VSync do monitor para evitar micro-engasgos."
+                checked={frameGenConfig.strictPacing}
+                onChange={() =>
+                  onUpdateFrameGen({
+                    strictPacing: !frameGenConfig.strictPacing,
+                  })
+                }
+              />
+
+              <ToggleRow
+                title="Multiplicador Adaptativo"
+                description={`Trata o multiplicador como teto e limita automaticamente à taxa do monitor (${monitorFps} Hz).`}
+                checked={frameGenConfig.adaptiveMultiplier}
+                onChange={() =>
+                  onUpdateFrameGen({
+                    adaptiveMultiplier: !frameGenConfig.adaptiveMultiplier,
+                  })
+                }
+                testId="toggle-framegen-adaptive"
+              />
+
+              <ToggleRow
+                title="Reparo de Frame Pacing (30 fps)"
+                description="Regulariza jogos de console travados em 30 fps com intervalos desiguais antes de gerar quadros."
+                checked={frameGenConfig.framePacingRepair}
+                onChange={() =>
+                  onUpdateFrameGen({
+                    framePacingRepair: !frameGenConfig.framePacingRepair,
+                  })
+                }
+              />
+
+              <ToggleRow
+                title="Proteção de HUD (Auto HUD Lock)"
+                description="Detecta elementos estáticos (textos, miras, minimapas) e reduz distorção em quadros intermediários."
+                checked={frameGenConfig.autoHudLock}
+                onChange={() =>
+                  onUpdateFrameGen({ autoHudLock: !frameGenConfig.autoHudLock })
+                }
+              />
+
+              <ToggleRow
+                title="Proteção de Bordas (Edge Guard)"
+                description="Minimiza arrasto em contornos de personagens e transições rápidas de câmera."
+                checked={frameGenConfig.edgeProtection}
+                onChange={() =>
+                  onUpdateFrameGen({
+                    edgeProtection: !frameGenConfig.edgeProtection,
+                  })
+                }
+              />
+            </div>
+
+            {/* Sub-bloco Estimativa de Movimento */}
+            <div className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-zinc-200">
+                  Estimativa de Movimento
+                </span>
+                <span className="text-[10px] font-mono text-zinc-500">
+                  {frameGenConfig.motionSource === 'optical_flow'
+                    ? 'Fluxo Óptico'
+                    : 'Zero Motion'}
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-[11px] text-zinc-400">
+                  Qualidade da interpolação
+                </span>
+                <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#080A0E] p-1 border border-white/[0.06]">
+                  {(
+                    [
+                      { id: 'low', label: 'Baixa' },
+                      { id: 'medium', label: 'Média' },
+                      { id: 'high', label: 'Alta' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateFrameGen({ motionQuality: opt.id })
+                      }
+                      className={`py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                        frameGenConfig.motionQuality === opt.id
+                          ? 'bg-[#1D222D] text-zinc-50 border border-white/[0.1]'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Ação Redefinir Frame Gen */}
+            <div className="flex items-center justify-between pt-1 border-t border-white/[0.08]">
+              <span className="text-[11px] text-zinc-500">
+                Padrão: Desativado · {DEFAULT_FRAME_GEN_CONFIG.multiplier}X
+              </span>
+              <button
+                type="button"
+                data-testid="reset-framegen-btn"
+                onClick={onResetFrameGen}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0B0D10] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white hover:border-white/20 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <span>Redefinir Frame Gen</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ================= ABA: QUALIDADE ================= */}
+        {activeTab === 'quality' && (
+          <div className="space-y-4" data-testid="inspector-panel-quality">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles
+                  className="w-4 h-4 text-amber-400 shrink-0"
+                  aria-hidden="true"
+                />
+                <h2 className="text-xs font-semibold text-zinc-100">
+                  Qualidade &amp; Nitidez
+                </h2>
+              </div>
+              <button
+                type="button"
+                data-testid="reset-quality-btn"
+                onClick={onResetQuality}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#090C11] border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <span>Redefinir</span>
+              </button>
+            </div>
+
+            {/* Nitidez em tempo real */}
+            <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-zinc-200">
+                  Nitidez em Tempo Real (Sharpening)
+                </span>
+                <span
+                  data-testid="sharpness-value"
+                  className="font-mono tabular-nums text-emerald-300"
+                >
+                  {enhancements.sharpness}%
+                </span>
+              </div>
+              <input
+                type="range"
+                aria-label="Nitidez da imagem em tempo real"
+                data-testid="sharpness-slider"
+                min={0}
+                max={100}
+                step={5}
+                value={enhancements.sharpness}
+                onChange={(e) =>
+                  onUpdateEnhancements({ sharpness: Number(e.target.value) })
+                }
+                className="w-full accent-sky-400 cursor-pointer"
+              />
+              <p className="text-[11px] text-zinc-400 leading-relaxed">
+                Aplica filtro de realce de bordas 3×3 (unsharp mask) no vídeo ao vivo para compensar escalonamento 1080p→1440p/4K.
+              </p>
+            </div>
+
+            <ToggleRow
+              title="Modo Baixa Latência"
+              description="Prioriza resposta direta da placa de captura reduzindo buffers extras de composição."
+              checked={enhancements.lowLatencyMode}
+              onChange={() =>
+                onUpdateEnhancements({
+                  lowLatencyMode: !enhancements.lowLatencyMode,
+                })
+              }
+            />
+
+            {/* Parâmetros de sinal da captura */}
+            <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                Perfil do Sinal USB/HDMI
+              </div>
+
+              <label className="block space-y-1">
+                <span className="text-[11px] text-zinc-300">Resolução</span>
+                <select
+                  aria-label="Resolução da captura"
+                  value={captureProfile.resolution}
+                  onChange={(e) =>
+                    onUpdateCaptureProfile({
+                      resolution: e.target.value as CaptureProfile['resolution'],
+                    })
+                  }
+                  className="w-full bg-[#090C11] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+                >
+                  <option value="native">Nativa do Monitor (Automática)</option>
+                  <option value="3840x2160">3840×2160 (4K UHD)</option>
+                  <option value="2560x1440">2560×1440 (Quad HD)</option>
+                  <option value="1920x1080">1920×1080 (Full HD)</option>
+                  <option value="1280x720">1280×720 (HD)</option>
+                </select>
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-zinc-300">Taxa (FPS)</span>
+                  <select
+                    aria-label="Taxa de quadros da captura"
+                    value={String(captureProfile.fps)}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      onUpdateCaptureProfile({
+                        fps: v === 'auto' ? 'auto' : (Number(v) as 30 | 60 | 120 | 144),
+                      });
+                    }}
+                    className="w-full bg-[#090C11] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+                  >
+                    <option value="auto">Auto ({monitorFps}Hz)</option>
+                    <option value="30">30 fps</option>
+                    <option value="60">60 fps</option>
+                    <option value="120">120 fps</option>
+                    <option value="144">144 fps</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-zinc-300">Formato UVC</span>
+                  <select
+                    aria-label="Formato de pixel UVC"
+                    value={captureProfile.pixelFormat}
+                    onChange={(e) =>
+                      onUpdateCaptureProfile({
+                        pixelFormat: e.target.value as CapturePixelFormat,
+                      })
+                    }
+                    className="w-full bg-[#090C11] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+                  >
+                    <option value="NV12">NV12 (4:2:0)</option>
+                    <option value="YUY2">YUY2 (4:2:2)</option>
+                    <option value="MJPEG">MJPEG</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            {/* Buffer de Replay Instantâneo */}
+            <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5">
+              <ToggleRow
+                title="Replay Instantâneo (Buffer Circular)"
+                description="Mantém os últimos segundos da gameplay em memória para salvar clipes rápidos sem gravar tudo."
+                checked={enhancements.instantReplayEnabled}
+                onChange={() =>
+                  onUpdateEnhancements({
+                    instantReplayEnabled: !enhancements.instantReplayEnabled,
+                  })
+                }
+              />
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="text-[11px] text-zinc-400">
+                  Duração do clipe
+                </span>
+                <div className="inline-flex rounded-lg bg-[#080A0E] p-0.5 border border-white/[0.06]">
+                  {([15, 30, 60] as const).map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() =>
+                        onUpdateEnhancements({ instantReplaySec: sec })
+                      }
+                      className={`px-2 py-1 rounded text-[11px] font-mono cursor-pointer transition-colors ${
+                        enhancements.instantReplaySec === sec
+                          ? 'bg-sky-400 text-slate-950 font-semibold'
+                          : 'text-zinc-400 hover:text-zinc-100'
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= ABA: COR ================= */}
+        {activeTab === 'color' && (
+          <div className="space-y-4" data-testid="inspector-panel-color">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <SlidersHorizontal
+                    className="w-3.5 h-3.5 text-emerald-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <h2 className="text-xs font-semibold text-zinc-100">
+                    Correção de Cor &amp; Preto
+                  </h2>
+                </div>
+                <p className="text-[11px] text-zinc-400 mt-0.5 leading-relaxed">
+                  {activePresetMeta
+                    ? activePresetMeta.description
+                    : 'Ajuste manual aplicado em tempo real no preview e na gravação.'}
+                </p>
+              </div>
+            </div>
+
+            {/* Presets genéricos */}
+            <div className="space-y-1.5">
+              {IMAGE_PRESET_OPTIONS.map((preset) => {
+                const active = imageConfig.preset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`color-preset-${preset.id}`}
+                    onClick={() => applyPreset(preset.id)}
+                    className={`w-full text-left px-2.5 py-2 rounded-lg border text-xs transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                      active
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200 font-medium'
+                        : 'bg-[#0B0D10] border-white/[0.06] text-zinc-300 hover:border-white/15 hover:text-white'
+                    }`}
+                  >
+                    <span className="truncate">{preset.label}</span>
+                    <span className="text-[10px] font-mono tabular-nums text-zinc-400 shrink-0">
+                      {preset.brightness}/{preset.contrast}/{preset.saturate}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Sliders manuais */}
+            <div className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 space-y-3">
+              <label className="block space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-zinc-300">Brilho (Nível de Preto)</span>
+                  <span className="font-mono tabular-nums text-zinc-300">
+                    {imageConfig.brightness}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Brilho da imagem"
+                  min={70}
+                  max={130}
+                  value={imageConfig.brightness}
+                  onChange={(e) =>
+                    onChangeImageConfig({
+                      ...imageConfig,
+                      preset: 'custom',
+                      brightness: Number(e.target.value),
+                    })
+                  }
+                  className="w-full accent-sky-400 cursor-pointer"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-zinc-300">Contraste (Expansão RGB)</span>
+                  <span className="font-mono tabular-nums text-zinc-300">
+                    {imageConfig.contrast}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Contraste da imagem"
+                  min={80}
+                  max={160}
+                  value={imageConfig.contrast}
+                  onChange={(e) =>
+                    onChangeImageConfig({
+                      ...imageConfig,
+                      preset: 'custom',
+                      contrast: Number(e.target.value),
+                    })
+                  }
+                  className="w-full accent-sky-400 cursor-pointer"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-zinc-300">Saturação de Cores</span>
+                  <span className="font-mono tabular-nums text-zinc-300">
+                    {imageConfig.saturate}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Saturação da imagem"
+                  min={60}
+                  max={160}
+                  value={imageConfig.saturate}
+                  onChange={(e) =>
+                    onChangeImageConfig({
+                      ...imageConfig,
+                      preset: 'custom',
+                      saturate: Number(e.target.value),
+                    })
+                  }
+                  className="w-full accent-sky-400 cursor-pointer"
+                />
+              </label>
+            </div>
+
+            <div className="rounded-lg bg-[#0B0D10] border border-white/[0.06] p-2.5 text-[11px] text-zinc-400 space-y-1 leading-relaxed">
+              <p className="text-zinc-200 font-medium">
+                Dica de calibração HDMI (Imagem Lavada):
+              </p>
+              <p>
+                • No console ou GPU de origem, teste alternar a{' '}
+                <span className="text-zinc-300">Faixa RGB (Completa / Limitada)</span>{' '}
+                e desative HDR ao usar captura SDR.
+              </p>
+              <p>
+                • Em monitores com painel VA/IPS, reduza o{' '}
+                <span className="text-zinc-300">Equalizador de Preto</span> para evitar cinza nas sombras.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.08]">
+              <button
+                type="button"
+                data-testid="reset-color-config-btn"
+                onClick={() => onChangeImageConfig({ ...DEFAULT_IMAGE_CONFIG })}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0B0D10] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <span>Redefinir Padrão</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset('original')}
+                className="px-2.5 py-1.5 rounded-lg bg-[#0B0D10] border border-white/[0.08] text-[11px] text-zinc-400 hover:text-white transition-colors cursor-pointer"
+              >
+                Sem Filtro
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ================= ABA: ÁUDIO ================= */}
+        {activeTab === 'audio' && (
+          <div className="space-y-4" data-testid="inspector-panel-audio">
+            <div className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+                  <Headphones
+                    className="w-3.5 h-3.5 text-emerald-400"
+                    aria-hidden="true"
+                  />
+                  Áudio da Captura (HDMI/USB)
+                </span>
+                <button
+                  type="button"
+                  onClick={onToggleHdmiMute}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
+                    hdmiMuted
+                      ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                      : 'bg-[#0B0D10] border-white/[0.08] text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  {hdmiMuted ? (
+                    <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{hdmiMuted ? 'Mudo' : `${hdmiGain}%`}</span>
+                </button>
+              </div>
+
+              <input
+                type="range"
+                aria-label="Volume do áudio da captura"
+                min={0}
+                max={120}
+                value={hdmiMuted ? 0 : hdmiGain}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (hdmiMuted && val > 0) onToggleHdmiMute();
+                  onChangeHdmiGain(val);
+                }}
+                className="w-full accent-sky-400 cursor-pointer"
+              />
+
+              <ToggleRow
+                title="Monitorar no Fone (Saída 1)"
+                description="Reproduz o áudio capturado diretamente no seu fone ou caixa principal."
+                checked={hdmiMonitor}
+                onChange={onToggleHdmiMonitor}
+              />
+            </div>
+
+            {/* Sincronia Áudio / Vídeo */}
+            <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-zinc-200">
+                  Sincronia Áudio / Vídeo
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-mono tabular-nums text-zinc-200">
+                    {audioDelayMs} ms
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="inspector-reset-audio-delay"
+                    onClick={() => onChangeAudioDelay(0)}
+                    disabled={audioDelayMs === 0}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] ${
+                      audioDelayMs === 0
+                        ? 'bg-[#090C11] border-white/[0.05] text-zinc-600 cursor-not-allowed'
+                        : 'bg-[#090C11] border-white/[0.1] text-zinc-300 hover:text-white cursor-pointer'
+                    }`}
+                  >
+                    <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                    <span>Redefinir</span>
+                  </button>
+                </div>
+              </div>
+              <input
+                type="range"
+                aria-label="Atraso de sincronia de áudio em milissegundos"
+                min={0}
+                max={250}
+                step={5}
+                value={audioDelayMs}
+                onChange={(e) => onChangeAudioDelay(Number(e.target.value))}
+                className="w-full accent-sky-400 cursor-pointer"
+              />
+              <p className="text-[11px] text-zinc-400">
+                Use se o som da placa chegar antes da imagem (ou ao ativar Frame Gen).
+              </p>
+            </div>
+
+            {/* Saída 2 rápida */}
+            <div className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 space-y-2.5">
+              <ToggleRow
+                title="Saída 2 (Stream / TeamSpeak)"
+                description="Envia cópia limpa do áudio para cabo virtual, OBS ou chamada sem eco."
+                checked={shareConfig.enabled}
+                onChange={onToggleShareEnabled}
+              />
+
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#080A0E] p-1 border border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => onChangeShareMode('stream')}
+                  className={`py-1 rounded text-[11px] font-medium cursor-pointer transition-colors ${
+                    shareConfig.mode === 'stream'
+                      ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/35'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Modo Stream
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeShareMode('teamspeak')}
+                  className={`py-1 rounded text-[11px] font-medium cursor-pointer transition-colors ${
+                    shareConfig.mode === 'teamspeak'
+                      ? 'bg-sky-500/20 text-sky-200 border border-sky-500/35'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  TeamSpeak / Call
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenFullAudioSettings}
+              className="w-full py-2 px-3 rounded-lg bg-[#0B0D10] border border-white/[0.1] hover:border-white/25 text-xs font-medium text-zinc-200 hover:text-white transition-colors cursor-pointer"
+            >
+              Abrir Configurações Completas de Som
+            </button>
+          </div>
+        )}
+
+        {/* ================= ABA: TELA & TELEMETRIA ================= */}
+        {activeTab === 'display' && (
+          <div className="space-y-4" data-testid="inspector-panel-display">
+            {/* Opções de exibição */}
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+                <Monitor
+                  className="w-3.5 h-3.5 text-zinc-300"
+                  aria-hidden="true"
+                />
+                <span>Exibição &amp; Enquadramento</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#0B0D10] p-1 border border-white/[0.08]">
+                <button
+                  type="button"
+                  onClick={() => onChangeFitMode('contain')}
+                  className={`py-1.5 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
+                    fitMode === 'contain'
+                      ? 'bg-[#1D222D] text-zinc-50 border border-white/[0.1]'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Ajustar (Contain)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeFitMode('cover')}
+                  className={`py-1.5 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
+                    fitMode === 'cover'
+                      ? 'bg-[#1D222D] text-zinc-50 border border-white/[0.1]'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Preencher (Cover)
+                </button>
+              </div>
+
+              <ToggleRow
+                title="HDR10 / Wide Gamut P3"
+                description={
+                  hdrSupport.supported
+                    ? 'Usa espaço de cor Display-P3 no canvas.'
+                    : `${hdrSupport.label} — ative HDR no sistema para liberar.`
+                }
+                checked={hdrEnabled && hdrSupport.supported}
+                disabled={!hdrSupport.supported}
+                onChange={onToggleHdr}
+              />
+
+              <ToggleRow
+                title="Exibir Sobreposições (Atalho: O)"
+                description="Mostra textos, metas de doação e alertas do Modo Streamer sobre o vídeo."
+                checked={!overlaysHidden}
+                onChange={onToggleOverlaysHidden}
+              />
+
+              <ToggleRow
+                title="Grade de Enquadramento (Terços)"
+                description="Exibe guias sutis 3×3 sobre o preview para alinhar câmera, HUD e sobreposições."
+                checked={enhancements.showSafeGrid}
+                onChange={() =>
+                  onUpdateEnhancements({
+                    showSafeGrid: !enhancements.showSafeGrid,
+                  })
+                }
+                testId="toggle-safe-grid"
+              />
+
+              <ToggleRow
+                title="Espelhar Horizontalmente"
+                description="Inverte o vídeo na horizontal (útil para câmera USB ou captura espelhada)."
+                checked={enhancements.mirrorHorizontal}
+                onChange={() =>
+                  onUpdateEnhancements({
+                    mirrorHorizontal: !enhancements.mirrorHorizontal,
+                  })
+                }
+                testId="toggle-mirror-horizontal"
+              />
+
+              <ToggleRow
+                title="Overlay de Performance no Vídeo"
+                description="Exibe barra compacta de CPU, RAM e FPS no canto superior esquerdo do vídeo."
+                checked={perfOverlayVisible}
+                onChange={onTogglePerfOverlay}
+                testId="toggle-perf-overlay-btn"
+              />
+            </div>
+
+            {/* Telemetria Completa do Sistema */}
+            <div className="space-y-2.5 border-t border-white/[0.08] pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Activity
+                    className="w-3.5 h-3.5 text-emerald-400"
+                    aria-hidden="true"
+                  />
+                  <h3 className="text-xs font-semibold text-zinc-100">
+                    Monitor de Performance
+                  </h3>
+                </div>
+                <span
+                  data-testid="perf-load-badge"
+                  className={`text-[10px] font-mono px-2 py-0.5 rounded border ${badgeTone}`}
+                >
+                  {load.label}
+                </span>
+              </div>
+
+              {load.level !== 'normal' && (
+                <div
+                  role="status"
+                  data-testid="perf-overload-alert"
+                  className={`rounded-lg border p-2.5 text-[11px] flex items-start gap-2 leading-snug ${
+                    load.level === 'overloaded'
+                      ? 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                      : 'bg-amber-500/10 border-amber-500/35 text-amber-200'
+                  }`}
+                >
+                  <AlertTriangle
+                    className="w-3.5 h-3.5 shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span>{load.hint}</span>
+                </div>
+              )}
+
+              {/* CPU Card */}
+              <section
+                aria-label="Uso de CPU"
+                data-testid="telemetry-cpu-card"
+                className="rounded-lg bg-[#0B0D10] border border-white/[0.06] p-2.5 flex flex-col gap-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200">
+                    <Cpu
+                      className="w-3.5 h-3.5 text-emerald-400"
+                      aria-hidden="true"
+                    />
+                    CPU ({metrics.cpuCores} threads)
+                  </span>
+                  <span
+                    data-testid="telemetry-cpu-value"
+                    className="text-xs font-mono font-semibold tabular-nums text-zinc-100"
+                  >
+                    {metrics.cpuPercent}%
+                  </span>
+                </div>
+
+                <progress
+                  aria-label="Percentual de uso da CPU"
+                  value={metrics.cpuPercent}
+                  max={100}
+                  className={`w-full h-1.5 rounded-full overflow-hidden [&::-webkit-progress-bar]:bg-zinc-800 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:rounded-full ${cpuBarTone}`}
+                />
+
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <svg
+                    viewBox="0 0 120 28"
+                    className="w-24 h-5 text-emerald-400/80 shrink-0"
+                    aria-hidden="true"
+                  >
+                    <polyline
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      points={sparklinePoints}
+                    />
+                  </svg>
+                  <span
+                    className="text-[10px] text-zinc-500 truncate text-right"
+                    title={metrics.cpuModel}
+                  >
+                    {metrics.cpuModel}
+                  </span>
+                </div>
+              </section>
+
+              {/* RAM Card */}
+              <section
+                aria-label="Uso de Memória"
+                data-testid="telemetry-ram-card"
+                className="rounded-lg bg-[#0B0D10] border border-white/[0.06] p-2.5 flex flex-col gap-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200">
+                    <HardDrive
+                      className="w-3.5 h-3.5 text-sky-400"
+                      aria-hidden="true"
+                    />
+                    Memória RAM
+                  </span>
+                  <span
+                    data-testid="telemetry-ram-value"
+                    className="text-xs font-mono font-semibold tabular-nums text-zinc-100"
+                  >
+                    {metrics.memoryPercent}%
+                  </span>
+                </div>
+
+                <progress
+                  aria-label="Percentual de uso da Memória RAM"
+                  value={metrics.memoryPercent}
+                  max={100}
+                  className={`w-full h-1.5 rounded-full overflow-hidden [&::-webkit-progress-bar]:bg-zinc-800 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:rounded-full ${memBarTone}`}
+                />
+
+                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-zinc-400">
+                  <span>
+                    {metrics.memoryTotalMb > 0
+                      ? `${formatMemoryGb(metrics.memoryUsedMb)} / ${formatMemoryGb(metrics.memoryTotalMb)}`
+                      : 'Leitura local'}
+                  </span>
+                  {metrics.jsHeapUsedMb !== undefined && (
+                    <span className="text-zinc-500">
+                      App {metrics.jsHeapUsedMb} MB
+                    </span>
+                  )}
+                </div>
+              </section>
+
+              {/* Renderização */}
+              <section
+                aria-label="Estabilidade da Captura"
+                className="rounded-lg bg-[#0B0D10] border border-white/[0.06] p-2.5 flex flex-col gap-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200">
+                    <Gauge
+                      className="w-3.5 h-3.5 text-sky-400"
+                      aria-hidden="true"
+                    />
+                    Renderização
+                  </span>
+                  <span className="text-xs font-mono tabular-nums text-zinc-200">
+                    {metrics.renderFps} / {frameGenConfig.enabled ? frameGenPlan.outputFps : sourceFps} fps
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                  <span>Frametime</span>
+                  <span className="font-mono tabular-nums text-zinc-300">
+                    {metrics.frameTimeMs.toFixed(1)} ms
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                  <span>Atividade</span>
+                  <span className="font-mono text-zinc-300">
+                    {isStreamingLive
+                      ? 'Live + Captura'
+                      : isRecording
+                      ? 'Gravando'
+                      : 'Monitorando'}
+                  </span>
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Rodapé compacto de telemetria sempre visível em todas as abas */}
+      <div className="shrink-0 border-t border-white/[0.08] bg-[#0D1016] px-3 py-2 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => onSelectTab('display')}
+          title="Abrir aba Tela & Telemetria detalhada"
+          className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-zinc-300 hover:text-white min-w-0 truncate cursor-pointer"
+        >
+          <span>CPU {metrics.cpuPercent}%</span>
+          <span aria-hidden="true" className="text-zinc-600">·</span>
+          <span>RAM {metrics.memoryPercent}%</span>
+          <span aria-hidden="true" className="text-zinc-600">·</span>
+          <span>{metrics.renderFps}fps</span>
+        </button>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onSelectTab('display')}
+            className={`text-[10px] font-mono px-1.5 py-0.5 rounded border cursor-pointer ${badgeTone}`}
+          >
+            {load.label}
+          </button>
+          <button
+            type="button"
+            onClick={onTogglePerfOverlay}
+            aria-label={
+              perfOverlayVisible
+                ? 'Ocultar overlay de performance no vídeo'
+                : 'Exibir overlay de performance no vídeo'
+            }
+            title={
+              perfOverlayVisible
+                ? 'Overlay de performance ativo no vídeo'
+                : 'Ativar overlay de performance no vídeo'
+            }
+            className={`p-1 rounded border transition-colors cursor-pointer ${
+              perfOverlayVisible
+                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                : 'bg-[#0B0D10] border-white/[0.08] text-zinc-400 hover:text-zinc-100'
+            }`}
+          >
+            {perfOverlayVisible ? (
+              <Eye className="w-3 h-3" aria-hidden="true" />
+            ) : (
+              <EyeOff className="w-3 h-3" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+      </div>
+    </aside>
+  );
+};
+
+// Re-export defaults reference if needed by parent tests
+export { DEFAULT_STUDIO_ENHANCEMENTS };

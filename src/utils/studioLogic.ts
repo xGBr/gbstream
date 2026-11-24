@@ -1,6 +1,7 @@
 import type {
   CaptureTelemetry,
   DonationGoalConfig,
+  FrameGenConfig,
   RecordingConfig,
   RecordingFormat,
   StreamBroadcastConfig,
@@ -95,7 +96,7 @@ export function buildRecordingFileName(
   const dataStr = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   const horaStr = `${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
 
-  const cleanBase = (pattern.trim() || 'PulseCast_{data}_{hora}')
+  const cleanBase = (pattern.trim() || 'ARACAST_{data}_{hora}')
     .replace(/\{data\}/gi, dataStr)
     .replace(/\{hora\}/gi, horaStr)
     .replace(/[<>:"/\\|?*]/g, '_');
@@ -527,6 +528,76 @@ export function buildDefaultOverlayResetPatch(
     textColor: '#FFFFFF',
     bgColor: '#12151B',
     bgOpacity: 0.85,
+  };
+}
+
+export function buildSharpenKernel(sharpness: number): string {
+  const clamped = Math.min(100, Math.max(0, Number(sharpness) || 0));
+  const amount = Number(((clamped / 100) * 0.85).toFixed(3));
+  const center = Number((1 + 4 * amount).toFixed(3));
+  const edge = Number((-amount).toFixed(3));
+  return `0 ${edge} 0 ${edge} ${center} ${edge} 0 ${edge} 0`;
+}
+
+export interface FrameGenPlan {
+  requestedFps: number;
+  outputFps: number;
+  effectiveMultiplier: number;
+  exceedsMonitor: boolean;
+  recommendedMultiplier: 2 | 3;
+  estimatedLatencyMs: number;
+  warningText: string | null;
+}
+
+export function evaluateFrameGenPlan(
+  config: FrameGenConfig,
+  sourceFps: number,
+  monitorHz: number
+): FrameGenPlan {
+  const safeSource = Math.max(15, Math.round(sourceFps || 60));
+  const safeMonitor = Math.max(30, Math.round(monitorHz || 60));
+
+  if (!config.enabled) {
+    return {
+      requestedFps: safeSource,
+      outputFps: safeSource,
+      effectiveMultiplier: 1,
+      exceedsMonitor: false,
+      recommendedMultiplier: 2,
+      estimatedLatencyMs: 0,
+      warningText: null,
+    };
+  }
+
+  const requestedFps = safeSource * config.multiplier;
+  const exceedsMonitor = !config.adaptiveMultiplier && requestedFps > safeMonitor;
+  const outputFps = config.adaptiveMultiplier
+    ? Math.min(requestedFps, safeMonitor)
+    : requestedFps;
+  const effectiveMultiplier = Number((outputFps / safeSource).toFixed(2));
+  const recommendedMultiplier: 2 | 3 = safeMonitor / safeSource >= 3 ? 3 : 2;
+
+  const baseFrameMs = 1000 / safeSource;
+  const pacingFactor = config.strictPacing ? 1.15 : 0.85;
+  const repairMs = config.framePacingRepair ? 8 : 0;
+  const perfOffset = config.performanceMode ? -2 : 2;
+  const estimatedLatencyMs = Math.max(
+    4,
+    Math.round(baseFrameMs * pacingFactor + repairMs + perfOffset)
+  );
+
+  const warningText = exceedsMonitor
+    ? `Taxa alvo (${requestedFps} fps) excede os ${safeMonitor} Hz do monitor; reduza para ${recommendedMultiplier}X ou ative Multiplicador Adaptativo para menor latência.`
+    : null;
+
+  return {
+    requestedFps,
+    outputFps,
+    effectiveMultiplier,
+    exceedsMonitor,
+    recommendedMultiplier,
+    estimatedLatencyMs,
+    warningText,
   };
 }
 

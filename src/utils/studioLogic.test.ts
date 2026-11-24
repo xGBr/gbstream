@@ -4,6 +4,7 @@ import {
   buildCanvasFilterString,
   buildDefaultOverlayResetPatch,
   buildRecordingFileName,
+  buildSharpenKernel,
   buildTauriBroadcastPayload,
   calculateGoalProgress,
   clampOverlayPosition,
@@ -11,6 +12,7 @@ import {
   detectHdrCompatibility,
   detectNativeDisplayResolution,
   estimateRecordingSizeMb,
+  evaluateFrameGenPlan,
   formatMemoryGb,
   formatStreamerAlertText,
   formatUptime,
@@ -60,7 +62,7 @@ test('clampOverlayPosition keeps coordinates inside safe bounds', () => {
 
 test('validateRecordingConfig validates directory, filename, and bitrate bounds', () => {
   const validConfig: RecordingConfig = {
-    outputDir: 'C:\\Videos\\PulseCast',
+    outputDir: 'C:\\Videos\\ARACAST',
     format: 'mkv',
     filenamePattern: 'HD60_{data}_{hora}',
     qualityPreset: 'high_bitrate',
@@ -307,7 +309,7 @@ test('validateBroadcastTargets and buildTauriBroadcastPayload enforce target rea
     platforms: [activePlatform],
     broadcastConfig,
     recordingConfig: {
-      outputDir: 'C:\\Videos\\PulseCast',
+      outputDir: 'C:\\Videos\\ARACAST',
       format: 'mkv',
       filenamePattern: 'Live_{data}',
       qualityPreset: 'high_bitrate',
@@ -398,6 +400,40 @@ test('buildDefaultOverlayResetPatch restores factory or safe defaults for overla
   assert.equal(customPatch.xPercent, 8);
   assert.equal(customPatch.fontSize, 20);
   assert.equal(customPatch.bgOpacity, 0.85);
+});
+
+test('evaluateFrameGenPlan computes adaptive capping, monitor warnings and latency', () => {
+  const base = {
+    enabled: true,
+    method: 'temporal_blend' as const,
+    motionSource: 'optical_flow' as const,
+    multiplier: 3 as const,
+    performanceMode: false,
+    strictPacing: false,
+    adaptiveMultiplier: false,
+    framePacingRepair: false,
+    autoHudLock: true,
+    edgeProtection: true,
+    motionQuality: 'medium' as const,
+  };
+
+  const exceeding = evaluateFrameGenPlan(base, 60, 165);
+  assert.equal(exceeding.requestedFps, 180);
+  assert.equal(exceeding.exceedsMonitor, true);
+  assert.equal(exceeding.recommendedMultiplier, 2);
+  assert.ok(exceeding.warningText?.includes('180 fps'));
+
+  const adaptive = evaluateFrameGenPlan({ ...base, adaptiveMultiplier: true }, 60, 165);
+  assert.equal(adaptive.exceedsMonitor, false);
+  assert.equal(adaptive.outputFps, 165);
+  assert.equal(adaptive.warningText, null);
+
+  const disabled = evaluateFrameGenPlan({ ...base, enabled: false }, 60, 144);
+  assert.equal(disabled.outputFps, 60);
+  assert.equal(disabled.estimatedLatencyMs, 0);
+
+  assert.equal(buildSharpenKernel(0), '0 0 0 0 1 0 0 0 0');
+  assert.equal(buildSharpenKernel(100), '0 -0.85 0 -0.85 4.4 -0.85 0 -0.85 0');
 });
 
 
