@@ -1,4 +1,8 @@
 import type {
+  AudioChannelLayout,
+  AudioHardwareCapabilities,
+  AudioQualityConfig,
+  AudioRecordingCodec,
   CaptureTelemetry,
   DonationGoalConfig,
   FrameGenConfig,
@@ -415,18 +419,28 @@ export function buildTauriBroadcastPayload(params: {
   broadcastConfig: StreamBroadcastConfig;
   recordingConfig: RecordingConfig;
   audioDelayMs: number;
+  audioQuality?: AudioQualityConfig;
   videoDeviceName?: string;
   audioDeviceName?: string;
 }) {
   const [wStr, hStr] = params.broadcastConfig.resolution.split('x');
   const width = Number(wStr) || 1920;
   const height = Number(hStr) || 1080;
+  const targetChannels = params.audioQuality
+    ? getRequestedChannelCount(params.audioQuality.channelLayout, 2)
+    : 2;
 
   return {
-    video_device_name: params.videoDeviceName || 'Game Capture HD60 S+',
-    audio_device_name: params.audioDeviceName || 'Interface de áudio digital (Game Capture HD60 S+)',
+    video_device_name: params.videoDeviceName || 'Placa de Captura USB/HDMI',
+    audio_device_name: params.audioDeviceName || 'Interface de áudio digital (USB/HDMI)',
     mic_device_name: null,
     audio_delay_ms: params.audioDelayMs,
+    audio_channels: targetChannels,
+    audio_sample_rate_hz: params.audioQuality?.sampleRateHz ?? 48000,
+    audio_bit_depth: params.audioQuality?.bitDepth ?? 24,
+    audio_codec: params.audioQuality?.recordingCodec ?? 'aac',
+    audio_bitrate_kbps:
+      params.audioQuality?.recordingBitrateKbps ?? params.broadcastConfig.audioBitrateKbps,
     encoder: params.broadcastConfig.encoder,
     bitrate_kbps: params.broadcastConfig.bitrateKbps,
     fps: params.broadcastConfig.fps,
@@ -600,5 +614,221 @@ export function evaluateFrameGenPlan(
     warningText,
   };
 }
+
+export function getRequestedChannelCount(
+  layout: AudioChannelLayout,
+  detectedMaxChannels = 2
+): number {
+  if (layout === 'surround_7_1') return 8;
+  if (layout === 'surround_5_1') return 6;
+  if (layout === 'stereo_2_0') return 2;
+  if (detectedMaxChannels >= 8) return 8;
+  if (detectedMaxChannels >= 6) return 6;
+  return 2;
+}
+
+export function formatChannelLayoutLabel(channels: number): string {
+  if (channels >= 8) return '7.1 Surround (8 ch)';
+  if (channels >= 6) return '5.1 Surround (6 ch)';
+  return '2.0 Estéreo';
+}
+
+export function formatAudioSampleRate(hz: number): string {
+  if (hz >= 192000) return '192 kHz';
+  if (hz >= 96000) return '96 kHz';
+  return `${Math.round((hz || 48000) / 1000)} kHz`;
+}
+
+export function getAudioCodecLabel(codec: AudioRecordingCodec): string {
+  switch (codec) {
+    case 'pcm_24':
+      return 'PCM 24-bit (Bruto)';
+    case 'flac':
+      return 'FLAC (Lossless)';
+    case 'opus':
+      return 'Opus (Surround/Alta Eficiência)';
+    case 'aac':
+    default:
+      return 'AAC (Compatível)';
+  }
+}
+
+export function normalizeAudioCapabilities(params: {
+  deviceLabel?: string;
+  maxChannels?: number;
+  activeChannels?: number;
+  maxSampleRateHz?: number;
+  activeSampleRateHz?: number;
+  maxSampleSizeBits?: number;
+  source: 'browser' | 'tauri';
+}): AudioHardwareCapabilities {
+  const maxCh = Math.max(1, Math.min(16, Math.round(params.maxChannels || params.activeChannels || 2)));
+  const activeCh = Math.max(1, Math.min(maxCh, Math.round(params.activeChannels || Math.min(2, maxCh))));
+  const maxSr = Math.max(44100, Math.round(params.maxSampleRateHz || params.activeSampleRateHz || 48000));
+  const activeSr = Math.max(44100, Math.round(params.activeSampleRateHz || Math.min(48000, maxSr)));
+  const maxBits = params.maxSampleSizeBits && params.maxSampleSizeBits >= 24 ? 24 : 16;
+
+  return {
+    probed: true,
+    deviceLabel: params.deviceLabel?.trim() || 'Placa de Captura USB/HDMI',
+    maxChannels: maxCh,
+    activeChannels: activeCh,
+    maxSampleRateHz: maxSr,
+    activeSampleRateHz: activeSr,
+    maxSampleSizeBits: maxBits,
+    supportsSurround51: maxCh >= 6,
+    supportsSurround71: maxCh >= 8,
+    supportsHiRes96k: maxSr >= 96000,
+    supportsHiRes192k: maxSr >= 192000,
+    source: params.source,
+  };
+}
+
+export interface AudioCapturePlan {
+  requestedChannels: number;
+  effectiveChannels: number;
+  requestedSampleRateHz: number;
+  effectiveSampleRateHz: number;
+  effectiveBitDepth: 16 | 24;
+  estimatedAudioBitrateKbps: number;
+  isSurroundRequested: boolean;
+  isSurroundActive: boolean;
+  isLosslessCodec: boolean;
+  hardwareStatus: 'supported' | 'fallback' | 'unverified';
+  summaryBadge: string;
+  hardwareWarning: string | null;
+  containerWarning: string | null;
+}
+
+export function evaluateAudioCapturePlan(
+  config: AudioQualityConfig,
+  capabilities: AudioHardwareCapabilities,
+  recordingFormat: RecordingFormat
+): AudioCapturePlan {
+  const requestedChannels = getRequestedChannelCount(
+    config.channelLayout,
+    capabilities.probed ? capabilities.maxChannels : 2
+  );
+  const requestedSampleRateHz = config.sampleRateHz;
+
+  const effectiveChannels = capabilities.probed
+    ? Math.min(requestedChannels, Math.max(2, capabilities.maxChannels))
+    : requestedChannels;
+
+  const effectiveSampleRateHz = capabilities.probed
+    ? Math.min(requestedSampleRateHz, Math.max(48000, capabilities.maxSampleRateHz))
+    : requestedSampleRateHz;
+
+  const effectiveBitDepth: 16 | 24 =
+    capabilities.probed && capabilities.maxSampleSizeBits < 24 && config.bitDepth === 24
+      ? 16
+      : config.bitDepth;
+
+  const isLosslessCodec =
+    config.recordingCodec === 'flac' || config.recordingCodec === 'pcm_24';
+
+  let estimatedAudioBitrateKbps: number;
+  if (config.recordingCodec === 'pcm_24') {
+    estimatedAudioBitrateKbps = Math.round(
+      (effectiveSampleRateHz * effectiveChannels * 24) / 1000
+    );
+  } else if (config.recordingCodec === 'flac') {
+    const rawPcmKbps = (effectiveSampleRateHz * effectiveChannels * effectiveBitDepth) / 1000;
+    estimatedAudioBitrateKbps = Math.round(rawPcmKbps * 0.58);
+  } else {
+    const channelFactor =
+      effectiveChannels >= 8 ? 2.4 : effectiveChannels >= 6 ? 1.8 : 1;
+    estimatedAudioBitrateKbps = Math.min(
+      1536,
+      Math.round(config.recordingBitrateKbps * channelFactor)
+    );
+  }
+
+  const channelFallback =
+    capabilities.probed && requestedChannels > capabilities.maxChannels;
+  const sampleRateFallback =
+    capabilities.probed && requestedSampleRateHz > capabilities.maxSampleRateHz;
+
+  let hardwareStatus: AudioCapturePlan['hardwareStatus'] = 'unverified';
+  let hardwareWarning: string | null = null;
+
+  if (capabilities.probed) {
+    if (channelFallback || sampleRateFallback) {
+      hardwareStatus = 'fallback';
+      const parts: string[] = [];
+      if (channelFallback) {
+        parts.push(
+          `a placa atual expõe até ${formatChannelLayoutLabel(capabilities.maxChannels)} (solicitado ${formatChannelLayoutLabel(requestedChannels)})`
+        );
+      }
+      if (sampleRateFallback) {
+        parts.push(
+          `taxa máxima detectada de ${formatAudioSampleRate(capabilities.maxSampleRateHz)} (solicitado ${formatAudioSampleRate(requestedSampleRateHz)})`
+        );
+      }
+      hardwareWarning = `Fallback automático aplicado: ${parts.join(' e ')}. Em placas compatíveis com LPCM 5.1/7.1 ou UAC2 Hi-Res, o ARACAST ativa a qualidade total automaticamente.`;
+    } else {
+      hardwareStatus = 'supported';
+    }
+  } else if (requestedChannels > 2 || requestedSampleRateHz > 48000) {
+    hardwareWarning =
+      'Conecte a placa de captura ou clique em Detectar Capacidades para confirmar se o hardware suporta Surround multicanal e taxas Hi-Res.';
+  }
+
+  let containerWarning: string | null = null;
+  if (recordingFormat === 'mp4') {
+    if (isLosslessCodec) {
+      containerWarning =
+        'Formato MKV recomendado: o contêiner MP4 tem suporte limitado para áudio sem perdas (FLAC / PCM 24-bit).';
+    } else if (requestedChannels >= 6 && config.recordingCodec === 'opus') {
+      containerWarning =
+        'Para Surround 5.1/7.1 em Opus com máxima compatibilidade em editores, prefira MKV (Matroska).';
+    }
+  }
+
+  const chTag =
+    effectiveChannels >= 8 ? '7.1' : effectiveChannels >= 6 ? '5.1' : '2.0';
+  const srTag = formatAudioSampleRate(effectiveSampleRateHz);
+  const codecTag =
+    config.recordingCodec === 'pcm_24'
+      ? 'PCM 24-bit'
+      : config.recordingCodec === 'flac'
+      ? 'FLAC'
+      : config.recordingCodec === 'opus'
+      ? 'Opus'
+      : 'AAC';
+
+  return {
+    requestedChannels,
+    effectiveChannels,
+    requestedSampleRateHz,
+    effectiveSampleRateHz,
+    effectiveBitDepth,
+    estimatedAudioBitrateKbps,
+    isSurroundRequested: requestedChannels >= 6,
+    isSurroundActive: effectiveChannels >= 6,
+    isLosslessCodec,
+    hardwareStatus,
+    summaryBadge: `${chTag} · ${srTag} · ${effectiveBitDepth}-bit · ${codecTag}`,
+    hardwareWarning,
+    containerWarning,
+  };
+}
+
+export interface StandbyStateInput {
+  hasCaptureSignal: boolean;
+  isRecording: boolean;
+  isStreamingLive: boolean;
+}
+
+/**
+ * Determina se o ARACAST está em modo de espera (sem sinal ativo da placa,
+ * sem gravação local em andamento e sem transmissão ao vivo).
+ */
+export function isAppInStandby(state: StandbyStateInput): boolean {
+  return !state.hasCaptureSignal && !state.isRecording && !state.isStreamingLive;
+}
+
+
 
 

@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  AudioLines,
   Circle,
   Download,
   FolderOpen,
@@ -8,6 +10,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import type {
+  AudioChannelLayout,
+  AudioHardwareCapabilities,
+  AudioQualityConfig,
+  AudioRecordingCodec,
+  AudioSampleRateHz,
   CapturePixelFormat,
   CaptureProfile,
   RecordingConfig,
@@ -18,6 +25,7 @@ import type {
 import {
   buildRecordingFileName,
   estimateRecordingSizeMb,
+  evaluateAudioCapturePlan,
   formatUptime,
   validateRecordingConfig,
 } from '../utils/studioLogic';
@@ -25,12 +33,16 @@ import {
 interface RecordingViewProps {
   config: RecordingConfig;
   captureProfile: CaptureProfile;
+  audioQuality: AudioQualityConfig;
+  audioCapabilities: AudioHardwareCapabilities;
   isRecording: boolean;
   recordingDurationSec: number;
   hasDirectoryHandle: boolean;
   sessions: RecordingSession[];
   onUpdateConfig: (patch: Partial<RecordingConfig>) => void;
   onUpdateCaptureProfile: (patch: Partial<CaptureProfile>) => void;
+  onUpdateAudioQuality: (patch: Partial<AudioQualityConfig>) => void;
+  onResetAudioQuality: () => void;
   onDirectoryHandleSelected: (handle: FileSystemDirectoryHandle, dirName: string) => void;
   onToggleRecording: () => void;
   onDeleteSession: (id: string) => void;
@@ -69,12 +81,16 @@ const FORMAT_OPTIONS: Array<{
 export const RecordingView: React.FC<RecordingViewProps> = ({
   config,
   captureProfile,
+  audioQuality,
+  audioCapabilities,
   isRecording,
   recordingDurationSec,
   hasDirectoryHandle,
   sessions,
   onUpdateConfig,
   onUpdateCaptureProfile,
+  onUpdateAudioQuality,
+  onResetAudioQuality,
   onDirectoryHandleSelected,
   onToggleRecording,
   onDeleteSession,
@@ -86,6 +102,11 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
   const [pickerFeedback, setPickerFeedback] = useState<string | null>(null);
   const validation = validateRecordingConfig(config);
 
+  const audioPlan = useMemo(
+    () => evaluateAudioCapturePlan(audioQuality, audioCapabilities, config.format),
+    [audioQuality, audioCapabilities, config.format]
+  );
+
   const previewFileName = buildRecordingFileName(
     config.filenamePattern,
     config.format
@@ -93,7 +114,8 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
 
   const liveEstimatedMb = estimateRecordingSizeMb(
     config.bitrateKbps,
-    recordingDurationSec
+    recordingDurationSec,
+    audioPlan.estimatedAudioBitrateKbps
   );
 
   const handleSelectDirectory = async () => {
@@ -374,7 +396,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                   Preservar trilha de áudio HDMI sem recompressão
                 </span>
                 <span className="block text-[11px] text-zinc-500">
-                  Mantém o áudio estéreo 48 kHz da placa de captura em faixa dedicada no contêiner.
+                  Mantém o áudio da placa de captura ({audioPlan.summaryBadge}) em faixa dedicada no contêiner.
                 </span>
               </div>
               <input
@@ -485,6 +507,101 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                 className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-zinc-100 disabled:opacity-50"
               />
             </label>
+
+            {/* Áudio da Gravação (Surround & Lossless) */}
+            <div
+              data-testid="recording-audio-quality-section"
+              className="pt-3 border-t border-white/[0.06] flex flex-col gap-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
+                  <AudioLines className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+                  Áudio da Gravação (Surround / Hi-Res)
+                </span>
+                <button
+                  type="button"
+                  disabled={isRecording}
+                  onClick={onResetAudioQuality}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white disabled:opacity-40 cursor-pointer"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>Redefinir</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] text-zinc-400">Canais</span>
+                  <select
+                    aria-label="Canais de áudio na gravação"
+                    disabled={isRecording}
+                    value={audioQuality.channelLayout}
+                    onChange={(e) =>
+                      onUpdateAudioQuality({
+                        channelLayout: e.target.value as AudioChannelLayout,
+                      })
+                    }
+                    className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100"
+                  >
+                    <option value="auto">Auto (Placa)</option>
+                    <option value="stereo_2_0">2.0 Estéreo</option>
+                    <option value="surround_5_1">5.1 Surround</option>
+                    <option value="surround_7_1">7.1 Surround</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] text-zinc-400">Taxa (Hz)</span>
+                  <select
+                    aria-label="Taxa de amostragem na gravação"
+                    disabled={isRecording}
+                    value={audioQuality.sampleRateHz}
+                    onChange={(e) =>
+                      onUpdateAudioQuality({
+                        sampleRateHz: Number(e.target.value) as AudioSampleRateHz,
+                      })
+                    }
+                    className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100"
+                  >
+                    <option value={48000}>48 kHz</option>
+                    <option value={96000}>96 kHz Hi-Res</option>
+                    <option value={192000}>192 kHz Master</option>
+                  </select>
+                </label>
+              </div>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] text-zinc-400">Codec de Áudio</span>
+                <select
+                  aria-label="Codec de áudio na gravação"
+                  disabled={isRecording}
+                  value={audioQuality.recordingCodec}
+                  onChange={(e) =>
+                    onUpdateAudioQuality({
+                      recordingCodec: e.target.value as AudioRecordingCodec,
+                    })
+                  }
+                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100"
+                >
+                  <option value="opus">Opus (Alta Eficiência / Surround)</option>
+                  <option value="aac">AAC (Compatível MP4)</option>
+                  <option value="flac">FLAC (Sem Perdas · Lossless)</option>
+                  <option value="pcm_24">PCM 24-bit (Sem Compressão)</option>
+                </select>
+              </label>
+
+              <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                <span className="text-sky-300">{audioPlan.summaryBadge}</span>
+                <span>~{audioPlan.estimatedAudioBitrateKbps.toLocaleString('pt-BR')} kbps</span>
+              </div>
+
+              {audioPlan.containerWarning && (
+                <div className="rounded-lg bg-sky-500/10 border border-sky-400/30 px-2.5 py-2 text-[11px] text-sky-200 flex items-start gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{audioPlan.containerWarning}</span>
+                </div>
+              )}
+            </div>
           </div>
         </section>
       </div>

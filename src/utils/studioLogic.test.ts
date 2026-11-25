@@ -12,14 +12,19 @@ import {
   detectHdrCompatibility,
   detectNativeDisplayResolution,
   estimateRecordingSizeMb,
+  evaluateAudioCapturePlan,
   evaluateFrameGenPlan,
+  formatAudioSampleRate,
+  formatChannelLayoutLabel,
   formatMemoryGb,
   formatStreamerAlertText,
   formatUptime,
+  isAppInStandby,
   isElgatoAudioDevice,
   isVirtualAudioCableDevice,
   mapPointerToCanvasPercent,
   maskStreamKey,
+  normalizeAudioCapabilities,
   parseRtmpEndpoint,
   pickPreferredVirtualOutput,
   resolveCanvasDimensions,
@@ -435,5 +440,100 @@ test('evaluateFrameGenPlan computes adaptive capping, monitor warnings and laten
   assert.equal(buildSharpenKernel(0), '0 0 0 0 1 0 0 0 0');
   assert.equal(buildSharpenKernel(100), '0 -0.85 0 -0.85 4.4 -0.85 0 -0.85 0');
 });
+
+test('evaluateAudioCapturePlan handles Surround 5.1/7.1, Hi-Res, lossless PCM/FLAC and hardware fallback', () => {
+  const highEndCard = normalizeAudioCapabilities({
+    deviceLabel: 'HDMI 2.1 Capture Pro',
+    maxChannels: 8,
+    activeChannels: 8,
+    maxSampleRateHz: 192000,
+    activeSampleRateHz: 96000,
+    maxSampleSizeBits: 24,
+    source: 'tauri',
+  });
+  assert.equal(highEndCard.supportsSurround51, true);
+  assert.equal(highEndCard.supportsSurround71, true);
+  assert.equal(highEndCard.supportsHiRes96k, true);
+  assert.equal(highEndCard.supportsHiRes192k, true);
+
+  const stereoCard = normalizeAudioCapabilities({
+    deviceLabel: 'USB3.0 Stereo Capture',
+    maxChannels: 2,
+    activeChannels: 2,
+    maxSampleRateHz: 48000,
+    activeSampleRateHz: 48000,
+    maxSampleSizeBits: 16,
+    source: 'browser',
+  });
+  assert.equal(stereoCard.supportsSurround51, false);
+  assert.equal(stereoCard.supportsHiRes96k, false);
+
+  // Auto layout on 7.1 Hi-Res card unlocks 8ch & PCM 24-bit cleanly in MKV
+  const planMaster = evaluateAudioCapturePlan(
+    {
+      channelLayout: 'auto',
+      sampleRateHz: 96000,
+      bitDepth: 24,
+      recordingCodec: 'pcm_24',
+      recordingBitrateKbps: 512,
+      directLpcmPassthrough: true,
+      headphoneDownmixStereo: true,
+    },
+    highEndCard,
+    'mkv'
+  );
+  assert.equal(planMaster.effectiveChannels, 8);
+  assert.equal(planMaster.effectiveSampleRateHz, 96000);
+  assert.equal(planMaster.hardwareStatus, 'supported');
+  assert.equal(planMaster.isSurroundActive, true);
+  assert.equal(planMaster.estimatedAudioBitrateKbps, 18432);
+  assert.equal(planMaster.containerWarning, null);
+  assert.equal(planMaster.hardwareWarning, null);
+
+  // Requesting 7.1 + 96kHz + FLAC on a 2ch 48kHz stereo card triggers honest fallback & MP4 container warning
+  const planFallback = evaluateAudioCapturePlan(
+    {
+      channelLayout: 'surround_7_1',
+      sampleRateHz: 96000,
+      bitDepth: 24,
+      recordingCodec: 'flac',
+      recordingBitrateKbps: 512,
+      directLpcmPassthrough: true,
+      headphoneDownmixStereo: true,
+    },
+    stereoCard,
+    'mp4'
+  );
+  assert.equal(planFallback.hardwareStatus, 'fallback');
+  assert.equal(planFallback.effectiveChannels, 2);
+  assert.equal(planFallback.effectiveSampleRateHz, 48000);
+  assert.equal(planFallback.effectiveBitDepth, 16);
+  assert.ok(planFallback.hardwareWarning?.includes('Fallback automático'));
+  assert.ok(planFallback.containerWarning?.includes('MKV recomendado'));
+
+  assert.equal(formatChannelLayoutLabel(6), '5.1 Surround (6 ch)');
+  assert.equal(formatAudioSampleRate(192000), '192 kHz');
+});
+
+test('isAppInStandby returns true only when capture signal, recording, and live stream are all inactive', () => {
+  assert.equal(
+    isAppInStandby({ hasCaptureSignal: false, isRecording: false, isStreamingLive: false }),
+    true
+  );
+  assert.equal(
+    isAppInStandby({ hasCaptureSignal: true, isRecording: false, isStreamingLive: false }),
+    false
+  );
+  assert.equal(
+    isAppInStandby({ hasCaptureSignal: false, isRecording: true, isStreamingLive: false }),
+    false
+  );
+  assert.equal(
+    isAppInStandby({ hasCaptureSignal: false, isRecording: false, isStreamingLive: true }),
+    false
+  );
+});
+
+
 
 

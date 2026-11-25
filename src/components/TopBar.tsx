@@ -2,6 +2,7 @@ import React from 'react';
 import { Circle, Square } from 'lucide-react';
 import type { NavTab, RecordingFormat } from '../types/studio';
 import { formatUptime } from '../utils/studioLogic';
+import { MacawFlightHeader } from './MacawFlightHeader';
 
 interface TopBarProps {
   activeTab: NavTab;
@@ -13,6 +14,7 @@ interface TopBarProps {
   isStreamingLive?: boolean;
   streamDurationSec?: number;
   livePlatformCount?: number;
+  isStandby?: boolean;
 }
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
@@ -33,16 +35,19 @@ export const TopBar: React.FC<TopBarProps> = ({
   isStreamingLive = false,
   streamDurationSec = 0,
   livePlatformCount = 0,
+  isStandby = false,
 }) => {
   return (
-    <header className="h-14 border-b border-white/[0.08] bg-[#090C11] px-6 flex items-center justify-between gap-8 shrink-0">
+    <header className="relative overflow-hidden h-14 border-b border-white/[0.08] bg-[#090C11] px-6 flex items-center justify-between gap-8 shrink-0">
+      {isStandby && <MacawFlightHeader />}
+
       <a
         href="#studio"
         onClick={(e) => {
           e.preventDefault();
           onSelectTab('studio');
         }}
-        className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-zinc-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded-md"
+        className="relative z-10 inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-zinc-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded-md"
       >
         <span className="w-8 h-8 rounded-lg overflow-hidden bg-black border border-white/[0.1] flex items-start justify-center shrink-0">
           <img
@@ -57,7 +62,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </span>
       </a>
 
-      <nav aria-label="Navegação principal" className="flex items-center gap-6 overflow-x-auto">
+      <nav aria-label="Navegação principal" className="relative z-10 flex items-center gap-6 overflow-x-auto">
         {NAV_ITEMS.map((item) => {
           const active = activeTab === item.id;
           return (
@@ -84,7 +89,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         })}
       </nav>
 
-      <div className="flex items-center gap-2.5 shrink-0">
+      <div className="relative z-10 flex items-center gap-2.5 shrink-0">
         {isStreamingLive && (
           <button
             type="button"

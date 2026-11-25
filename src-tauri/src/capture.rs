@@ -16,6 +16,10 @@ pub struct AudioCaptureDevice {
     pub name: String,
     pub is_elgato_uac: bool,
     pub sample_rate_hz: u32,
+    pub max_channels: u16,
+    pub max_sample_rate_hz: u32,
+    pub supports_surround_51: bool,
+    pub supports_surround_71: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -63,14 +67,36 @@ pub fn enumerate_devices() -> Result<CaptureInventory> {
             if let Ok(name) = dev.name() {
                 let lower = name.to_lowercase();
                 let is_elgato = lower.contains("hd60 s+") || lower.contains("elgato");
-                let sample_rate_hz = dev
-                    .default_input_config()
+                let default_cfg = dev.default_input_config().ok();
+                let sample_rate_hz = default_cfg
+                    .as_ref()
                     .map(|c| c.sample_rate().0)
                     .unwrap_or(48_000);
+                let mut max_channels = default_cfg
+                    .as_ref()
+                    .map(|c| c.channels())
+                    .unwrap_or(2);
+                let mut max_sample_rate_hz = sample_rate_hz;
+
+                if let Ok(ranges) = dev.supported_input_configs() {
+                    for range in ranges {
+                        if range.channels() > max_channels {
+                            max_channels = range.channels();
+                        }
+                        if range.max_sample_rate().0 > max_sample_rate_hz {
+                            max_sample_rate_hz = range.max_sample_rate().0;
+                        }
+                    }
+                }
+
                 audio_devices.push(AudioCaptureDevice {
                     name,
                     is_elgato_uac: is_elgato,
                     sample_rate_hz,
+                    max_channels,
+                    max_sample_rate_hz,
+                    supports_surround_51: max_channels >= 6,
+                    supports_surround_71: max_channels >= 8,
                 });
             }
         }

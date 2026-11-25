@@ -104,6 +104,45 @@ export interface AudioInputDevice {
   deviceId: string;
   label: string;
   isElgato: boolean;
+  maxChannels?: number;
+  maxSampleRateHz?: number;
+}
+
+export type AudioChannelLayout =
+  | 'auto'
+  | 'stereo_2_0'
+  | 'surround_5_1'
+  | 'surround_7_1';
+
+export type AudioSampleRateHz = 48000 | 96000 | 192000;
+
+export type AudioBitDepth = 16 | 24;
+
+export type AudioRecordingCodec = 'aac' | 'opus' | 'flac' | 'pcm_24';
+
+export interface AudioQualityConfig {
+  channelLayout: AudioChannelLayout;
+  sampleRateHz: AudioSampleRateHz;
+  bitDepth: AudioBitDepth;
+  recordingCodec: AudioRecordingCodec;
+  recordingBitrateKbps: 192 | 320 | 512 | 768;
+  directLpcmPassthrough: boolean;
+  headphoneDownmixStereo: boolean;
+}
+
+export interface AudioHardwareCapabilities {
+  probed: boolean;
+  deviceLabel: string;
+  maxChannels: number;
+  activeChannels: number;
+  maxSampleRateHz: number;
+  activeSampleRateHz: number;
+  maxSampleSizeBits: number;
+  supportsSurround51: boolean;
+  supportsSurround71: boolean;
+  supportsHiRes96k: boolean;
+  supportsHiRes192k: boolean;
+  source: 'browser' | 'tauri' | 'none';
 }
 
 export interface MicInputConfig {

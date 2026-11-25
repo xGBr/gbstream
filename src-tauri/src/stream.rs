@@ -22,12 +22,36 @@ pub struct LocalRecordingConfig {
     pub split_audio_tracks: bool,
 }
 
+fn default_audio_channels() -> u16 {
+    2
+}
+
+fn default_audio_sample_rate() -> u32 {
+    48_000
+}
+
+fn default_audio_codec() -> String {
+    "aac".to_string()
+}
+
+fn default_audio_bitrate() -> u32 {
+    192
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct BroadcastConfig {
     pub video_device_name: String,
     pub audio_device_name: String,
     pub mic_device_name: Option<String>,
     pub audio_delay_ms: i32,
+    #[serde(default = "default_audio_channels")]
+    pub audio_channels: u16,
+    #[serde(default = "default_audio_sample_rate")]
+    pub audio_sample_rate_hz: u32,
+    #[serde(default = "default_audio_codec")]
+    pub audio_codec: String,
+    #[serde(default = "default_audio_bitrate")]
+    pub audio_bitrate_kbps: u32,
     pub encoder: String, // "h264_nvenc" | "h264_videotoolbox" | "h264_qsv" | "libx264"
     pub bitrate_kbps: u32,
     pub fps: u32,
@@ -164,6 +188,25 @@ impl StreamManager {
         let bitrate = format!("{}k", config.bitrate_kbps);
         let bufsize = format!("{}k", config.bitrate_kbps * 2);
         let gop = (config.fps * 2).to_string();
+        let has_rtmp_targets = !enabled_targets.is_empty();
+        // RTMP/FLV requer AAC até 48 kHz; gravação local pura libera FLAC/PCM 24-bit/Opus e Surround 5.1/7.1
+        let audio_codec = if has_rtmp_targets {
+            "aac"
+        } else {
+            match config.audio_codec.as_str() {
+                "flac" => "flac",
+                "pcm_24" => "pcm_s24le",
+                "opus" => "libopus",
+                _ => "aac",
+            }
+        };
+        let audio_channels = config.audio_channels.clamp(2, 8).to_string();
+        let audio_sr = if has_rtmp_targets {
+            "48000".to_string()
+        } else {
+            config.audio_sample_rate_hz.clamp(48_000, 192_000).to_string()
+        };
+        let audio_bitrate = format!("{}k", config.audio_bitrate_kbps.clamp(128, 1536));
 
         cmd.args([
             "-c:v",
@@ -179,11 +222,18 @@ impl StreamManager {
             "-pix_fmt",
             "yuv420p",
             "-c:a",
-            "aac",
-            "-b:a",
-            "160k",
+            audio_codec,
+            "-ac",
+            &audio_channels,
             "-ar",
-            "48000",
+            &audio_sr,
+        ]);
+
+        if audio_codec == "aac" || audio_codec == "libopus" {
+            cmd.args(["-b:a", &audio_bitrate]);
+        }
+
+        cmd.args([
             "-flags",
             "+global_header",
             "-f",

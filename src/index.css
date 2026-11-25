@@ -48,3 +48,109 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.22);
 }
+
+/* Sutil animação de voo da Arara-Canindé no cabeçalho em modo de espera */
+@keyframes aracast-macaw-glide {
+  0% {
+    transform: translate3d(-160px, 5px, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.56;
+  }
+  28% {
+    transform: translate3d(26vw, -4px, 0);
+    opacity: 0.52;
+  }
+  54% {
+    transform: translate3d(54vw, 4px, 0);
+    opacity: 0.44;
+  }
+  82% {
+    transform: translate3d(82vw, -3px, 0);
+    opacity: 0.48;
+  }
+  94% {
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(calc(100vw + 90px), 2px, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes aracast-macaw-bob {
+  0%, 100% {
+    transform: translate3d(0, 1.5px, 0) rotate(-2deg);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0) rotate(2deg);
+  }
+}
+
+@keyframes aracast-wing-front-flap {
+  0%, 100% {
+    transform: rotate(-18deg) scaleY(1);
+  }
+  50% {
+    transform: rotate(22deg) scaleY(0.74);
+  }
+}
+
+@keyframes aracast-wing-back-flap {
+  0%, 100% {
+    transform: rotate(-10deg) scaleY(0.95);
+  }
+  50% {
+    transform: rotate(18deg) scaleY(0.78);
+  }
+}
+
+@keyframes aracast-trail-shimmer {
+  0%, 100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+.aracast-macaw-flight-track {
+  animation: aracast-macaw-glide 15s linear infinite;
+}
+
+.aracast-macaw-bob {
+  animation: aracast-macaw-bob 2.2s ease-in-out infinite;
+}
+
+.aracast-wing-front {
+  transform-box: fill-box;
+  transform-origin: 90% 92%;
+  animation: aracast-wing-front-flap 0.92s ease-in-out infinite;
+}
+
+.aracast-wing-back {
+  transform-box: fill-box;
+  transform-origin: 92% 94%;
+  animation: aracast-wing-back-flap 0.92s ease-in-out 0.14s infinite;
+}
+
+.aracast-trail-shimmer {
+  animation: aracast-trail-shimmer 2.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aracast-macaw-flight-track {
+    animation: none;
+    transform: translate3d(164px, 0, 0);
+    opacity: 0.32;
+  }
+
+  .aracast-macaw-bob,
+  .aracast-wing-front,
+  .aracast-wing-back,
+  .aracast-trail-shimmer {
+    animation: none;
+  }
+}
+

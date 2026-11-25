@@ -18,6 +18,9 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type {
+  AudioChannelLayout,
+  AudioHardwareCapabilities,
+  AudioQualityConfig,
   CapturePixelFormat,
   CaptureProfile,
   FrameGenConfig,
@@ -25,6 +28,7 @@ import type {
   FrameGenMultiplier,
   ImageAdjustmentConfig,
   ImagePresetId,
+  RecordingFormat,
   ShareAudioConfig,
   ShareAudioMode,
   StudioEnhancementsConfig,
@@ -40,6 +44,7 @@ import {
 } from '../utils/defaultState';
 import {
   classifyPerformanceLoad,
+  evaluateAudioCapturePlan,
   evaluateFrameGenPlan,
   formatMemoryGb,
 } from '../utils/studioLogic';
@@ -78,6 +83,11 @@ interface StudioInspectorSidebarProps {
   onToggleShareEnabled: () => void;
   onChangeShareMode: (mode: ShareAudioMode) => void;
   onOpenFullAudioSettings: () => void;
+  audioQuality: AudioQualityConfig;
+  audioCapabilities: AudioHardwareCapabilities;
+  recordingFormat: RecordingFormat;
+  onUpdateAudioQuality: (patch: Partial<AudioQualityConfig>) => void;
+  onResetAudioQuality: () => void;
 
   // Display & Telemetry
   fitMode: VideoFitMode;
@@ -205,6 +215,11 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   onToggleShareEnabled,
   onChangeShareMode,
   onOpenFullAudioSettings,
+  audioQuality,
+  audioCapabilities,
+  recordingFormat,
+  onUpdateAudioQuality,
+  onResetAudioQuality,
   fitMode,
   onChangeFitMode,
   hdrEnabled,
@@ -224,6 +239,11 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   const frameGenPlan = useMemo(
     () => evaluateFrameGenPlan(frameGenConfig, sourceFps, monitorFps),
     [frameGenConfig, sourceFps, monitorFps]
+  );
+
+  const audioPlan = useMemo(
+    () => evaluateAudioCapturePlan(audioQuality, audioCapabilities, recordingFormat),
+    [audioQuality, audioCapabilities, recordingFormat]
   );
 
   const load = classifyPerformanceLoad({
@@ -1055,7 +1075,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
             {/* Saída 2 rápida */}
             <div className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 space-y-2.5">
               <ToggleRow
-                title="Saída 2 (Stream / TeamSpeak)"
+                title="Saída 2 (Áudio Secundário)"
                 description="Envia cópia limpa do áudio para cabo virtual, OBS ou chamada sem eco."
                 checked={shareConfig.enabled}
                 onChange={onToggleShareEnabled}
@@ -1064,33 +1084,99 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
               <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#080A0E] p-1 border border-white/[0.06]">
                 <button
                   type="button"
+                  data-testid="inspector-share-mode-stream"
+                  aria-pressed={shareConfig.mode === 'stream'}
                   onClick={() => onChangeShareMode('stream')}
-                  className={`py-1 rounded text-[11px] font-medium cursor-pointer transition-colors ${
+                  className={`py-1.5 rounded text-[11px] font-medium cursor-pointer transition-colors ${
                     shareConfig.mode === 'stream'
                       ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/35'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
-                  Modo Stream
+                  Live / OBS
                 </button>
                 <button
                   type="button"
+                  data-testid="inspector-share-mode-call"
+                  aria-pressed={shareConfig.mode === 'teamspeak'}
                   onClick={() => onChangeShareMode('teamspeak')}
-                  className={`py-1 rounded text-[11px] font-medium cursor-pointer transition-colors ${
+                  className={`py-1.5 rounded text-[11px] font-medium cursor-pointer transition-colors ${
                     shareConfig.mode === 'teamspeak'
                       ? 'bg-sky-500/20 text-sky-200 border border-sky-500/35'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
-                  TeamSpeak / Call
+                  Chamada de Voz
                 </button>
               </div>
+
+              <p className="text-[11px] text-zinc-400 leading-relaxed">
+                {shareConfig.mode === 'stream'
+                  ? 'Envia jogo + alertas de live em volume independente para o OBS ou cabo virtual.'
+                  : 'Envia apenas o som limpo do jogo para amigos na call (sem vazar alertas de live).'}
+              </p>
+            </div>
+
+            {/* Qualidade Sonora & Surround rápida */}
+            <div
+              data-testid="inspector-surround-card"
+              className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-zinc-200">
+                  Surround &amp; Qualidade
+                </span>
+                <button
+                  type="button"
+                  onClick={onResetAudioQuality}
+                  title="Redefinir qualidade sonora"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white cursor-pointer"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>Redefinir</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#090C11] p-1 border border-white/[0.06]">
+                {(
+                  [
+                    { id: 'auto', label: 'Auto' },
+                    { id: 'stereo_2_0', label: '2.0' },
+                    { id: 'surround_5_1', label: '5.1' },
+                    { id: 'surround_7_1', label: '7.1' },
+                  ] as Array<{ id: AudioChannelLayout; label: string }>
+                ).map((ch) => (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    aria-pressed={audioQuality.channelLayout === ch.id}
+                    onClick={() => onUpdateAudioQuality({ channelLayout: ch.id })}
+                    className={`py-1 rounded text-[11px] font-mono font-medium cursor-pointer transition-colors ${
+                      audioQuality.channelLayout === ch.id
+                        ? 'bg-sky-400 text-slate-950 font-semibold'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {ch.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
+                <span className="text-sky-300">{audioPlan.summaryBadge}</span>
+                <span>{audioPlan.estimatedAudioBitrateKbps} kbps</span>
+              </div>
+              {audioPlan.hardwareStatus === 'fallback' && (
+                <p className="text-[10px] text-amber-300 leading-snug">
+                  Hardware atual em {audioCapabilities.maxChannels} ch · fallback automático ativo.
+                </p>
+              )}
             </div>
 
             <button
               type="button"
               onClick={onOpenFullAudioSettings}
-              className="w-full py-2 px-3 rounded-lg bg-[#0B0D10] border border-white/[0.1] hover:border-white/25 text-xs font-medium text-zinc-200 hover:text-white transition-colors cursor-pointer"
+              className="w-full py-2 px-3 rounded-lg bg-[#090C11] border border-white/[0.1] hover:border-white/25 text-xs font-medium text-zinc-200 hover:text-white transition-colors cursor-pointer"
             >
               Abrir Configurações Completas de Som
             </button>

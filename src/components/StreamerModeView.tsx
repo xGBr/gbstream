@@ -278,7 +278,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
             <p className="text-[11px] text-zinc-400">Saída 2 de Áudio</p>
             <p className="text-xs font-semibold text-zinc-100 mt-0.5 truncate">
               {shareConfig.enabled
-                ? `${shareConfig.mode === 'stream' ? 'Stream' : 'TS/Call'} · ${shareConfig.gain}%`
+                ? `${shareConfig.mode === 'stream' ? 'Live / OBS' : 'Chamada de Voz'} · ${shareConfig.gain}%`
                 : 'Desativada'}
             </p>
             <p className="text-[11px] text-zinc-500 truncate mt-0.5" title={shareOutputLabel}>

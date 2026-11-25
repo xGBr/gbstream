@@ -20,6 +20,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type {
+  AudioHardwareCapabilities,
+  AudioQualityConfig,
   CaptureProfile,
   CaptureTelemetry,
   FrameGenConfig,
@@ -41,10 +43,15 @@ import {
   clampOverlayPosition,
   classifyPerformanceLoad,
   detectNativeDisplayResolution,
+  evaluateAudioCapturePlan,
   evaluateFrameGenPlan,
+  formatAudioSampleRate,
+  formatChannelLayoutLabel,
   formatMemoryGb,
+  getRequestedChannelCount,
   isElgatoAudioDevice,
   mapPointerToCanvasPercent,
+  normalizeAudioCapabilities,
   resolveCanvasDimensions,
   resolveOverlayTokens,
 } from '../utils/studioLogic';
@@ -89,6 +96,9 @@ interface PreviewCanvasProps {
   onToggleRecording: () => void;
   onRecordingBlob: (blob: Blob) => void;
   onAudioCaptureStatus: (status: string | null) => void;
+  audioQuality: AudioQualityConfig;
+  audioCapabilities: AudioHardwareCapabilities;
+  onAudioCapabilitiesDetected?: (caps: AudioHardwareCapabilities) => void;
   micConfig: MicInputConfig;
   onMicStatus?: (status: string | null) => void;
   isStudioTabActive?: boolean;
@@ -97,6 +107,7 @@ interface PreviewCanvasProps {
   perfOverlayVisible?: boolean;
   telemetrySidebarOpen?: boolean;
   onToggleTelemetrySidebar?: () => void;
+  onSignalChange?: (hasSignal: boolean) => void;
 }
 
 interface DeviceOption {
@@ -140,6 +151,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   onToggleRecording,
   onRecordingBlob,
   onAudioCaptureStatus,
+  audioQuality,
+  audioCapabilities,
+  onAudioCapabilitiesDetected,
   micConfig,
   onMicStatus,
   isStudioTabActive = true,
@@ -148,6 +162,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   perfOverlayVisible = false,
   telemetrySidebarOpen = false,
   onToggleTelemetrySidebar,
+  onSignalChange,
 }) => {
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -360,7 +375,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   useEffect(() => {
     hasSignalRef.current = hasSignal;
-  }, [hasSignal]);
+    onSignalChange?.(hasSignal);
+  }, [hasSignal, onSignalChange]);
 
   useEffect(() => {
     overlaysHiddenRef.current = overlaysHidden;
@@ -618,7 +634,20 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         // Segue sem target específico
       }
 
+      const requestedCh = getRequestedChannelCount(
+        audioQuality.channelLayout,
+        audioCapabilities.probed ? audioCapabilities.maxChannels : 8
+      );
       const rawAudioOpts: MediaTrackConstraints = {
+        echoCancellation: !audioQuality.directLpcmPassthrough,
+        noiseSuppression: !audioQuality.directLpcmPassthrough,
+        autoGainControl: !audioQuality.directLpcmPassthrough,
+        channelCount: { ideal: requestedCh },
+        sampleRate: { ideal: audioQuality.sampleRateHz },
+        sampleSize: { ideal: audioQuality.bitDepth },
+      };
+
+      const safeStereoFallbackOpts: MediaTrackConstraints = {
         echoCancellation: false,
         noiseSuppression: false,
         autoGainControl: false,
@@ -638,10 +667,19 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         try {
           aStream = await navigator.mediaDevices.getUserMedia({
             video: false,
-            audio: rawAudioOpts,
+            audio: targetAudioId
+              ? { ...safeStereoFallbackOpts, deviceId: { exact: targetAudioId } }
+              : safeStereoFallbackOpts,
           });
         } catch {
-          aStream = null;
+          try {
+            aStream = await navigator.mediaDevices.getUserMedia({
+              video: false,
+              audio: safeStereoFallbackOpts,
+            });
+          } catch {
+            aStream = null;
+          }
         }
       }
 
@@ -653,14 +691,50 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       }
 
       audioStreamRef.current = aStream;
-      const trackLabel = aStream.getAudioTracks()[0]?.label || 'Áudio USB/HDMI';
-      onAudioCaptureStatus(`Capturando: ${trackLabel}`);
+      const primaryTrack = aStream.getAudioTracks()[0];
+      const trackLabel = primaryTrack?.label || 'Áudio USB/HDMI';
+      const trackCaps =
+        typeof primaryTrack?.getCapabilities === 'function'
+          ? (primaryTrack.getCapabilities() as MediaTrackCapabilities & {
+              channelCount?: { max?: number };
+              sampleRate?: { max?: number };
+              sampleSize?: { max?: number };
+            })
+          : undefined;
+      const trackSettings =
+        typeof primaryTrack?.getSettings === 'function'
+          ? primaryTrack.getSettings()
+          : undefined;
+
+      const detectedCaps = normalizeAudioCapabilities({
+        deviceLabel: trackLabel,
+        maxChannels: trackCaps?.channelCount?.max ?? trackSettings?.channelCount ?? 2,
+        activeChannels: trackSettings?.channelCount ?? 2,
+        maxSampleRateHz: trackCaps?.sampleRate?.max ?? trackSettings?.sampleRate ?? 48000,
+        activeSampleRateHz: trackSettings?.sampleRate ?? 48000,
+        maxSampleSizeBits: trackCaps?.sampleSize?.max ?? trackSettings?.sampleSize ?? 16,
+        source: 'browser',
+      });
+      onAudioCapabilitiesDetected?.(detectedCaps);
+
+      onAudioCaptureStatus(
+        `Capturando: ${trackLabel} (${formatChannelLayoutLabel(detectedCaps.activeChannels)} · ${formatAudioSampleRate(detectedCaps.activeSampleRateHz)})`
+      );
 
       try {
         const AudioCtx =
           window.AudioContext ||
           (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        const ctx = new AudioCtx({ sampleRate: 48000, latencyHint: 'interactive' });
+        const targetCtxRate = Math.min(
+          192000,
+          Math.max(48000, detectedCaps.activeSampleRateHz || audioQuality.sampleRateHz)
+        );
+        let ctx: AudioContext;
+        try {
+          ctx = new AudioCtx({ sampleRate: targetCtxRate, latencyHint: 'interactive' });
+        } catch {
+          ctx = new AudioCtx({ sampleRate: 48000, latencyHint: 'interactive' });
+        }
         if (ctx.state === 'suspended') {
           await ctx.resume();
         }
@@ -673,6 +747,32 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         const broadcastDest = ctx.createMediaStreamDestination();
         const captureBroadcastGain = ctx.createGain();
         captureBroadcastGain.gain.value = 1;
+
+        // Preserva canais Surround discretos (5.1 / 7.1) na gravação quando a placa suporta
+        const activeMultich = Math.min(
+          ctx.destination.maxChannelCount || 8,
+          Math.max(2, detectedCaps.activeChannels)
+        );
+        if (activeMultich > 2) {
+          delay.channelCount = activeMultich;
+          delay.channelCountMode = 'explicit';
+          delay.channelInterpretation = 'discrete';
+          captureBroadcastGain.channelCount = activeMultich;
+          captureBroadcastGain.channelCountMode = 'explicit';
+          captureBroadcastGain.channelInterpretation = 'discrete';
+          broadcastDest.channelCount = activeMultich;
+          broadcastDest.channelCountMode = 'explicit';
+          broadcastDest.channelInterpretation = 'discrete';
+        }
+        if (audioQuality.headphoneDownmixStereo) {
+          dest.channelCount = 2;
+          dest.channelCountMode = 'explicit';
+          dest.channelInterpretation = 'speakers';
+        } else if (activeMultich > 2) {
+          dest.channelCount = activeMultich;
+          dest.channelCountMode = 'explicit';
+          dest.channelInterpretation = 'discrete';
+        }
 
         const shouldPlayMonitor = hdmiMonitor && !hdmiMuted;
         const shouldPlayShare = shareEnabled;
@@ -735,6 +835,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     [
       stopAudioPipeline,
       selectedAudioInputId,
+      audioQuality.channelLayout,
+      audioQuality.sampleRateHz,
+      audioQuality.bitDepth,
+      audioQuality.directLpcmPassthrough,
+      audioQuality.headphoneDownmixStereo,
+      audioCapabilities.probed,
+      audioCapabilities.maxChannels,
       hdmiMonitor,
       hdmiMuted,
       hdmiGain,
@@ -745,6 +852,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       shareGain,
       applyAudioElementSink,
       onAudioCaptureStatus,
+      onAudioCapabilitiesDetected,
     ]
   );
 
@@ -1235,15 +1343,34 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       }
       const stream = new MediaStream(combinedTracks);
 
+      const audioPlan = evaluateAudioCapturePlan(
+        audioQuality,
+        audioCapabilities,
+        recordingConfig.format
+      );
       const preferredMime =
         recordingConfig.format === 'mp4' &&
-        MediaRecorder.isTypeSupported('video/mp4;codecs=avc1')
+        !audioPlan.isLosslessCodec &&
+        MediaRecorder.isTypeSupported('video/mp4;codecs=avc1,mp4a.40.2')
+          ? 'video/mp4;codecs=avc1,mp4a.40.2'
+          : recordingConfig.format === 'mp4' &&
+            MediaRecorder.isTypeSupported('video/mp4;codecs=avc1')
           ? 'video/mp4;codecs=avc1'
+          : MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+          ? 'video/webm;codecs=vp9,opus'
           : MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
           ? 'video/webm;codecs=vp9'
           : 'video/webm';
 
-      const recorder = new MediaRecorder(stream, { mimeType: preferredMime });
+      const targetAudioBps = Math.min(
+        510000,
+        Math.max(128000, audioPlan.estimatedAudioBitrateKbps * 1000)
+      );
+      const recorder = new MediaRecorder(stream, {
+        mimeType: preferredMime,
+        audioBitsPerSecond: targetAudioBps,
+        videoBitsPerSecond: recordingConfig.bitrateKbps * 1000,
+      });
       recordedChunksRef.current = [];
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) recordedChunksRef.current.push(e.data);
@@ -1272,6 +1399,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     effectiveFps,
     recordingConfig.format,
     recordingConfig.filenamePattern,
+    recordingConfig.bitrateKbps,
+    audioQuality,
+    audioCapabilities,
     onRecordingBlob,
   ]);
 

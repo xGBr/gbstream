@@ -1,4 +1,6 @@
 import type {
+  AudioHardwareCapabilities,
+  AudioQualityConfig,
   CaptureProfile,
   ChatAlertConfig,
   DonationGoalConfig,
@@ -374,5 +376,31 @@ export const DEFAULT_MIC_CONFIG: MicInputConfig = {
   muted: false,
   noiseSuppression: true,
 };
+
+export const DEFAULT_AUDIO_QUALITY_CONFIG: AudioQualityConfig = {
+  channelLayout: 'auto',
+  sampleRateHz: 48000,
+  bitDepth: 24,
+  recordingCodec: 'opus',
+  recordingBitrateKbps: 320,
+  directLpcmPassthrough: true,
+  headphoneDownmixStereo: true,
+};
+
+export const DEFAULT_AUDIO_CAPABILITIES: AudioHardwareCapabilities = {
+  probed: false,
+  deviceLabel: 'Aguardando placa de captura',
+  maxChannels: 2,
+  activeChannels: 2,
+  maxSampleRateHz: 48000,
+  activeSampleRateHz: 48000,
+  maxSampleSizeBits: 16,
+  supportsSurround51: false,
+  supportsSurround71: false,
+  supportsHiRes96k: false,
+  supportsHiRes192k: false,
+  source: 'none',
+};
+
 
 

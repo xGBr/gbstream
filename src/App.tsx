@@ -8,8 +8,10 @@ import { StudioInspectorSidebar } from './components/StudioInspectorSidebar';
 import { TopBar } from './components/TopBar';
 import { useSystemPerformance } from './hooks/useSystemPerformance';
 import type {
+  AudioHardwareCapabilities,
   AudioInputDevice,
   AudioOutputDevice,
+  AudioQualityConfig,
   CaptureProfile,
   CaptureTelemetry,
   ChatAlertConfig,
@@ -33,6 +35,8 @@ import type {
   VideoFitMode,
 } from './types/studio';
 import {
+  DEFAULT_AUDIO_CAPABILITIES,
+  DEFAULT_AUDIO_QUALITY_CONFIG,
   DEFAULT_CAPTURE_PROFILE,
   DEFAULT_CHAT_ALERT_CONFIG,
   DEFAULT_DONATION_GOAL,
@@ -52,9 +56,13 @@ import {
   calculateGoalProgress,
   detectHdrCompatibility,
   estimateRecordingSizeMb,
+  evaluateAudioCapturePlan,
   formatStreamerAlertText,
+  getRequestedChannelCount,
+  isAppInStandby,
   isElgatoAudioDevice,
   isVirtualAudioCableDevice,
+  normalizeAudioCapabilities,
   pickPreferredVirtualOutput,
   resolveOverlayTokens,
   snapRefreshRateHz,
@@ -83,6 +91,7 @@ const STORAGE_KEYS = {
   perfOverlay: 'pulsecast.perfOverlay.v1',
   frameGen: 'pulsecast.frameGen.v1',
   studioEnhancements: 'pulsecast.studioEnhancements.v1',
+  audioQuality: 'aracast.audioQuality.v1',
 };
 
 function loadSaved<T>(key: string, fallback: T): T {
@@ -111,7 +120,8 @@ export default function App() {
   const [sessionSec, setSessionSec] = useState(0);
   const [appError, setAppError] = useState<string | null>(null);
 
-  // Gravação Local
+  // Gravação Local & Sinal da Placa
+  const [hasCaptureSignal, setHasCaptureSignal] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDurationSec, setRecordingDurationSec] = useState(0);
   const [recordingSessions, setRecordingSessions] = useState<RecordingSession[]>([]);
@@ -148,6 +158,14 @@ export default function App() {
       gain: typeof saved.gain === 'number' ? saved.gain : 85,
     };
   });
+  const [audioQuality, setAudioQuality] = useState<AudioQualityConfig>(() => ({
+    ...DEFAULT_AUDIO_QUALITY_CONFIG,
+    ...loadSaved<Partial<AudioQualityConfig>>(STORAGE_KEYS.audioQuality, {}),
+  }));
+  const [audioCapabilities, setAudioCapabilities] = useState<AudioHardwareCapabilities>(
+    DEFAULT_AUDIO_CAPABILITIES
+  );
+  const [isProbingAudioCaps, setIsProbingAudioCaps] = useState(false);
 
   // Modo Streamer: Metas de Doações & Alertas de Chat integrados às sobreposições
   const [donationGoal, setDonationGoal] = useState<DonationGoalConfig>(() =>
@@ -392,6 +410,17 @@ export default function App() {
   useEffect(() => {
     try {
       window.localStorage.setItem(
+        STORAGE_KEYS.audioQuality,
+        JSON.stringify(audioQuality)
+      );
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [audioQuality]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
         STORAGE_KEYS.donationGoal,
         JSON.stringify(donationGoal)
       );
@@ -588,12 +617,38 @@ export default function App() {
       if (tauriInternals?.invoke) {
         try {
           const inv = await tauriInternals.invoke<{
+            audio_devices?: Array<{
+              name: string;
+              is_elgato_uac: boolean;
+              sample_rate_hz: number;
+              max_channels?: number;
+              max_sample_rate_hz?: number;
+            }>;
             audio_output_devices?: Array<{
               name: string;
               is_default: boolean;
               sample_rate_hz: number;
             }>;
           }>('list_capture_devices');
+
+          const nativeAudioInputs = inv?.audio_devices ?? [];
+          if (nativeAudioInputs.length > 0) {
+            const preferredNative =
+              nativeAudioInputs.find((d) => d.is_elgato_uac) ?? nativeAudioInputs[0];
+            setAudioCapabilities(
+              normalizeAudioCapabilities({
+                deviceLabel: preferredNative.name,
+                maxChannels: preferredNative.max_channels ?? 2,
+                activeChannels: preferredNative.max_channels ?? 2,
+                maxSampleRateHz:
+                  preferredNative.max_sample_rate_hz ?? preferredNative.sample_rate_hz,
+                activeSampleRateHz: preferredNative.sample_rate_hz,
+                maxSampleSizeBits: 24,
+                source: 'tauri',
+              })
+            );
+          }
+
           for (const dev of inv?.audio_output_devices ?? []) {
             const exists = collectedOutputs.some(
               (c) => c.label.toLowerCase() === dev.name.toLowerCase()
@@ -662,6 +717,141 @@ export default function App() {
       setIsScanningOutputs(false);
     }
   }, []);
+
+  const probeAudioHardwareCapabilities = useCallback(async () => {
+    setIsProbingAudioCaps(true);
+    try {
+      const tauriInternals = (
+        window as unknown as {
+          __TAURI_INTERNALS__?: { invoke?: <T>(cmd: string) => Promise<T> };
+        }
+      ).__TAURI_INTERNALS__;
+
+      if (tauriInternals?.invoke) {
+        try {
+          const inv = await tauriInternals.invoke<{
+            audio_devices?: Array<{
+              name: string;
+              is_elgato_uac: boolean;
+              sample_rate_hz: number;
+              max_channels?: number;
+              max_sample_rate_hz?: number;
+            }>;
+          }>('list_capture_devices');
+          const nativeAudioInputs = inv?.audio_devices ?? [];
+          if (nativeAudioInputs.length > 0) {
+            const preferredNative =
+              nativeAudioInputs.find((d) => d.is_elgato_uac) ?? nativeAudioInputs[0];
+            setAudioCapabilities(
+              normalizeAudioCapabilities({
+                deviceLabel: preferredNative.name,
+                maxChannels: preferredNative.max_channels ?? 2,
+                activeChannels: preferredNative.max_channels ?? 2,
+                maxSampleRateHz:
+                  preferredNative.max_sample_rate_hz ?? preferredNative.sample_rate_hz,
+                activeSampleRateHz: preferredNative.sample_rate_hz,
+                maxSampleSizeBits: 24,
+                source: 'tauri',
+              })
+            );
+            return;
+          }
+        } catch {
+          // Segue para detecção via navegador
+        }
+      }
+
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setAudioCapabilities(
+          normalizeAudioCapabilities({
+            deviceLabel: 'Navegador sem captura de áudio',
+            maxChannels: 2,
+            activeChannels: 2,
+            maxSampleRateHz: 48000,
+            activeSampleRateHz: 48000,
+            maxSampleSizeBits: 16,
+            source: 'browser',
+          })
+        );
+        return;
+      }
+
+      const targetDevice = audioInputs.find((d) => d.deviceId === selectedAudioInputId);
+      const probeConstraints: MediaTrackConstraints = {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: { ideal: 8 },
+        sampleRate: { ideal: 192000 },
+        sampleSize: { ideal: 24 },
+      };
+
+      let probeStream: MediaStream | null = null;
+      try {
+        probeStream = await navigator.mediaDevices.getUserMedia({
+          video: false,
+          audio: selectedAudioInputId
+            ? { ...probeConstraints, deviceId: { exact: selectedAudioInputId } }
+            : probeConstraints,
+        });
+      } catch {
+        try {
+          probeStream = await navigator.mediaDevices.getUserMedia({
+            video: false,
+            audio: true,
+          });
+        } catch {
+          probeStream = null;
+        }
+      }
+
+      if (probeStream) {
+        try {
+          const track = probeStream.getAudioTracks()[0];
+          const caps =
+            track && typeof track.getCapabilities === 'function'
+              ? (track.getCapabilities() as {
+                  channelCount?: { max?: number };
+                  sampleRate?: { max?: number };
+                  sampleSize?: { max?: number };
+                })
+              : undefined;
+          const settings =
+            track && typeof track.getSettings === 'function'
+              ? track.getSettings()
+              : undefined;
+
+          setAudioCapabilities(
+            normalizeAudioCapabilities({
+              deviceLabel: track?.label || targetDevice?.label || 'Entrada de Áudio Ativa',
+              maxChannels: caps?.channelCount?.max ?? settings?.channelCount ?? 2,
+              activeChannels: settings?.channelCount ?? 2,
+              maxSampleRateHz: caps?.sampleRate?.max ?? settings?.sampleRate ?? 48000,
+              activeSampleRateHz: settings?.sampleRate ?? 48000,
+              maxSampleSizeBits: caps?.sampleSize?.max ?? settings?.sampleSize ?? 24,
+              source: 'browser',
+            })
+          );
+        } finally {
+          probeStream.getTracks().forEach((t) => t.stop());
+        }
+      } else {
+        setAudioCapabilities(
+          normalizeAudioCapabilities({
+            deviceLabel: targetDevice?.label || 'Permissão de áudio não concedida',
+            maxChannels: 2,
+            activeChannels: 2,
+            maxSampleRateHz: 48000,
+            activeSampleRateHz: 48000,
+            maxSampleSizeBits: 16,
+            source: 'browser',
+          })
+        );
+      }
+    } finally {
+      setIsProbingAudioCaps(false);
+    }
+  }, [audioInputs, selectedAudioInputId]);
 
   useEffect(() => {
     scanAudioDevices(false);
@@ -993,6 +1183,7 @@ export default function App() {
           broadcastConfig: streamBroadcastConfig,
           recordingConfig,
           audioDelayMs: captureProfile.audioDelayMs,
+          audioQuality,
         });
         await tauriInvoke('start_multistream', { config: payload });
         setStreamDurationSec(0);
@@ -1188,13 +1379,22 @@ export default function App() {
         }
       }
 
+      const audioPlan = evaluateAudioCapturePlan(
+        audioQuality,
+        audioCapabilities,
+        recordingConfig.format
+      );
       const session: RecordingSession = {
         id: `rec-${Date.now()}`,
         fileName,
         outputDir: recordingConfig.outputDir,
         format: recordingConfig.format,
         durationSec: duration,
-        estimatedSizeMb: estimateRecordingSizeMb(recordingConfig.bitrateKbps, duration),
+        estimatedSizeMb: estimateRecordingSizeMb(
+          recordingConfig.bitrateKbps,
+          duration,
+          audioPlan.estimatedAudioBitrateKbps
+        ),
         createdAtMs: Date.now(),
         downloadUrl,
       };
@@ -1208,6 +1408,8 @@ export default function App() {
       recordingConfig.filenamePattern,
       recordingConfig.format,
       recordingConfig.outputDir,
+      audioQuality,
+      audioCapabilities,
     ]
   );
 
@@ -1279,6 +1481,11 @@ export default function App() {
         isStreamingLive={isStreamingLive}
         streamDurationSec={streamDurationSec}
         livePlatformCount={streamPlatforms.filter((p) => p.enabled).length}
+        isStandby={isAppInStandby({
+          hasCaptureSignal,
+          isRecording,
+          isStreamingLive,
+        })}
       />
 
       {appError && (
@@ -1350,6 +1557,10 @@ export default function App() {
               onToggleRecording={handleToggleRecording}
               onRecordingBlob={finalizeRecordingSession}
               onAudioCaptureStatus={setAudioInputStatus}
+              audioQuality={audioQuality}
+              audioCapabilities={audioCapabilities}
+              onAudioCapabilitiesDetected={setAudioCapabilities}
+              onSignalChange={setHasCaptureSignal}
               micConfig={micConfig}
               onMicStatus={setMicStatus}
             />
@@ -1416,6 +1627,15 @@ export default function App() {
                 }))
               }
               onOpenFullAudioSettings={() => setActiveTab('audio')}
+              audioQuality={audioQuality}
+              audioCapabilities={audioCapabilities}
+              recordingFormat={recordingConfig.format}
+              onUpdateAudioQuality={(patch) =>
+                setAudioQuality((prev) => ({ ...prev, ...patch }))
+              }
+              onResetAudioQuality={() =>
+                setAudioQuality({ ...DEFAULT_AUDIO_QUALITY_CONFIG })
+              }
               fitMode={fitMode}
               onChangeFitMode={setFitMode}
               hdrEnabled={hdrEnabled}
@@ -1504,6 +1724,8 @@ export default function App() {
           <RecordingView
             config={recordingConfig}
             captureProfile={captureProfile}
+            audioQuality={audioQuality}
+            audioCapabilities={audioCapabilities}
             isRecording={isRecording}
             recordingDurationSec={recordingDurationSec}
             hasDirectoryHandle={hasDirectoryHandle}
@@ -1513,6 +1735,12 @@ export default function App() {
             }
             onUpdateCaptureProfile={(patch) =>
               setCaptureProfile((prev) => ({ ...prev, ...patch }))
+            }
+            onUpdateAudioQuality={(patch) =>
+              setAudioQuality((prev) => ({ ...prev, ...patch }))
+            }
+            onResetAudioQuality={() =>
+              setAudioQuality({ ...DEFAULT_AUDIO_QUALITY_CONFIG })
             }
             onDirectoryHandleSelected={(handle, dirName) => {
               directoryHandleRef.current = handle;
@@ -1541,14 +1769,15 @@ export default function App() {
                 splitAudioTracks: DEFAULT_RECORDING_CONFIG.splitAudioTracks,
               }));
             }}
-            onResetRecordingQuality={() =>
+            onResetRecordingQuality={() => {
               setRecordingConfig((prev) => ({
                 ...prev,
                 format: DEFAULT_RECORDING_CONFIG.format,
                 qualityPreset: DEFAULT_RECORDING_CONFIG.qualityPreset,
                 bitrateKbps: DEFAULT_RECORDING_CONFIG.bitrateKbps,
-              }))
-            }
+              }));
+              setAudioQuality({ ...DEFAULT_AUDIO_QUALITY_CONFIG });
+            }}
             onResetAllRecording={() => {
               directoryHandleRef.current = null;
               setHasDirectoryHandle(false);
@@ -1557,6 +1786,7 @@ export default function App() {
                 audioDelayMs: prev.audioDelayMs,
               }));
               setRecordingConfig({ ...DEFAULT_RECORDING_CONFIG });
+              setAudioQuality({ ...DEFAULT_AUDIO_QUALITY_CONFIG });
             }}
           />
         )}
@@ -1577,6 +1807,20 @@ export default function App() {
             audioOutputStatus={audioOutputStatus}
             isScanningOutputs={isScanningOutputs}
             shareConfig={shareConfig}
+            audioQuality={audioQuality}
+            audioCapabilities={audioCapabilities}
+            isProbingAudioCaps={isProbingAudioCaps}
+            recordingFormat={recordingConfig.format}
+            onUpdateAudioQuality={(patch) =>
+              setAudioQuality((prev) => ({ ...prev, ...patch }))
+            }
+            onProbeAudioCapabilities={probeAudioHardwareCapabilities}
+            onResetAudioQuality={() =>
+              setAudioQuality({ ...DEFAULT_AUDIO_QUALITY_CONFIG })
+            }
+            onSwitchRecordingToMkv={() =>
+              setRecordingConfig((prev) => ({ ...prev, format: 'mkv' }))
+            }
             onChangeHdmiGain={setHdmiGain}
             onToggleHdmiMute={() => setHdmiMuted((v) => !v)}
             onToggleHdmiMonitor={() => setHdmiMonitor((v) => !v)}
@@ -1641,6 +1885,7 @@ export default function App() {
                 gain: 85,
               });
               setCaptureProfile((prev) => ({ ...prev, audioDelayMs: 0 }));
+              setAudioQuality({ ...DEFAULT_AUDIO_QUALITY_CONFIG });
             }}
           />
         )}

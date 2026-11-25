@@ -1,5 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  AudioLines,
+  CheckCircle2,
   Headphones,
   HelpCircle,
   Mic,
@@ -14,12 +17,24 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AudioBitDepth,
+  AudioChannelLayout,
+  AudioHardwareCapabilities,
   AudioInputDevice,
   AudioOutputDevice,
+  AudioQualityConfig,
+  AudioRecordingCodec,
+  AudioSampleRateHz,
   MicInputConfig,
+  RecordingFormat,
   ShareAudioConfig,
   ShareAudioMode,
 } from '../types/studio';
+import {
+  evaluateAudioCapturePlan,
+  formatAudioSampleRate,
+  formatChannelLayoutLabel,
+} from '../utils/studioLogic';
 
 interface AudioSettingsViewProps {
   hdmiGain: number;
@@ -36,6 +51,10 @@ interface AudioSettingsViewProps {
   audioOutputStatus: string | null;
   isScanningOutputs: boolean;
   shareConfig: ShareAudioConfig;
+  audioQuality: AudioQualityConfig;
+  audioCapabilities: AudioHardwareCapabilities;
+  isProbingAudioCaps: boolean;
+  recordingFormat: RecordingFormat;
   onChangeHdmiGain: (val: number) => void;
   onToggleHdmiMute: () => void;
   onToggleHdmiMonitor: () => void;
@@ -48,6 +67,10 @@ interface AudioSettingsViewProps {
   onChangeShareMode: (mode: ShareAudioMode) => void;
   onSelectShareOutput: (deviceId: string) => void;
   onChangeShareGain: (val: number) => void;
+  onUpdateAudioQuality: (patch: Partial<AudioQualityConfig>) => void;
+  onProbeAudioCapabilities: () => void;
+  onResetAudioQuality: () => void;
+  onSwitchRecordingToMkv: () => void;
   onResetCaptureAudio: () => void;
   onResetMicConfig: () => void;
   onResetPrimaryOutput: () => void;
@@ -70,6 +93,10 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
   audioOutputStatus,
   isScanningOutputs,
   shareConfig,
+  audioQuality,
+  audioCapabilities,
+  isProbingAudioCaps,
+  recordingFormat,
   onChangeHdmiGain,
   onToggleHdmiMute,
   onToggleHdmiMonitor,
@@ -82,6 +109,10 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
   onChangeShareMode,
   onSelectShareOutput,
   onChangeShareGain,
+  onUpdateAudioQuality,
+  onProbeAudioCapabilities,
+  onResetAudioQuality,
+  onSwitchRecordingToMkv,
   onResetCaptureAudio,
   onResetMicConfig,
   onResetPrimaryOutput,
@@ -91,6 +122,11 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
   const [testNote, setTestNote] = useState<string | null>(null);
   const [shareTestNote, setShareTestNote] = useState<string | null>(null);
   const [showTsGuide, setShowTsGuide] = useState(false);
+
+  const audioPlan = useMemo(
+    () => evaluateAudioCapturePlan(audioQuality, audioCapabilities, recordingFormat),
+    [audioQuality, audioCapabilities, recordingFormat]
+  );
 
   useEffect(() => {
     if (!showTsGuide) return;
@@ -173,7 +209,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
               Configurações de Som
             </h1>
             <p className="text-sm text-zinc-400 mt-1">
-              Gerencie a entrada de áudio da placa de captura, seu microfone, a saída do fone e o canal secundário para Stream ou TeamSpeak.
+              Gerencie a entrada de áudio da placa de captura, seu microfone, a saída do fone e o canal secundário para Live / OBS ou Chamada de Voz.
             </p>
           </div>
 
@@ -488,48 +524,23 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
             </p>
           </section>
 
-          {/* Card 4: Saída 2 (Stream / TeamSpeak) & Sincronia Áudio / Vídeo */}
+          {/* Card 4: Saída 2 (Áudio Secundário) & Sincronia Áudio / Vídeo */}
           <section
             aria-label="Saída 2 e Sincronia"
             data-testid="teamspeak-output-card"
             className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-4"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Share2 className="w-4 h-4 text-emerald-400" aria-hidden="true" />
-                <h2 className="text-sm font-semibold text-zinc-100">Saída 2</h2>
-                <div
-                  role="group"
-                  aria-label="Modo da Saída 2"
-                  className="inline-flex items-center p-0.5 rounded bg-zinc-900 border border-white/[0.08]"
-                >
-                  <button
-                    type="button"
-                    data-testid="share-mode-stream"
-                    aria-pressed={shareConfig.mode === 'stream'}
-                    onClick={() => onChangeShareMode('stream')}
-                    className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer transition-colors ${
-                      shareConfig.mode === 'stream'
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    Stream
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="share-mode-ts"
-                    aria-pressed={shareConfig.mode === 'teamspeak'}
-                    onClick={() => onChangeShareMode('teamspeak')}
-                    className={`px-2 py-0.5 rounded text-[11px] font-medium cursor-pointer transition-colors ${
-                      shareConfig.mode === 'teamspeak'
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    TS
-                  </button>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <Share2 className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+                  <h2 className="text-sm font-semibold text-zinc-100">
+                    Saída 2 · Áudio Secundário
+                  </h2>
                 </div>
+                <p className="text-[11px] text-zinc-400 leading-relaxed">
+                  Envia cópia limpa do áudio para cabo virtual, OBS ou chamada sem eco, independente do volume do seu fone.
+                </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
@@ -562,7 +573,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-xs text-zinc-300 hover:text-white cursor-pointer"
                 >
                   <HelpCircle className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-                  <span>Guia</span>
+                  <span>Passo a passo</span>
                 </button>
                 <button
                   type="button"
@@ -577,11 +588,68 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
               </div>
             </div>
 
+            {/* Seleção clara de finalidade da Saída 2 */}
+            <div className="space-y-2">
+              <div
+                role="group"
+                aria-label="Finalidade da Saída 2"
+                className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+              >
+                <button
+                  type="button"
+                  data-testid="share-mode-stream"
+                  aria-pressed={shareConfig.mode === 'stream'}
+                  onClick={() => onChangeShareMode('stream')}
+                  className={`text-left px-3 py-2 rounded-lg border transition-colors cursor-pointer ${
+                    shareConfig.mode === 'stream'
+                      ? 'bg-emerald-500/12 border-emerald-500/45 text-emerald-200'
+                      : 'bg-[#090C11] border-white/[0.08] text-zinc-300 hover:border-white/20'
+                  }`}
+                >
+                  <div className="text-xs font-semibold">Live / OBS</div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">
+                    Som do jogo + alertas de live em volume independente
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  data-testid="share-mode-ts"
+                  aria-pressed={shareConfig.mode === 'teamspeak'}
+                  onClick={() => onChangeShareMode('teamspeak')}
+                  className={`text-left px-3 py-2 rounded-lg border transition-colors cursor-pointer ${
+                    shareConfig.mode === 'teamspeak'
+                      ? 'bg-sky-500/12 border-sky-400/45 text-sky-200'
+                      : 'bg-[#090C11] border-white/[0.08] text-zinc-300 hover:border-white/20'
+                  }`}
+                >
+                  <div className="text-xs font-semibold">Chamada de Voz</div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">
+                    Apenas o som limpo do jogo para amigos na call
+                  </div>
+                </button>
+              </div>
+
+              <p
+                data-testid="share-mode-howto"
+                className="text-[11px] text-zinc-400 bg-[#090C11] border border-white/[0.06] rounded-lg px-3 py-2 leading-relaxed"
+              >
+                {shareConfig.mode === 'stream' ? (
+                  <>
+                    <strong className="text-zinc-200">Como usar:</strong> escolha um cabo virtual abaixo (ex.: CABLE Input), clique em <strong className="text-zinc-200">Ativar</strong> e selecione esse cabo no OBS. Você pode mutar seu fone sem cortar o áudio da live.
+                  </>
+                ) : (
+                  <>
+                    <strong className="text-zinc-200">Como usar:</strong> escolha um cabo virtual abaixo, clique em <strong className="text-zinc-200">Ativar</strong> e use a saída dele como entrada no Discord ou app de chamada — os alertas de live não vazam na conversa.
+                  </>
+                )}
+              </p>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
               <label className="sm:col-span-7 flex flex-col gap-1">
-                <span className="text-xs text-zinc-400">Cabo Virtual / 2ª Saída</span>
+                <span className="text-xs text-zinc-400">Destino (Cabo Virtual / 2ª Saída)</span>
                 <select
-                  aria-label="Selecionar 2ª saída para Stream ou TeamSpeak"
+                  aria-label="Selecionar 2ª saída de áudio"
                   value={shareConfig.outputId || selectedAudioOutputId}
                   onChange={(e) => onSelectShareOutput(e.target.value)}
                   className="w-full bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
@@ -630,11 +698,11 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                 ? 'Mesma saída do fone — escolha um Cabo Virtual (VB-Cable / Wave Link).'
                 : shareConfig.enabled
                 ? shareConfig.mode === 'stream'
-                  ? `Stream limpo (${shareConfig.gain}%) → ${activeShareLabel}`
-                  : `Enviando p/ ${activeShareLabel}`
+                  ? `Live / OBS (${shareConfig.gain}%) → ${activeShareLabel}`
+                  : `Chamada de Voz (${shareConfig.gain}%) → ${activeShareLabel}`
                 : hasVirtualCable
-                ? 'Bus virtual pronto — clique em Ativar.'
-                : 'Sem cabo virtual detectado — clique em Guia.'}
+                ? 'Cabo virtual detectado — clique em Ativar para começar a enviar.'
+                : 'Nenhum cabo virtual detectado — clique em Passo a passo para configurar.'}
             </p>
 
             {/* Sincronia Áudio / Vídeo */}
@@ -681,6 +749,336 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
             </div>
           </section>
         </div>
+
+        {/* Card 5: Surround (5.1 / 7.1) & Alta Fidelidade Sonora (Hi-Res / Lossless) */}
+        <section
+          aria-label="Áudio Surround e Alta Fidelidade Sonora"
+          data-testid="surround-audio-card"
+          className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <AudioLines className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-zinc-100">
+                  Áudio Surround &amp; Alta Fidelidade (Hi-Res / Lossless)
+                </h2>
+                <span
+                  data-testid="audio-plan-summary-badge"
+                  className="text-[11px] font-mono px-2 py-0.5 rounded bg-sky-500/15 border border-sky-400/35 text-sky-300"
+                >
+                  {audioPlan.summaryBadge}
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400">
+                Ativa captura e gravação em Surround 5.1 / 7.1, taxas de estúdio até 192 kHz / 24-bit e codecs sem perdas quando a placa de captura suportar LPCM multicanal ou UAC 2.0 Hi-Res.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="probe-audio-caps-btn"
+                disabled={isProbingAudioCaps}
+                onClick={onProbeAudioCapabilities}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-semibold disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${isProbingAudioCaps ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{isProbingAudioCaps ? 'Detectando...' : 'Detectar Capacidades'}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="reset-audio-quality-btn"
+                onClick={onResetAudioQuality}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-xs text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <span>Redefinir</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Leitura de capacidades reais detectadas na placa */}
+          <div className="rounded-lg bg-[#090C11] border border-white/[0.07] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              {audioCapabilities.probed ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+              ) : (
+                <AudioLines className="w-4 h-4 text-zinc-500 shrink-0" aria-hidden="true" />
+              )}
+              <div className="min-w-0">
+                <span className="text-zinc-200 font-medium block truncate">
+                  {audioCapabilities.probed
+                    ? `Hardware detectado: ${audioCapabilities.deviceLabel}`
+                    : 'Capacidades da placa ainda não inspecionadas'}
+                </span>
+                <span className="text-[11px] text-zinc-400 font-mono">
+                  {audioCapabilities.probed
+                    ? `Máx: ${formatChannelLayoutLabel(audioCapabilities.maxChannels)} · ${formatAudioSampleRate(audioCapabilities.maxSampleRateHz)} · ${audioCapabilities.maxSampleSizeBits}-bit`
+                    : 'Clique em Detectar Capacidades ou conecte a captura para ler canais e taxa máxima da placa.'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+              <span
+                className={`px-2 py-0.5 rounded border ${
+                  audioCapabilities.supportsSurround51
+                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                    : 'bg-zinc-900 border-white/[0.07] text-zinc-500'
+                }`}
+              >
+                5.1 {audioCapabilities.supportsSurround51 ? 'OK' : '—'}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded border ${
+                  audioCapabilities.supportsSurround71
+                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                    : 'bg-zinc-900 border-white/[0.07] text-zinc-500'
+                }`}
+              >
+                7.1 {audioCapabilities.supportsSurround71 ? 'OK' : '—'}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded border ${
+                  audioCapabilities.supportsHiRes96k
+                    ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
+                    : 'bg-zinc-900 border-white/[0.07] text-zinc-500'
+                }`}
+              >
+                96 kHz {audioCapabilities.supportsHiRes96k ? 'OK' : '—'}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded border ${
+                  audioCapabilities.supportsHiRes192k
+                    ? 'bg-amber-500/15 border-amber-400/35 text-amber-300'
+                    : 'bg-zinc-900 border-white/[0.07] text-zinc-500'
+                }`}
+              >
+                192 kHz {audioCapabilities.supportsHiRes192k ? 'OK' : '—'}
+              </span>
+            </div>
+          </div>
+
+          {/* Seletor de canais Surround */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-zinc-300 font-medium">
+                Layout de Canais (Captura &amp; Gravação)
+              </span>
+              <span className="font-mono text-[11px] text-zinc-400">
+                Efetivo: {formatChannelLayoutLabel(audioPlan.effectiveChannels)}
+              </span>
+            </div>
+            <div
+              role="group"
+              aria-label="Selecionar layout de canais de áudio"
+              className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+            >
+              {(
+                [
+                  { id: 'auto', title: 'Auto (Placa)', sub: 'Usa o máximo suportado' },
+                  { id: 'stereo_2_0', title: 'Estéreo 2.0', sub: '2 canais · Universal' },
+                  { id: 'surround_5_1', title: 'Surround 5.1', sub: '6 canais · LPCM / HDMI' },
+                  { id: 'surround_7_1', title: 'Surround 7.1', sub: '8 canais · Cinema / Pro' },
+                ] as Array<{ id: AudioChannelLayout; title: string; sub: string }>
+              ).map((opt) => {
+                const active = audioQuality.channelLayout === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`channel-layout-${opt.id}`}
+                    aria-pressed={active}
+                    onClick={() => onUpdateAudioQuality({ channelLayout: opt.id })}
+                    className={`rounded-lg border px-3 py-2.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                      active
+                        ? 'bg-sky-500/15 border-sky-400/55 text-zinc-100'
+                        : 'bg-[#090C11] border-white/[0.07] text-zinc-300 hover:border-white/20'
+                    }`}
+                  >
+                    <span className="block text-xs font-semibold">{opt.title}</span>
+                    <span className="block text-[10px] text-zinc-400 mt-0.5">{opt.sub}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Taxa de Amostragem, Profundidade de Bits, Codec e Bitrate */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs text-zinc-400">Taxa de Amostragem</span>
+              <select
+                aria-label="Taxa de amostragem do áudio"
+                data-testid="audio-sample-rate-select"
+                value={audioQuality.sampleRateHz}
+                onChange={(e) =>
+                  onUpdateAudioQuality({
+                    sampleRateHz: Number(e.target.value) as AudioSampleRateHz,
+                  })
+                }
+                className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+              >
+                <option value={48000}>48 kHz (Padrão HDMI / Broadcast)</option>
+                <option value={96000}>96 kHz (Hi-Res Estúdio)</option>
+                <option value={192000}>192 kHz (Master Audiófilo)</option>
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs text-zinc-400">Profundidade de Bits</span>
+              <select
+                aria-label="Profundidade de bits do áudio"
+                data-testid="audio-bit-depth-select"
+                value={audioQuality.bitDepth}
+                onChange={(e) =>
+                  onUpdateAudioQuality({
+                    bitDepth: Number(e.target.value) as AudioBitDepth,
+                  })
+                }
+                className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+              >
+                <option value={24}>24-bit PCM (Estúdio / Hi-Res)</option>
+                <option value={16}>16-bit PCM (Padrão HDMI)</option>
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs text-zinc-400">Codec de Gravação</span>
+              <select
+                aria-label="Codec de áudio para gravação"
+                data-testid="audio-recording-codec-select"
+                value={audioQuality.recordingCodec}
+                onChange={(e) =>
+                  onUpdateAudioQuality({
+                    recordingCodec: e.target.value as AudioRecordingCodec,
+                  })
+                }
+                className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+              >
+                <option value="opus">Opus (Alta Eficiência · 2.0 / 5.1 / 7.1)</option>
+                <option value="aac">AAC (Máxima Compatibilidade MP4)</option>
+                <option value="flac">FLAC (Sem Perdas · Lossless MKV)</option>
+                <option value="pcm_24">PCM 24-bit (Sem Compressão · Master)</option>
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs text-zinc-400">
+                {audioPlan.isLosslessCodec
+                  ? 'Taxa Estimada (Lossless)'
+                  : 'Bitrate Base (Estéreo)'}
+              </span>
+              {audioPlan.isLosslessCodec ? (
+                <div
+                  data-testid="audio-estimated-bitrate"
+                  className="bg-zinc-900/70 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-emerald-300"
+                >
+                  ~{audioPlan.estimatedAudioBitrateKbps.toLocaleString('pt-BR')} kbps
+                </div>
+              ) : (
+                <select
+                  aria-label="Bitrate de gravação de áudio"
+                  data-testid="audio-recording-bitrate-select"
+                  value={audioQuality.recordingBitrateKbps}
+                  onChange={(e) =>
+                    onUpdateAudioQuality({
+                      recordingBitrateKbps: Number(
+                        e.target.value
+                      ) as AudioQualityConfig['recordingBitrateKbps'],
+                    })
+                  }
+                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                >
+                  <option value={192}>192 kbps (Padrão)</option>
+                  <option value={320}>320 kbps (Alta Qualidade)</option>
+                  <option value={512}>512 kbps (Surround / Estúdio)</option>
+                  <option value={768}>768 kbps (Ultra 5.1 / 7.1)</option>
+                </select>
+              )}
+            </label>
+          </div>
+
+          {/* Toggles LPCM Direto e Downmix p/ Fone */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+            <label className="flex items-start gap-2.5 rounded-lg bg-[#090C11] border border-white/[0.06] p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={audioQuality.directLpcmPassthrough}
+                onChange={(e) =>
+                  onUpdateAudioQuality({ directLpcmPassthrough: e.target.checked })
+                }
+                className="mt-0.5 accent-sky-400 rounded cursor-pointer"
+              />
+              <div>
+                <span className="block text-xs font-medium text-zinc-200">
+                  Modo LPCM Direto (Sem DSP / AGC)
+                </span>
+                <span className="block text-[11px] text-zinc-400 mt-0.5">
+                  Desativa cancelamento de eco, supressão e ganho automático na entrada HDMI para preservar o sinal puro da placa.
+                </span>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-2.5 rounded-lg bg-[#090C11] border border-white/[0.06] p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={audioQuality.headphoneDownmixStereo}
+                onChange={(e) =>
+                  onUpdateAudioQuality({ headphoneDownmixStereo: e.target.checked })
+                }
+                className="mt-0.5 accent-emerald-400 rounded cursor-pointer"
+              />
+              <div>
+                <span className="block text-xs font-medium text-zinc-200">
+                  Downmix 2.0 no Fone (Mantém Surround na Gravação)
+                </span>
+                <span className="block text-[11px] text-zinc-400 mt-0.5">
+                  Converte 5.1/7.1 para o seu headset estéreo no retorno sem alterar os canais discretos gravados no arquivo.
+                </span>
+              </div>
+            </label>
+          </div>
+
+          {/* Avisos honestos de fallback de hardware ou contêiner MKV */}
+          {(audioPlan.hardwareWarning || audioPlan.containerWarning) && (
+            <div className="space-y-2">
+              {audioPlan.hardwareWarning && (
+                <div
+                  data-testid="audio-hardware-warning"
+                  className="rounded-lg bg-amber-500/10 border border-amber-400/30 px-3.5 py-2.5 text-xs text-amber-200 flex items-start gap-2.5"
+                >
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{audioPlan.hardwareWarning}</span>
+                </div>
+              )}
+
+              {audioPlan.containerWarning && (
+                <div
+                  data-testid="audio-container-warning"
+                  className="rounded-lg bg-sky-500/10 border border-sky-400/30 px-3.5 py-2.5 text-xs text-sky-200 flex flex-wrap items-center justify-between gap-2.5"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <AlertTriangle className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{audioPlan.containerWarning}</span>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="switch-to-mkv-btn"
+                    onClick={onSwitchRecordingToMkv}
+                    className="px-2.5 py-1 rounded-md bg-sky-400 hover:bg-sky-300 text-slate-950 font-semibold text-[11px] shrink-0 cursor-pointer"
+                  >
+                    Mudar para MKV
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
       </div>
 
       {showTsGuide && (
@@ -699,10 +1097,10 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 id="ts-guide-title" className="text-sm font-semibold text-zinc-100">
-                  Guia da Saída 2 · Modo Stream (OBS/Live) &amp; TeamSpeak
+                  Como usar a Saída 2 · Live / OBS &amp; Chamada de Voz
                 </h2>
                 <p className="text-[11px] text-zinc-400 mt-1 leading-relaxed">
-                  A Saída 2 envia um feed de áudio limpo e sincronizado, independente do volume ou do mudo do seu fone na saída principal.
+                  A Saída 2 envia uma cópia limpa e sincronizada do áudio para um segundo destino, independente do volume ou do mudo do seu fone principal.
                 </p>
               </div>
               <button
@@ -717,34 +1115,34 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
 
             <div className="rounded-lg bg-[#090C11] border border-sky-400/25 p-3.5 space-y-2 leading-relaxed">
               <p className="font-semibold text-sky-300">
-                Modo Stream (OBS / Streamlabs — áudio do jogo isolado da sua call)
+                1. Modo Live / OBS (áudio do jogo isolado para sua transmissão)
               </p>
               <ol className="list-decimal list-inside space-y-1 text-zinc-300">
                 <li>
-                  Selecione <strong className="text-white">Stream</strong> na Saída 2 e escolha um canal virtual como <span className="font-mono text-emerald-300">CABLE Input</span>, <span className="font-mono text-emerald-300">VoiceMeeter Input</span> ou <span className="font-mono text-emerald-300">Wave Link Stream</span>.
+                  Selecione <strong className="text-white">Live / OBS</strong> na Saída 2 e escolha um canal virtual como <span className="font-mono text-emerald-300">CABLE Input</span>, <span className="font-mono text-emerald-300">VoiceMeeter Input</span> ou <span className="font-mono text-emerald-300">Wave Link Stream</span>.
                 </li>
                 <li>
-                  Deixe o volume da Saída 2 em <strong className="text-white">80–100%</strong> — mesmo que você abaixe ou mute seu fone na Saída 1, a live continua ouvindo o jogo normalmente.
+                  Deixe o volume da Saída 2 em <strong className="text-white">80–100%</strong> — mesmo que você abaixe ou mute seu fone na Saída 1, a live continua ouvindo o jogo e os alertas normalmente.
                 </li>
                 <li>
-                  No <strong className="text-white">OBS Studio</strong>, adicione uma fonte apontando para <strong className="text-white">CABLE Output</strong>. Assim o som do jogo fica separado do Discord/TeamSpeak.
+                  No <strong className="text-white">OBS Studio</strong>, adicione uma captura de áudio apontando para <strong className="text-white">CABLE Output</strong>. Assim o som do jogo fica separado da sua chamada de voz.
                 </li>
               </ol>
             </div>
 
             <div className="rounded-lg bg-[#090C11] border border-emerald-500/25 p-3.5 space-y-2 leading-relaxed">
               <p className="font-semibold text-emerald-300">
-                Modo TeamSpeak (compartilhar o som do jogo com amigos na call)
+                2. Modo Chamada de Voz (compartilhar o som do jogo com amigos sem eco)
               </p>
               <ol className="list-decimal list-inside space-y-1 text-zinc-300">
                 <li>
-                  Instale o <strong className="text-white">VB-Audio Virtual Cable</strong> e clique em <strong className="text-white">Verificar Dispositivos</strong>.
+                  Instale um cabo virtual como o <strong className="text-white">VB-Audio Virtual Cable</strong> e clique em <strong className="text-white">Verificar Dispositivos</strong>.
                 </li>
                 <li>
-                  Deixe <strong className="text-white">Saída de Som</strong> no seu fone normal e ative <strong className="text-white">Saída 2 · TS</strong> em <span className="font-mono text-emerald-300">★ CABLE Input</span> (50–70%).
+                  Mantenha a <strong className="text-white">Saída de Som</strong> no seu fone normal, selecione <strong className="text-white">Chamada de Voz</strong> na Saída 2 e aponte para <span className="font-mono text-emerald-300">★ CABLE Input</span> (50–70%).
                 </li>
                 <li>
-                  No <strong className="text-white">TeamSpeak</strong>: abra uma 2ª instância com <code className="text-emerald-300 font-mono">--nosingleinstance</code> usando <strong className="text-white">CABLE Output</strong> em <em>Options → Capture</em>, marque <em>Continuous Transmission</em> e desmarque <em>Echo cancellation</em> / <em>Noise reduction</em>.
+                  No seu app de chamada (como <strong className="text-white">Discord</strong> ou outro chat de voz), selecione <strong className="text-white">CABLE Output</strong> como dispositivo de entrada e desative cancelamento de eco / redução de ruído para manter o som do jogo nítido.
                 </li>
               </ol>
             </div>
