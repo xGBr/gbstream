@@ -62,7 +62,6 @@ import {
   formatChannelLayoutLabel,
   formatMemoryGb,
   getRequestedChannelCount,
-  isCaptureVideoDevice,
   isSameAudioOutputDevice,
   mapPointerToCanvasPercent,
   normalizeAudioCapabilities,
@@ -1440,22 +1439,16 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     }
   }, [isReconnecting, showToast, stopPhysicalStream, scanCaptureDevices, startPhysicalCapture]);
 
-  // Conecta automaticamente ao abrir o app apenas se houver placa de captura real detectada
+  // Ao abrir o app, apenas lista as placas disponíveis e mantém o logo do CapiView até clicar em "Conectar Placa"
   const initializedRef = useRef(false);
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
-    scanCaptureDevices({ unlockLabels: false }).then((preferredId) => {
-      if (!preferredId) return;
-      const matched = devicesRef.current.find((d) => d.deviceId === preferredId);
-      if (matched && isCaptureVideoDevice(matched.label)) {
-        startPhysicalCapture(preferredId);
-      }
-    });
+    void scanCaptureDevices({ unlockLabels: false });
     return () => {
       stopPhysicalStream();
     };
-  }, [scanCaptureDevices, startPhysicalCapture, stopPhysicalStream]);
+  }, [scanCaptureDevices, stopPhysicalStream]);
 
   // Troca entrada de áudio USB ao vivo se o usuário mudar o dispositivo no Mixer
   const prevAudioInputRef = useRef(selectedAudioInputId);
@@ -2246,16 +2239,27 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           <button
             type="button"
             data-testid="connect-capture-btn"
-            onClick={() => startPhysicalCapture(selectedDeviceId || undefined)}
+            onClick={() => {
+              if (hasSignal) {
+                stopPhysicalStream();
+              } else {
+                void startPhysicalCapture(selectedDeviceId || undefined);
+              }
+            }}
             disabled={isReconnecting}
+            title={
+              hasSignal
+                ? 'Parar captura e voltar para a tela inicial do CapiView'
+                : 'Iniciar captura de vídeo e áudio da placa selecionada'
+            }
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
               hasSignal
-                ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-300'
+                ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-300 hover:bg-rose-500/15 hover:border-rose-500/35 hover:text-rose-200'
                 : 'bg-[#090C11] border-white/[0.1] text-zinc-200 hover:bg-zinc-800'
             }`}
           >
             <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{hasSignal ? 'Placa Conectada' : 'Conectar Placa'}</span>
+            <span>{hasSignal ? 'Desconectar Placa' : 'Conectar Placa'}</span>
           </button>
 
           <button
@@ -2283,8 +2287,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               }
               value={selectedDeviceId}
               onChange={(e) => {
-                setSelectedDeviceId(e.target.value);
-                startPhysicalCapture(e.target.value);
+                const nextId = e.target.value;
+                setSelectedDeviceId(nextId);
+                if (hasSignal) {
+                  void startPhysicalCapture(nextId);
+                }
               }}
               className="bg-[#090C11] border border-white/[0.08] rounded-md px-2 py-1 text-xs text-zinc-200 max-w-[175px] 2xl:max-w-[230px] truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
             >
