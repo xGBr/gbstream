@@ -8,14 +8,21 @@ import {
   buildTauriBroadcastPayload,
   calculateGoalProgress,
   clampOverlayPosition,
+  clampTrimRange,
   classifyPerformanceLoad,
+  computeAudioMeterLevel,
+  computeCroppedSourceRect,
+  computeFacecamRect,
   detectHdrCompatibility,
   detectNativeDisplayResolution,
   estimateRecordingSizeMb,
   evaluateAudioCapturePlan,
   evaluateFrameGenPlan,
+  findHotkeyConflict,
   formatAudioSampleRate,
+  formatCaptureDeviceLabel,
   formatChannelLayoutLabel,
+  formatHotkeyFromEvent,
   formatMemoryGb,
   formatStreamerAlertText,
   formatUptime,
@@ -24,11 +31,14 @@ import {
   isVirtualAudioCableDevice,
   mapPointerToCanvasPercent,
   maskStreamKey,
+  matchHotkeyEvent,
   normalizeAudioCapabilities,
   parseRtmpEndpoint,
   pickPreferredVirtualOutput,
+  renameGalleryFileName,
   resolveCanvasDimensions,
   resolveOverlayTokens,
+  resolvePreferredCaptureDeviceId,
   snapRefreshRateHz,
   upsertStreamerOverlayLayer,
   validateBroadcastTargets,
@@ -67,7 +77,7 @@ test('clampOverlayPosition keeps coordinates inside safe bounds', () => {
 
 test('validateRecordingConfig validates directory, filename, and bitrate bounds', () => {
   const validConfig: RecordingConfig = {
-    outputDir: 'C:\\Videos\\ARACAST',
+    outputDir: 'C:\\Videos\\CapiView',
     format: 'mkv',
     filenamePattern: 'HD60_{data}_{hora}',
     qualityPreset: 'high_bitrate',
@@ -314,7 +324,7 @@ test('validateBroadcastTargets and buildTauriBroadcastPayload enforce target rea
     platforms: [activePlatform],
     broadcastConfig,
     recordingConfig: {
-      outputDir: 'C:\\Videos\\ARACAST',
+      outputDir: 'C:\\Videos\\CapiView',
       format: 'mkv',
       filenamePattern: 'Live_{data}',
       qualityPreset: 'high_bitrate',
@@ -534,6 +544,171 @@ test('isAppInStandby returns true only when capture signal, recording, and live 
   );
 });
 
+test('classifyPerformanceLoad avoids false overload alerts when CPU/RAM are low or in standby', () => {
+  // Standby com rAF baixo (ex: janela minimizada / aba em segundo plano) não deve acusar sobrecarga
+  const standbyLowFps = classifyPerformanceLoad({
+    cpuPercent: 12,
+    memoryPercent: 28,
+    renderFps: 2,
+    targetFps: 60,
+    monitorFps: 60,
+    isCaptureActive: false,
+  });
+  assert.equal(standbyLowFps.level, 'normal');
 
+  // Target 144fps num monitor 60Hz renderizando a 60fps reais não deve acusar sobrecarga
+  const monitorCapped = classifyPerformanceLoad({
+    cpuPercent: 18,
+    memoryPercent: 32,
+    renderFps: 60,
+    targetFps: 144,
+    monitorFps: 60,
+    isCaptureActive: true,
+  });
+  assert.equal(monitorCapped.level, 'normal');
 
+  // Queda severa de FPS com CPU e RAM baixos informa "FPS Limitado" em vez de "Sobrecarregado"
+  const activeLowResources = classifyPerformanceLoad({
+    cpuPercent: 14,
+    memoryPercent: 25,
+    renderFps: 25,
+    targetFps: 60,
+    monitorFps: 60,
+    isCaptureActive: true,
+  });
+  assert.equal(activeLowResources.level, 'elevated');
+  assert.equal(activeLowResources.label, 'FPS Limitado');
+
+  // Queda severa de FPS combinada com carga real de CPU/RAM acusa Sobrecarregado
+  const realOverload = classifyPerformanceLoad({
+    cpuPercent: 68,
+    memoryPercent: 64,
+    renderFps: 28,
+    targetFps: 60,
+    monitorFps: 60,
+    isCaptureActive: true,
+  });
+  assert.equal(realOverload.level, 'overloaded');
+});
+
+test('formatCaptureDeviceLabel strips USB hex IDs and resolvePreferredCaptureDeviceId prioritizes capture cards', () => {
+  assert.equal(
+    formatCaptureDeviceLabel('Game Capture HD60 S+ (0fd9:006a)', 0),
+    'Game Capture HD60 S+'
+  );
+  assert.equal(
+    formatCaptureDeviceLabel('  USB3.0 Capture Video (345f:2131)  ', 1),
+    'USB3.0 Capture Video'
+  );
+  assert.equal(formatCaptureDeviceLabel('', 0), 'Placa / Vídeo USB 1');
+
+  const devices = [
+    { deviceId: 'cam-1', label: 'Integrated Webcam' },
+    { deviceId: 'cap-1', label: 'Elgato Game Capture HD60 S+' },
+  ];
+  assert.equal(resolvePreferredCaptureDeviceId(devices), 'cap-1');
+  assert.equal(resolvePreferredCaptureDeviceId(devices, 'cam-1'), 'cam-1');
+  // Quando o deviceId muda após reset USB, reencontra a placa pelo nome
+  assert.equal(
+    resolvePreferredCaptureDeviceId(
+      [
+        { deviceId: 'cam-1', label: 'Integrated Webcam' },
+        { deviceId: 'cap-new-usb-id', label: 'Elgato Game Capture HD60 S+' },
+      ],
+      'cap-old-usb-id',
+      'Elgato Game Capture HD60 S+'
+    ),
+    'cap-new-usb-id'
+  );
+});
+
+test('computeCroppedSourceRect and computeFacecamRect compute safe video geometry', () => {
+  const noCrop = computeCroppedSourceRect(1920, 1080, {
+    topPercent: 0,
+    bottomPercent: 0,
+    leftPercent: 0,
+    rightPercent: 0,
+  });
+  assert.deepEqual(noCrop, { sx: 0, sy: 0, sw: 1920, sh: 1080, hasCrop: false });
+
+  const overscan = computeCroppedSourceRect(1920, 1080, {
+    topPercent: 5,
+    bottomPercent: 5,
+    leftPercent: 10,
+    rightPercent: 10,
+  });
+  assert.equal(overscan.hasCrop, true);
+  assert.equal(overscan.sx, 192);
+  assert.equal(overscan.sy, 54);
+  assert.equal(overscan.sw, 1536);
+  assert.equal(overscan.sh, 972);
+
+  const cam = computeFacecamRect(1280, 720, 1920, 1080, {
+    enabled: true,
+    deviceId: 'cam-1',
+    corner: 'bottom-right',
+    sizePercent: 25,
+    borderRadiusPx: 16,
+    mirror: true,
+    borderColor: '#F59E0B',
+  });
+  assert.equal(cam.width, 320);
+  assert.equal(cam.height, 180);
+  assert.ok(cam.x > 900 && cam.y > 500);
+  assert.equal(cam.radius, 16);
+});
+
+test('computeAudioMeterLevel calculates silence, nominal level, and clipping accurately', () => {
+  const silence = computeAudioMeterLevel(new Float32Array([0, 0, 0, 0]));
+  assert.equal(silence.peakPct, 0);
+  assert.equal(silence.db, -60);
+  assert.equal(silence.clipping, false);
+
+  const hot = computeAudioMeterLevel(new Float32Array([0.5, -0.98, 0.4, -0.5]));
+  assert.equal(hot.clipping, true);
+  assert.ok(hot.peakPct >= 95);
+  assert.ok(hot.db > -1);
+});
+
+test('hotkey formatting, matching, and conflict detection work cleanly', () => {
+  assert.equal(formatHotkeyFromEvent({ key: 'r', altKey: true }), 'Alt+R');
+  assert.equal(formatHotkeyFromEvent({ key: 'm', altKey: true, shiftKey: true }), 'Alt+Shift+M');
+  assert.equal(formatHotkeyFromEvent({ key: 'F9' }), 'F9');
+  assert.equal(formatHotkeyFromEvent({ key: 'a' }), null); // Requires modifier for letters
+  assert.equal(matchHotkeyEvent('Alt+R', { key: 'R', altKey: true }), true);
+  assert.equal(matchHotkeyEvent('Alt+R', { key: 'r', ctrlKey: true }), false);
+
+  const conflict = findHotkeyConflict(
+    {
+      toggleRecording: 'Alt+R',
+      saveReplayClip: 'Alt+C',
+      takeScreenshot: 'Alt+S',
+      toggleHdmiMute: 'Alt+M',
+      toggleMicMute: 'Alt+Shift+M',
+      forceReconnect: 'Alt+K',
+      toggleFullscreen: 'Alt+F',
+    },
+    'takeScreenshot',
+    'Alt+R'
+  );
+  assert.equal(conflict, 'toggleRecording');
+});
+
+test('renameGalleryFileName preserves extension and clampTrimRange enforces safe clip bounds', () => {
+  assert.equal(
+    renameGalleryFileName('CapiView_Replay_30s.webm', 'Boss Final Zelda'),
+    'Boss_Final_Zelda.webm'
+  );
+  assert.equal(
+    renameGalleryFileName('shot.png', 'capa/teste*.png'),
+    'capateste.png'
+  );
+
+  const range = clampTrimRange(2, 12, 30);
+  assert.deepEqual(range, { startSec: 2, endSec: 12, clippedDurationSec: 10 });
+
+  const inverted = clampTrimRange(20, 10, 30);
+  assert.equal(inverted.startSec, 20);
+  assert.equal(inverted.endSec, 20.5);
+});
 

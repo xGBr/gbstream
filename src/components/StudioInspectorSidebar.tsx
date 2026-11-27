@@ -1,31 +1,45 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  Camera,
   Cpu,
+  Crop,
   Eye,
   EyeOff,
+  Gamepad2,
   Gauge,
   HardDrive,
   Headphones,
+  Keyboard,
   Layers,
   Monitor,
   PanelRightClose,
+  Plus,
   RotateCcw,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import type {
   AudioChannelLayout,
   AudioHardwareCapabilities,
+  AudioLimiterConfig,
+  AudioMeterLevels,
   AudioQualityConfig,
   CapturePixelFormat,
   CaptureProfile,
+  ConsoleGameProfile,
+  FacecamConfig,
+  FacecamCorner,
   FrameGenConfig,
   FrameGenMethod,
   FrameGenMultiplier,
+  HotkeyActionId,
+  HotkeyBindings,
   ImageAdjustmentConfig,
   ImagePresetId,
   RecordingFormat,
@@ -34,18 +48,22 @@ import type {
   StudioEnhancementsConfig,
   StudioInspectorTab,
   SystemPerformanceMetrics,
+  VideoCropConfig,
   VideoFitMode,
 } from '../types/studio';
 import {
   DEFAULT_FRAME_GEN_CONFIG,
   DEFAULT_IMAGE_CONFIG,
   DEFAULT_STUDIO_ENHANCEMENTS,
+  HOTKEY_ACTION_LABELS,
   IMAGE_PRESET_OPTIONS,
 } from '../utils/defaultState';
 import {
   classifyPerformanceLoad,
   evaluateAudioCapturePlan,
   evaluateFrameGenPlan,
+  findHotkeyConflict,
+  formatHotkeyFromEvent,
   formatMemoryGb,
 } from '../utils/studioLogic';
 
@@ -103,8 +121,40 @@ interface StudioInspectorSidebarProps {
   monitorFps: number;
   isRecording: boolean;
   isStreamingLive: boolean;
+  hasCaptureSignal: boolean;
   perfOverlayVisible: boolean;
   onTogglePerfOverlay: () => void;
+
+  // Perfis por Console / Jogo
+  consoleProfiles: ConsoleGameProfile[];
+  activeConsoleProfileId: string | null;
+  onApplyConsoleProfile: (profileId: string) => void;
+  onSaveConsoleProfile: (name: string) => void;
+  onDeleteConsoleProfile: (profileId: string) => void;
+  onResetConsoleProfiles: () => void;
+
+  // Recorte (Crop / Overscan)
+  cropConfig: VideoCropConfig;
+  onUpdateCropConfig: (patch: Partial<VideoCropConfig>) => void;
+  onResetCropConfig: () => void;
+
+  // VU Meter & Limiter
+  audioLimiterConfig: AudioLimiterConfig;
+  audioMeterLevels: AudioMeterLevels;
+  onUpdateAudioLimiter: (patch: Partial<AudioLimiterConfig>) => void;
+  onResetAudioLimiter: () => void;
+
+  // Facecam PiP
+  facecamConfig: FacecamConfig;
+  facecamStatus: string | null;
+  videoDevices: Array<{ deviceId: string; label: string }>;
+  onUpdateFacecam: (patch: Partial<FacecamConfig>) => void;
+  onResetFacecam: () => void;
+
+  // Atalhos Globais (Hotkeys)
+  hotkeyBindings: HotkeyBindings;
+  onUpdateHotkey: (action: HotkeyActionId, binding: string) => void;
+  onResetHotkeys: () => void;
 }
 
 const INSPECTOR_TABS: Array<{ id: StudioInspectorTab; label: string }> = [
@@ -138,11 +188,11 @@ const SwitchControl: React.FC<SwitchControlProps> = ({
     data-testid={testId}
     disabled={disabled}
     onClick={onChange}
-    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
       disabled
         ? 'bg-zinc-800 opacity-50 cursor-not-allowed'
         : checked
-        ? 'bg-sky-500 cursor-pointer'
+        ? 'bg-amber-500 cursor-pointer'
         : 'bg-zinc-700 hover:bg-zinc-600 cursor-pointer'
     }`}
   >
@@ -233,9 +283,66 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   monitorFps,
   isRecording,
   isStreamingLive,
+  hasCaptureSignal,
   perfOverlayVisible,
   onTogglePerfOverlay,
+  consoleProfiles,
+  activeConsoleProfileId,
+  onApplyConsoleProfile,
+  onSaveConsoleProfile,
+  onDeleteConsoleProfile,
+  onResetConsoleProfiles,
+  cropConfig,
+  onUpdateCropConfig,
+  onResetCropConfig,
+  audioLimiterConfig,
+  audioMeterLevels,
+  onUpdateAudioLimiter,
+  onResetAudioLimiter,
+  facecamConfig,
+  facecamStatus,
+  videoDevices,
+  onUpdateFacecam,
+  onResetFacecam,
+  hotkeyBindings,
+  onUpdateHotkey,
+  onResetHotkeys,
 }) => {
+  const [newProfileName, setNewProfileName] = useState('');
+  const [recordingHotkeyAction, setRecordingHotkeyAction] = useState<HotkeyActionId | null>(null);
+  const [hotkeyNotice, setHotkeyNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!recordingHotkeyAction) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        setRecordingHotkeyAction(null);
+        setHotkeyNotice(null);
+        return;
+      }
+      const formatted = formatHotkeyFromEvent(e);
+      if (!formatted) {
+        setHotkeyNotice('Use Alt/Ctrl/Shift + tecla ou F1–F12.');
+        return;
+      }
+      const conflict = findHotkeyConflict(hotkeyBindings, recordingHotkeyAction, formatted);
+      if (conflict) {
+        const conflictMeta = HOTKEY_ACTION_LABELS.find((h) => h.id === conflict);
+        setHotkeyNotice(
+          `Atalho ${formatted} já está em uso por "${conflictMeta?.label ?? conflict}".`
+        );
+        return;
+      }
+      onUpdateHotkey(recordingHotkeyAction, formatted);
+      setRecordingHotkeyAction(null);
+      setHotkeyNotice(null);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [recordingHotkeyAction, hotkeyBindings, onUpdateHotkey]);
+
   const frameGenPlan = useMemo(
     () => evaluateFrameGenPlan(frameGenConfig, sourceFps, monitorFps),
     [frameGenConfig, sourceFps, monitorFps]
@@ -246,11 +353,22 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
     [audioQuality, audioCapabilities, recordingFormat]
   );
 
+  const isCaptureActive = hasCaptureSignal || isRecording || isStreamingLive;
+  const effectivePreviewTargetFps = Math.max(
+    1,
+    Math.min(
+      frameGenConfig.enabled ? frameGenPlan.outputFps : sourceFps,
+      monitorFps || sourceFps
+    )
+  );
+
   const load = classifyPerformanceLoad({
     cpuPercent: metrics.cpuPercent,
     memoryPercent: metrics.memoryPercent,
     renderFps: metrics.renderFps,
     targetFps: sourceFps,
+    monitorFps,
+    isCaptureActive,
   });
 
   const badgeTone =
@@ -302,10 +420,10 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
     <aside
       aria-label="Painel lateral de ajustes e telemetria do Studio"
       data-testid="studio-telemetry-sidebar"
-      className="w-full lg:w-[348px] shrink-0 bg-[#10151E] border-t lg:border-t-0 lg:border-l border-white/[0.08] flex flex-col min-h-0"
+      className="w-full lg:w-[348px] shrink-0 bg-[#0D121B] border-t lg:border-t-0 lg:border-l border-white/[0.08] flex flex-col min-h-0"
     >
       {/* Abas superiores do Inspetor (Qualidade | Frame Gen | Cor | Áudio | Tela) */}
-      <div className="h-11 px-2.5 border-b border-white/[0.08] flex items-center justify-between gap-1 shrink-0 bg-[#0D121A]">
+      <div className="h-11 px-2.5 border-b border-white/[0.08] flex items-center justify-between gap-1 shrink-0 bg-[#0B0F17]">
         <div
           role="tablist"
           aria-label="Seções do painel do Studio"
@@ -331,7 +449,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-1.5 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-sky-400 via-emerald-400 to-amber-400"
+                    className="absolute inset-x-1.5 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-orange-500"
                   />
                 )}
               </button>
@@ -426,7 +544,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 <div className="rounded-lg bg-[#090C11] border border-white/[0.08] px-2.5 py-2 text-[11px] text-zinc-400 leading-relaxed">
                   {frameGenConfig.method === 'optical_flow_gpu'
                     ? 'No modo navegador, o preview usa interpolação temporal como fallback. Fluxo óptico NVOF/FSR3/RIFE exige pipeline GPU nativo no app Desktop.'
-                    : 'Dica: deixe o ARACAST em janela sem borda ou Tela Cheia e aplique o LSFG do Lossless Scaling diretamente sobre a janela de captura.'}
+                    : 'Dica: deixe o CapiView em janela sem borda ou Tela Cheia e aplique o LSFG do Lossless Scaling diretamente sobre a janela de captura.'}
                 </div>
               )}
             </div>
@@ -650,6 +768,100 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
         {/* ================= ABA: QUALIDADE ================= */}
         {activeTab === 'quality' && (
           <div className="space-y-4" data-testid="inspector-panel-quality">
+            {/* Perfis por Console / Jogo (Auto-Switch 1 clique) */}
+            <div
+              data-testid="console-profiles-section"
+              className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Gamepad2
+                    className="w-3.5 h-3.5 text-amber-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <h2 className="text-xs font-semibold text-zinc-100">
+                    Perfis por Console / Jogo
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  data-testid="reset-console-profiles-btn"
+                  onClick={onResetConsoleProfiles}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>Redefinir</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-1.5">
+                {consoleProfiles.map((prof) => {
+                  const active = activeConsoleProfileId === prof.id;
+                  return (
+                    <div
+                      key={prof.id}
+                      className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 transition-colors ${
+                        active
+                          ? 'bg-amber-500/12 border-amber-400/50 text-amber-100'
+                          : 'bg-[#090C11] border-white/[0.06] text-zinc-300 hover:border-white/20'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        data-testid={`console-profile-btn-${prof.id}`}
+                        onClick={() => onApplyConsoleProfile(prof.id)}
+                        className="flex-1 min-w-0 text-left flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <span className="text-xs font-medium truncate">{prof.name}</span>
+                        <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                          {prof.tag}
+                        </span>
+                      </button>
+                      {!prof.builtIn && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteConsoleProfile(prof.id)}
+                          aria-label={`Remover perfil ${prof.name}`}
+                          className="p-1 rounded text-zinc-500 hover:text-rose-400 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = newProfileName.trim();
+                  if (!trimmed) return;
+                  onSaveConsoleProfile(trimmed);
+                  setNewProfileName('');
+                }}
+                className="flex items-center gap-1.5 pt-1"
+              >
+                <input
+                  type="text"
+                  data-testid="new-console-profile-input"
+                  value={newProfileName}
+                  onChange={(e) => setNewProfileName(e.target.value)}
+                  placeholder="Novo perfil (ex: PS5, Zelda)..."
+                  className="flex-1 min-w-0 bg-[#090C11] border border-white/[0.08] rounded-md px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
+                />
+                <button
+                  type="submit"
+                  data-testid="save-console-profile-btn"
+                  disabled={!newProfileName.trim()}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-500/15 border border-amber-400/40 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40 cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3 h-3" aria-hidden="true" />
+                  <span>Salvar</span>
+                </button>
+              </form>
+            </div>
+
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles
@@ -818,6 +1030,107 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Recorte Fino (Crop / Overscan) */}
+            <div
+              data-testid="video-crop-section"
+              className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+                  <Crop className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
+                  Recorte / Overscan
+                </span>
+                <button
+                  type="button"
+                  data-testid="reset-crop-btn"
+                  onClick={onResetCropConfig}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>Zerar</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateCropConfig({
+                      topPercent: 0,
+                      bottomPercent: 0,
+                      leftPercent: 0,
+                      rightPercent: 0,
+                    })
+                  }
+                  className="py-1 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white hover:border-cyan-400/40 cursor-pointer"
+                >
+                  Sem Recorte
+                </button>
+                <button
+                  type="button"
+                  data-testid="crop-preset-overscan"
+                  onClick={() =>
+                    onUpdateCropConfig({
+                      topPercent: 2,
+                      bottomPercent: 2,
+                      leftPercent: 2,
+                      rightPercent: 2,
+                    })
+                  }
+                  className="py-1 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white hover:border-cyan-400/40 cursor-pointer"
+                >
+                  Overscan 2%
+                </button>
+                <button
+                  type="button"
+                  data-testid="crop-preset-retro43"
+                  onClick={() =>
+                    onUpdateCropConfig({
+                      topPercent: 1,
+                      bottomPercent: 1,
+                      leftPercent: 12,
+                      rightPercent: 12,
+                    })
+                  }
+                  className="py-1 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white hover:border-cyan-400/40 cursor-pointer"
+                >
+                  Retrô 4:3
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                {(
+                  [
+                    { key: 'topPercent', label: 'Topo' },
+                    { key: 'bottomPercent', label: 'Base' },
+                    { key: 'leftPercent', label: 'Esquerda' },
+                    { key: 'rightPercent', label: 'Direita' },
+                  ] as const
+                ).map((side) => (
+                  <label key={side.key} className="block space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-zinc-400">{side.label}</span>
+                      <span className="font-mono text-cyan-300">
+                        {cropConfig[side.key]}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label={`Recorte ${side.label}`}
+                      min={0}
+                      max={25}
+                      step={1}
+                      value={cropConfig[side.key]}
+                      onChange={(e) =>
+                        onUpdateCropConfig({ [side.key]: Number(e.target.value) })
+                      }
+                      className="w-full accent-cyan-400 cursor-pointer"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
@@ -982,6 +1295,131 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
         {/* ================= ABA: ÁUDIO ================= */}
         {activeTab === 'audio' && (
           <div className="space-y-4" data-testid="inspector-panel-audio">
+            {/* Medidor de Áudio (VU Meter) + Compressor/Limiter */}
+            <div
+              data-testid="audio-vu-limiter-section"
+              className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+                  <ShieldCheck
+                    className="w-3.5 h-3.5 text-emerald-400"
+                    aria-hidden="true"
+                  />
+                  VU Meter &amp; Limiter
+                </span>
+                <button
+                  type="button"
+                  data-testid="reset-audio-limiter-btn"
+                  onClick={onResetAudioLimiter}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>Redefinir</span>
+                </button>
+              </div>
+
+              {/* Barra VU HDMI */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-mono">
+                  <span className="text-zinc-300">HDMI / Placa</span>
+                  <span className={audioMeterLevels.hdmiClipping ? 'text-rose-400 font-bold' : 'text-zinc-400'}>
+                    {audioMeterLevels.hdmiClipping ? 'CLIP · ' : ''}
+                    {audioMeterLevels.hdmiDb.toFixed(1)} dB
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-zinc-900 border border-white/[0.06] overflow-hidden">
+                  <div
+                    data-testid="vu-meter-hdmi-bar"
+                    style={{ width: `${audioMeterLevels.hdmiPeakPct}%` }}
+                    className={`h-full transition-[width] duration-75 ${
+                      audioMeterLevels.hdmiClipping
+                        ? 'bg-rose-500'
+                        : audioMeterLevels.hdmiPeakPct > 78
+                        ? 'bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500'
+                        : 'bg-gradient-to-r from-emerald-400 to-cyan-400'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              {/* Barra VU Mic */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-mono">
+                  <span className="text-zinc-300">Microfone</span>
+                  <span className={audioMeterLevels.micClipping ? 'text-rose-400 font-bold' : 'text-zinc-400'}>
+                    {audioMeterLevels.micClipping ? 'CLIP · ' : ''}
+                    {audioMeterLevels.micDb.toFixed(1)} dB
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-zinc-900 border border-white/[0.06] overflow-hidden">
+                  <div
+                    data-testid="vu-meter-mic-bar"
+                    style={{ width: `${audioMeterLevels.micPeakPct}%` }}
+                    className={`h-full transition-[width] duration-75 ${
+                      audioMeterLevels.micClipping
+                        ? 'bg-rose-500'
+                        : 'bg-gradient-to-r from-sky-400 to-amber-400'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              <div className="pt-1 border-t border-white/[0.06] space-y-2">
+                <ToggleRow
+                  title="Compressor / Limiter Suave"
+                  description="Evita estouro de áudio em explosões ou gritos durante a live e gravação."
+                  checked={audioLimiterConfig.enabled}
+                  onChange={() =>
+                    onUpdateAudioLimiter({ enabled: !audioLimiterConfig.enabled })
+                  }
+                  testId="toggle-audio-limiter"
+                />
+
+                {audioLimiterConfig.enabled && (
+                  <>
+                    <label className="block space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-zinc-400">Limite (Threshold)</span>
+                        <span className="font-mono text-amber-300">
+                          {audioLimiterConfig.thresholdDb} dB
+                          {audioMeterLevels.limiterReductionDb > 0.2
+                            ? ` (GR -${audioMeterLevels.limiterReductionDb} dB)`
+                            : ''}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Limite do compressor em decibéis"
+                        min={-20}
+                        max={-1}
+                        step={1}
+                        value={audioLimiterConfig.thresholdDb}
+                        onChange={(e) =>
+                          onUpdateAudioLimiter({
+                            thresholdDb: Number(e.target.value),
+                          })
+                        }
+                        className="w-full accent-amber-400 cursor-pointer"
+                      />
+                    </label>
+
+                    <label className="flex items-center justify-between gap-2 text-[11px] text-zinc-300 cursor-pointer">
+                      <span>Aplicar também no Microfone</span>
+                      <input
+                        type="checkbox"
+                        checked={audioLimiterConfig.applyToMic}
+                        onChange={(e) =>
+                          onUpdateAudioLimiter({ applyToMic: e.target.checked })
+                        }
+                        className="w-3.5 h-3.5 accent-amber-400 cursor-pointer"
+                      />
+                    </label>
+                  </>
+                )}
+              </div>
+            </div>
+
             <div className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
@@ -1273,6 +1711,228 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
               />
             </div>
 
+            {/* Facecam Picture-in-Picture */}
+            <div
+              data-testid="facecam-pip-section"
+              className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+                  <Camera className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                  Facecam (Picture-in-Picture)
+                </span>
+                <button
+                  type="button"
+                  data-testid="reset-facecam-btn"
+                  onClick={onResetFacecam}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>Redefinir</span>
+                </button>
+              </div>
+
+              <ToggleRow
+                title="Ativar Câmera sobre o Vídeo"
+                description="Sobrepõe sua webcam em um canto da captura com bordas arredondadas."
+                checked={facecamConfig.enabled}
+                onChange={() =>
+                  onUpdateFacecam({ enabled: !facecamConfig.enabled })
+                }
+                testId="toggle-facecam-pip"
+              />
+
+              {facecamConfig.enabled && (
+                <div className="space-y-2.5 pt-1 border-t border-white/[0.06]">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-zinc-400">Dispositivo de Webcam</span>
+                    <select
+                      aria-label="Selecionar webcam da Facecam"
+                      value={facecamConfig.deviceId}
+                      onChange={(e) => onUpdateFacecam({ deviceId: e.target.value })}
+                      className="w-full bg-[#090C11] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-zinc-100 cursor-pointer"
+                    >
+                      <option value="">Webcam Padrão do Sistema</option>
+                      {videoDevices.map((dev) => (
+                        <option key={dev.deviceId} value={dev.deviceId}>
+                          {dev.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-zinc-400">Posição (Canto)</span>
+                    <div className="grid grid-cols-2 gap-1">
+                      {(
+                        [
+                          { id: 'top-left', label: 'Superior Esq.' },
+                          { id: 'top-right', label: 'Superior Dir.' },
+                          { id: 'bottom-left', label: 'Inferior Esq.' },
+                          { id: 'bottom-right', label: 'Inferior Dir.' },
+                        ] as Array<{ id: FacecamCorner; label: string }>
+                      ).map((pos) => (
+                        <button
+                          key={pos.id}
+                          type="button"
+                          onClick={() => onUpdateFacecam({ corner: pos.id })}
+                          className={`py-1 rounded text-[10px] font-medium border cursor-pointer ${
+                            facecamConfig.corner === pos.id
+                              ? 'bg-amber-500/15 border-amber-400/50 text-amber-200'
+                              : 'bg-[#090C11] border-white/[0.06] text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          {pos.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block space-y-1">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="text-zinc-400">Tamanho</span>
+                        <span className="font-mono text-zinc-200">
+                          {facecamConfig.sizePercent}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Tamanho da Facecam"
+                        min={14}
+                        max={38}
+                        step={2}
+                        value={facecamConfig.sizePercent}
+                        onChange={(e) =>
+                          onUpdateFacecam({ sizePercent: Number(e.target.value) })
+                        }
+                        className="w-full accent-amber-400 cursor-pointer"
+                      />
+                    </label>
+
+                    <label className="block space-y-1">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="text-zinc-400">Cantos</span>
+                        <span className="font-mono text-zinc-200">
+                          {facecamConfig.borderRadiusPx}px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Arredondamento da Facecam"
+                        min={0}
+                        max={32}
+                        step={2}
+                        value={facecamConfig.borderRadiusPx}
+                        onChange={(e) =>
+                          onUpdateFacecam({ borderRadiusPx: Number(e.target.value) })
+                        }
+                        className="w-full accent-amber-400 cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={facecamConfig.mirror}
+                        onChange={(e) => onUpdateFacecam({ mirror: e.target.checked })}
+                        className="w-3.5 h-3.5 accent-amber-400 cursor-pointer"
+                      />
+                      <span>Espelhar câmera</span>
+                    </label>
+
+                    <div className="flex items-center gap-1">
+                      {['#F59E0B', '#06B6D4', '#22C55E', '#F4F4F5'].map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => onUpdateFacecam({ borderColor: hex })}
+                          aria-label={`Cor da borda ${hex}`}
+                          style={{ backgroundColor: hex }}
+                          className={`w-4 h-4 rounded-full border cursor-pointer ${
+                            facecamConfig.borderColor === hex
+                              ? 'border-white scale-110'
+                              : 'border-black/50 opacity-75'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  {facecamStatus && (
+                    <p className="text-[10px] text-zinc-400 leading-relaxed">
+                      {facecamStatus}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Atalhos Globais de Teclado (Hotkeys) */}
+            <div
+              data-testid="hotkeys-section"
+              className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+                  <Keyboard className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
+                  Atalhos de Teclado
+                </span>
+                <button
+                  type="button"
+                  data-testid="reset-hotkeys-btn"
+                  onClick={() => {
+                    setRecordingHotkeyAction(null);
+                    setHotkeyNotice(null);
+                    onResetHotkeys();
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>Redefinir</span>
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                {HOTKEY_ACTION_LABELS.map((item) => {
+                  const isListening = recordingHotkeyAction === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 text-[11px]"
+                    >
+                      <span className="text-zinc-300 truncate" title={item.description}>
+                        {item.label}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid={`hotkey-btn-${item.id}`}
+                        onClick={() => {
+                          setHotkeyNotice(null);
+                          setRecordingHotkeyAction(isListening ? null : item.id);
+                        }}
+                        className={`px-2 py-0.5 rounded font-mono text-[10px] border transition-colors shrink-0 cursor-pointer ${
+                          isListening
+                            ? 'bg-amber-500/20 border-amber-400 text-amber-200 animate-pulse'
+                            : 'bg-[#090C11] border-white/[0.1] text-zinc-200 hover:border-cyan-400/50'
+                        }`}
+                      >
+                        {isListening ? 'Pressione...' : hotkeyBindings[item.id]}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {hotkeyNotice && (
+                <p className="text-[10px] text-amber-300 leading-snug">
+                  {hotkeyNotice}
+                </p>
+              )}
+            </div>
+
             {/* Telemetria Completa do Sistema */}
             <div className="space-y-2.5 border-t border-white/[0.08] pt-3">
               <div className="flex items-center justify-between gap-2">
@@ -1421,7 +2081,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                     Renderização
                   </span>
                   <span className="text-xs font-mono tabular-nums text-zinc-200">
-                    {metrics.renderFps} / {frameGenConfig.enabled ? frameGenPlan.outputFps : sourceFps} fps
+                    {metrics.renderFps} / {effectivePreviewTargetFps} fps
                   </span>
                 </div>
 
@@ -1433,13 +2093,24 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                  <span>Origem</span>
+                  <span className="font-mono text-zinc-300">
+                    {metrics.source === 'host'
+                      ? 'Sistema (CPU/RAM reais)'
+                      : 'Navegador (estimativa)'}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] text-zinc-400">
                   <span>Atividade</span>
                   <span className="font-mono text-zinc-300">
                     {isStreamingLive
                       ? 'Live + Captura'
                       : isRecording
                       ? 'Gravando'
-                      : 'Monitorando'}
+                      : hasCaptureSignal
+                      ? 'Capturando vídeo'
+                      : 'Em espera'}
                   </span>
                 </div>
               </section>

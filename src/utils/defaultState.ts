@@ -1,10 +1,16 @@
 import type {
   AudioHardwareCapabilities,
+  AudioLimiterConfig,
+  AudioMeterLevels,
   AudioQualityConfig,
   CaptureProfile,
   ChatAlertConfig,
+  ConsoleGameProfile,
   DonationGoalConfig,
+  FacecamConfig,
   FrameGenConfig,
+  HotkeyActionId,
+  HotkeyBindings,
   ImageAdjustmentConfig,
   ImagePresetId,
   MicInputConfig,
@@ -15,6 +21,7 @@ import type {
   StreamPlatformId,
   StudioEnhancementsConfig,
   TextOverlay,
+  VideoCropConfig,
 } from '../types/studio';
 
 export const DEFAULT_CAPTURE_PROFILE: CaptureProfile = {
@@ -192,9 +199,9 @@ export const DEFAULT_STREAMER_ALERTS: StreamerAlertEvent[] = [
 ];
 
 export const DEFAULT_RECORDING_CONFIG: RecordingConfig = {
-  outputDir: 'C:\\Users\\Gabriel\\Videos\\ARACAST',
+  outputDir: 'C:\\Users\\Gabriel\\Videos\\CapiView',
   format: 'mkv',
-  filenamePattern: 'ARACAST_{data}_{hora}',
+  filenamePattern: 'CapiView_{data}_{hora}',
   qualityPreset: 'high_bitrate',
   bitrateKbps: 16000,
   splitAudioTracks: true,
@@ -338,7 +345,7 @@ export const DEFAULT_STREAM_PLATFORMS: StreamPlatformConfig[] = [
     rtmpUrl: 'rtmps://fa723fc1b171.global-contribute.live-video.net/app',
     streamKey: '',
     channelHandle: '',
-    streamTitle: 'Transmissão ao Vivo · ARACAST',
+    streamTitle: 'Transmissão ao Vivo · CapiView',
     category: 'Games',
     clientId: '',
     accessToken: '',
@@ -351,7 +358,7 @@ export const DEFAULT_STREAM_PLATFORMS: StreamPlatformConfig[] = [
     rtmpUrl: '',
     streamKey: '',
     channelHandle: '',
-    streamTitle: 'Gameplay ao Vivo · ARACAST',
+    streamTitle: 'Gameplay ao Vivo · CapiView',
     category: 'Gaming',
     clientId: '',
     accessToken: '',
@@ -402,5 +409,162 @@ export const DEFAULT_AUDIO_CAPABILITIES: AudioHardwareCapabilities = {
   source: 'none',
 };
 
+export const DEFAULT_VIDEO_CROP_CONFIG: VideoCropConfig = {
+  topPercent: 0,
+  bottomPercent: 0,
+  leftPercent: 0,
+  rightPercent: 0,
+};
 
+export const DEFAULT_FACECAM_CONFIG: FacecamConfig = {
+  enabled: false,
+  deviceId: '',
+  corner: 'bottom-right',
+  sizePercent: 22,
+  borderRadiusPx: 14,
+  mirror: true,
+  borderColor: '#F59E0B',
+};
 
+export const DEFAULT_AUDIO_LIMITER_CONFIG: AudioLimiterConfig = {
+  enabled: true,
+  thresholdDb: -6,
+  applyToMic: true,
+};
+
+export const INITIAL_AUDIO_METER_LEVELS: AudioMeterLevels = {
+  hdmiPeakPct: 0,
+  hdmiDb: -60,
+  hdmiClipping: false,
+  micPeakPct: 0,
+  micDb: -60,
+  micClipping: false,
+  limiterReductionDb: 0,
+  active: false,
+};
+
+export const DEFAULT_HOTKEY_BINDINGS: HotkeyBindings = {
+  toggleRecording: 'Alt+R',
+  saveReplayClip: 'Alt+C',
+  takeScreenshot: 'Alt+S',
+  toggleHdmiMute: 'Alt+M',
+  toggleMicMute: 'Alt+Shift+M',
+  forceReconnect: 'Alt+K',
+  toggleFullscreen: 'Alt+F',
+};
+
+export const HOTKEY_ACTION_LABELS: Array<{
+  id: HotkeyActionId;
+  label: string;
+  description: string;
+}> = [
+  {
+    id: 'toggleRecording',
+    label: 'Iniciar / Parar Gravação',
+    description: 'Alterna a gravação local MKV/MP4.',
+  },
+  {
+    id: 'saveReplayClip',
+    label: 'Salvar Clipe (Replay)',
+    description: 'Salva o buffer do Replay Instantâneo na Galeria.',
+  },
+  {
+    id: 'takeScreenshot',
+    label: 'Capturar Screenshot (PNG)',
+    description: 'Tira uma foto instantânea do vídeo e envia à Galeria.',
+  },
+  {
+    id: 'toggleHdmiMute',
+    label: 'Mutar / Desmutar Captura',
+    description: 'Silencia ou ativa o som HDMI no seu fone.',
+  },
+  {
+    id: 'toggleMicMute',
+    label: 'Mutar / Desmutar Microfone',
+    description: 'Silencia rapidamente o microfone na live/gravação.',
+  },
+  {
+    id: 'forceReconnect',
+    label: 'Forçar Reconexão da Placa',
+    description: 'Reinicia o sinal USB/HDMI caso a imagem caia.',
+  },
+  {
+    id: 'toggleFullscreen',
+    label: 'Alternar Tela Cheia',
+    description: 'Entra ou sai do modo tela cheia do Studio.',
+  },
+];
+
+export const DEFAULT_CONSOLE_PROFILES: ConsoleGameProfile[] = [
+  {
+    id: 'profile-console-4k',
+    name: 'Console 4K / HDR',
+    tag: '4K · HDR',
+    builtIn: true,
+    captureProfile: {
+      resolution: 'native',
+      fps: 'auto',
+      pixelFormat: 'NV12',
+      audioDelayMs: 0,
+    },
+    imageConfig: {
+      preset: 'switch2_deep',
+      brightness: 96,
+      contrast: 124,
+      saturate: 116,
+    },
+    frameGenConfig: { ...DEFAULT_FRAME_GEN_CONFIG, enabled: false },
+    cropConfig: { ...DEFAULT_VIDEO_CROP_CONFIG },
+    fitMode: 'cover',
+    hdrEnabled: true,
+  },
+  {
+    id: 'profile-handheld-1080',
+    name: 'Portátil / 1080p60',
+    tag: '1080p · 60fps',
+    builtIn: true,
+    captureProfile: {
+      resolution: '1920x1080',
+      fps: 60,
+      pixelFormat: 'NV12',
+      audioDelayMs: 0,
+    },
+    imageConfig: {
+      preset: 'full_range',
+      brightness: 100,
+      contrast: 117,
+      saturate: 108,
+    },
+    frameGenConfig: { ...DEFAULT_FRAME_GEN_CONFIG, enabled: false },
+    cropConfig: { ...DEFAULT_VIDEO_CROP_CONFIG },
+    fitMode: 'contain',
+    hdrEnabled: false,
+  },
+  {
+    id: 'profile-retro-43',
+    name: 'Retrô 4:3 / Overscan',
+    tag: 'Retrô · Crop',
+    builtIn: true,
+    captureProfile: {
+      resolution: '1920x1080',
+      fps: 60,
+      pixelFormat: 'YUY2',
+      audioDelayMs: 0,
+    },
+    imageConfig: {
+      preset: 'samsung_odyssey',
+      brightness: 94,
+      contrast: 128,
+      saturate: 120,
+    },
+    frameGenConfig: { ...DEFAULT_FRAME_GEN_CONFIG, enabled: false },
+    cropConfig: {
+      topPercent: 2,
+      bottomPercent: 2,
+      leftPercent: 12,
+      rightPercent: 12,
+    },
+    fitMode: 'contain',
+    hdrEnabled: false,
+  },
+];

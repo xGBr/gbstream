@@ -43,7 +43,7 @@ pub fn build_ffmpeg_drawtext_chain(
 /// Persiste o estado das sobreposições em disco para recarregamento em tempo real.
 pub fn write_filter_script(overlays: &[TextOverlay]) -> Result<()> {
     let json = serde_json::to_string_pretty(overlays)?;
-    let path = std::env::temp_dir().join("aracast_overlays.json");
+    let path = std::env::temp_dir().join("capiview_overlays.json");
     fs::write(path, json)?;
     Ok(())
 }

@@ -6,14 +6,15 @@
     --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-sans: 'DM Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-    --aracast-sky: #0ea5e9;
-    --aracast-emerald: #10b981;
-    --aracast-gold: #facc15;
+    --capiview-amber: #f59e0b;
+    --capiview-orange: #f97316;
+    --capiview-cyan: #06b6d4;
+    --capiview-emerald: #22c55e;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #090C11;
+    background-color: #070A0F;
     color: #F4F4F5;
   }
 
@@ -46,110 +47,92 @@
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(245, 158, 11, 0.35);
 }
 
-/* Sutil animação de voo da Arara-Canindé no cabeçalho em modo de espera */
-@keyframes aracast-macaw-glide {
+/* Sutil animação da Capivara CapiView no cabeçalho em modo de espera */
+@keyframes capiview-capy-cruise {
   0% {
-    transform: translate3d(-160px, 5px, 0);
+    transform: translate3d(-160px, 2px, 0);
     opacity: 0;
   }
   8% {
+    opacity: 0.62;
+  }
+  30% {
+    transform: translate3d(28vw, -2px, 0);
     opacity: 0.56;
   }
-  28% {
-    transform: translate3d(26vw, -4px, 0);
-    opacity: 0.52;
-  }
-  54% {
-    transform: translate3d(54vw, 4px, 0);
-    opacity: 0.44;
-  }
-  82% {
-    transform: translate3d(82vw, -3px, 0);
+  58% {
+    transform: translate3d(56vw, 2px, 0);
     opacity: 0.48;
   }
-  94% {
+  84% {
+    transform: translate3d(82vw, -1px, 0);
+    opacity: 0.52;
+  }
+  95% {
     opacity: 0;
   }
   100% {
-    transform: translate3d(calc(100vw + 90px), 2px, 0);
+    transform: translate3d(calc(100vw + 90px), 1px, 0);
     opacity: 0;
   }
 }
 
-@keyframes aracast-macaw-bob {
+@keyframes capiview-capy-bob {
   0%, 100% {
-    transform: translate3d(0, 1.5px, 0) rotate(-2deg);
+    transform: translate3d(0, 1.5px, 0) rotate(-1deg);
   }
   50% {
-    transform: translate3d(0, -2.5px, 0) rotate(2deg);
+    transform: translate3d(0, -2px, 0) rotate(1.2deg);
   }
 }
 
-@keyframes aracast-wing-front-flap {
+@keyframes capiview-headphone-pulse {
   0%, 100% {
-    transform: rotate(-18deg) scaleY(1);
+    opacity: 0.65;
   }
   50% {
-    transform: rotate(22deg) scaleY(0.74);
+    opacity: 1;
   }
 }
 
-@keyframes aracast-wing-back-flap {
+@keyframes capiview-wave-shimmer {
   0%, 100% {
-    transform: rotate(-10deg) scaleY(0.95);
+    opacity: 0.38;
   }
   50% {
-    transform: rotate(18deg) scaleY(0.78);
+    opacity: 0.78;
   }
 }
 
-@keyframes aracast-trail-shimmer {
-  0%, 100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 0.7;
-  }
+.capiview-capy-track {
+  animation: capiview-capy-cruise 18s linear infinite;
 }
 
-.aracast-macaw-flight-track {
-  animation: aracast-macaw-glide 15s linear infinite;
+.capiview-capy-bob {
+  animation: capiview-capy-bob 2.6s ease-in-out infinite;
 }
 
-.aracast-macaw-bob {
-  animation: aracast-macaw-bob 2.2s ease-in-out infinite;
+.capiview-headphone-pulse {
+  animation: capiview-headphone-pulse 1.8s ease-in-out infinite;
 }
 
-.aracast-wing-front {
-  transform-box: fill-box;
-  transform-origin: 90% 92%;
-  animation: aracast-wing-front-flap 0.92s ease-in-out infinite;
-}
-
-.aracast-wing-back {
-  transform-box: fill-box;
-  transform-origin: 92% 94%;
-  animation: aracast-wing-back-flap 0.92s ease-in-out 0.14s infinite;
-}
-
-.aracast-trail-shimmer {
-  animation: aracast-trail-shimmer 2.2s ease-in-out infinite;
+.capiview-wave-shimmer {
+  animation: capiview-wave-shimmer 2.6s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .aracast-macaw-flight-track {
+  .capiview-capy-track {
     animation: none;
-    transform: translate3d(164px, 0, 0);
-    opacity: 0.32;
+    transform: translate3d(172px, 0, 0);
+    opacity: 0.36;
   }
 
-  .aracast-macaw-bob,
-  .aracast-wing-front,
-  .aracast-wing-back,
-  .aracast-trail-shimmer {
+  .capiview-capy-bob,
+  .capiview-headphone-pulse,
+  .capiview-wave-shimmer {
     animation: none;
   }
 }

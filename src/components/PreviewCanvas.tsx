@@ -14,6 +14,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
+  RotateCcw,
   Save,
   Shrink,
   Volume2,
@@ -21,31 +22,41 @@ import {
 } from 'lucide-react';
 import type {
   AudioHardwareCapabilities,
+  AudioLimiterConfig,
+  AudioMeterLevels,
   AudioQualityConfig,
   CaptureProfile,
   CaptureTelemetry,
+  FacecamConfig,
   FrameGenConfig,
+  GalleryMediaItem,
   ImageAdjustmentConfig,
   ImagePresetId,
   MicInputConfig,
   RecordingConfig,
   StreamerAlertType,
   StudioEnhancementsConfig,
+  StudioQuickActions,
   SystemPerformanceMetrics,
   TextOverlay,
+  VideoCropConfig,
   VideoFitMode,
 } from '../types/studio';
-import { IMAGE_PRESET_OPTIONS } from '../utils/defaultState';
+import { IMAGE_PRESET_OPTIONS, INITIAL_AUDIO_METER_LEVELS } from '../utils/defaultState';
 import {
   buildCanvasFilterString,
   buildRecordingFileName,
   buildSharpenKernel,
   clampOverlayPosition,
   classifyPerformanceLoad,
+  computeAudioMeterLevel,
+  computeCroppedSourceRect,
+  computeFacecamRect,
   detectNativeDisplayResolution,
   evaluateAudioCapturePlan,
   evaluateFrameGenPlan,
   formatAudioSampleRate,
+  formatCaptureDeviceLabel,
   formatChannelLayoutLabel,
   formatMemoryGb,
   getRequestedChannelCount,
@@ -54,6 +65,7 @@ import {
   normalizeAudioCapabilities,
   resolveCanvasDimensions,
   resolveOverlayTokens,
+  resolvePreferredCaptureDeviceId,
 } from '../utils/studioLogic';
 
 interface PreviewCanvasProps {
@@ -108,6 +120,15 @@ interface PreviewCanvasProps {
   telemetrySidebarOpen?: boolean;
   onToggleTelemetrySidebar?: () => void;
   onSignalChange?: (hasSignal: boolean) => void;
+  isStreamingLive?: boolean;
+  cropConfig: VideoCropConfig;
+  facecamConfig: FacecamConfig;
+  audioLimiterConfig: AudioLimiterConfig;
+  onAudioMeterLevels?: (levels: AudioMeterLevels) => void;
+  onVideoDevicesDetected?: (devices: Array<{ deviceId: string; label: string }>) => void;
+  onFacecamStatus?: (status: string | null) => void;
+  onGalleryItemCaptured?: (item: GalleryMediaItem) => void;
+  studioActionsRef?: React.MutableRefObject<StudioQuickActions | null>;
 }
 
 interface DeviceOption {
@@ -163,20 +184,35 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   telemetrySidebarOpen = false,
   onToggleTelemetrySidebar,
   onSignalChange,
+  isStreamingLive = false,
+  cropConfig,
+  facecamConfig,
+  audioLimiterConfig,
+  onAudioMeterLevels,
+  onVideoDevicesDetected,
+  onFacecamStatus,
+  onGalleryItemCaptured,
+  studioActionsRef,
 }) => {
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const facecamVideoRef = useRef<HTMLVideoElement | null>(null);
+  const facecamStreamRef = useRef<MediaStream | null>(null);
   const monitorAudioRef = useRef<HTMLAudioElement | null>(null);
   const shareAudioRef = useRef<HTMLAudioElement | null>(null);
   const videoStreamRef = useRef<MediaStream | null>(null);
   const audioStreamRef = useRef<MediaStream | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const micGainNodeRef = useRef<GainNode | null>(null);
+  const micLimiterNodeRef = useRef<DynamicsCompressorNode | null>(null);
+  const micAnalyserRef = useRef<AnalyserNode | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
   const shareGainNodeRef = useRef<GainNode | null>(null);
   const delayNodeRef = useRef<DelayNode | null>(null);
+  const hdmiLimiterNodeRef = useRef<DynamicsCompressorNode | null>(null);
+  const hdmiAnalyserRef = useRef<AnalyserNode | null>(null);
   const destAudioStreamRef = useRef<MediaStream | null>(null);
   const shareDestStreamRef = useRef<MediaStream | null>(null);
   const broadcastDestStreamRef = useRef<MediaStream | null>(null);
@@ -189,7 +225,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const replayMimeRef = useRef<string>('video/webm');
   const prevFrameCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const currFrameCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const macawImgRef = useRef<HTMLImageElement | null>(null);
+  const capyLogoImgRef = useRef<HTMLImageElement | null>(null);
   const lastVideoTimeRef = useRef<number>(-1);
   const lastVideoChangeMsRef = useRef<number>(0);
   const hasPrevFrameRef = useRef<boolean>(false);
@@ -197,6 +233,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const toastTimerRef = useRef<number | null>(null);
 
   const [hasSignal, setHasSignal] = useState(false);
+  const [isReconnecting, setIsReconnecting] = useState(false);
   const [devices, setDevices] = useState<DeviceOption[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
   const [deviceStatus, setDeviceStatus] = useState<string | null>(null);
@@ -204,6 +241,66 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const [lastFileName, setLastFileName] = useState<string>('');
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [stageToast, setStageToast] = useState<string | null>(null);
+  const selectedDeviceIdRef = useRef<string>('');
+  const devicesRef = useRef<DeviceOption[]>([]);
+  const draggingIdRef = useRef<string | null>(null);
+  const forceStandbyRedrawRef = useRef<boolean>(true);
+  const cropConfigRef = useRef<VideoCropConfig>(cropConfig);
+  const facecamConfigRef = useRef<FacecamConfig>(facecamConfig);
+  const audioLimiterConfigRef = useRef<AudioLimiterConfig>(audioLimiterConfig);
+  const facecamActiveRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    selectedDeviceIdRef.current = selectedDeviceId;
+  }, [selectedDeviceId]);
+
+  useEffect(() => {
+    devicesRef.current = devices;
+  }, [devices]);
+
+  useEffect(() => {
+    cropConfigRef.current = cropConfig;
+    forceStandbyRedrawRef.current = true;
+  }, [cropConfig]);
+
+  useEffect(() => {
+    facecamConfigRef.current = facecamConfig;
+    forceStandbyRedrawRef.current = true;
+  }, [facecamConfig]);
+
+  useEffect(() => {
+    audioLimiterConfigRef.current = audioLimiterConfig;
+    const ctx = audioCtxRef.current;
+    const applyLimiterParams = (node: DynamicsCompressorNode | null, active: boolean) => {
+      if (!node || !ctx) return;
+      const now = ctx.currentTime;
+      if (active) {
+        node.threshold.setTargetAtTime(audioLimiterConfig.thresholdDb, now, 0.02);
+        node.knee.setTargetAtTime(6, now, 0.02);
+        node.ratio.setTargetAtTime(12, now, 0.02);
+        node.attack.setTargetAtTime(0.003, now, 0.02);
+        node.release.setTargetAtTime(0.15, now, 0.02);
+      } else {
+        node.threshold.setTargetAtTime(0, now, 0.02);
+        node.knee.setTargetAtTime(0, now, 0.02);
+        node.ratio.setTargetAtTime(1, now, 0.02);
+      }
+    };
+    applyLimiterParams(hdmiLimiterNodeRef.current, audioLimiterConfig.enabled);
+    applyLimiterParams(
+      micLimiterNodeRef.current,
+      audioLimiterConfig.enabled && audioLimiterConfig.applyToMic
+    );
+  }, [audioLimiterConfig]);
+
+  useEffect(() => {
+    draggingIdRef.current = draggingId;
+    forceStandbyRedrawRef.current = true;
+  }, [draggingId]);
+
+  useEffect(() => {
+    forceStandbyRedrawRef.current = true;
+  }, [deviceStatus, imageConfig, overlays, overlaysHidden, hasSignal, activeBannerAlert]);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showFullscreenHud, setShowFullscreenHud] = useState(true);
@@ -232,8 +329,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   useEffect(() => {
     const img = new Image();
-    img.src = '/assets/aistudio/image_a7a461b4.png';
-    macawImgRef.current = img;
+    img.onload = () => {
+      forceStandbyRedrawRef.current = true;
+    };
+    img.src = '/assets/aistudio/image_3f451ef9.png';
+    capyLogoImgRef.current = img;
   }, []);
 
   const canvasDims = useMemo(() => {
@@ -545,6 +645,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       }
       micGainNodeRef.current = null;
     }
+    if (micLimiterNodeRef.current) {
+      try {
+        micLimiterNodeRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      micLimiterNodeRef.current = null;
+    }
+    micAnalyserRef.current = null;
   }, []);
 
   const stopAudioPipeline = useCallback(() => {
@@ -560,6 +669,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     gainNodeRef.current = null;
     shareGainNodeRef.current = null;
     delayNodeRef.current = null;
+    hdmiLimiterNodeRef.current = null;
+    hdmiAnalyserRef.current = null;
     destAudioStreamRef.current = null;
     shareDestStreamRef.current = null;
     broadcastDestStreamRef.current = null;
@@ -570,7 +681,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     if (shareAudioRef.current) {
       shareAudioRef.current.srcObject = null;
     }
-  }, [stopMicPipeline]);
+    onAudioMeterLevels?.(INITIAL_AUDIO_METER_LEVELS);
+  }, [stopMicPipeline, onAudioMeterLevels]);
 
   const stopPhysicalStream = useCallback(() => {
     if (videoStreamRef.current) {
@@ -585,36 +697,101 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     onAudioCaptureStatus(null);
   }, [stopAudioPipeline, onAudioCaptureStatus]);
 
-  const scanCaptureDevices = useCallback(async (): Promise<string> => {
-    if (!navigator.mediaDevices?.enumerateDevices) {
-      setDeviceStatus('API MediaDevices indisponível neste navegador.');
-      return '';
-    }
-    try {
-      const list = await navigator.mediaDevices.enumerateDevices();
-      const videoInputs = list
-        .filter((d) => d.kind === 'videoinput')
-        .map((d, idx) => ({
-          deviceId: d.deviceId,
-          label: d.label || `Placa / Vídeo USB ${idx + 1}`,
-        }));
-      setDevices(videoInputs);
-      if (videoInputs.length > 0) {
-        const elgato = videoInputs.find((d) =>
-          /elgato|hd60|game capture|cam link|usb3\.0 video|345f:|0fd9:|avermedia/i.test(d.label)
-        );
-        const preferred = elgato ? elgato.deviceId : videoInputs[0].deviceId;
-        setSelectedDeviceId((prev) =>
-          prev && videoInputs.some((v) => v.deviceId === prev) ? prev : preferred
-        );
-        return preferred;
+  const scanCaptureDevices = useCallback(
+    async (options?: {
+      unlockLabels?: boolean;
+      preferredLabel?: string;
+    }): Promise<string> => {
+      if (!navigator.mediaDevices?.enumerateDevices) {
+        setDeviceStatus('API MediaDevices indisponível neste navegador.');
+        return '';
       }
-      return '';
-    } catch {
-      setDeviceStatus('Não foi possível listar dispositivos de captura USB/UVC.');
-      return '';
-    }
-  }, []);
+      try {
+        let list = await navigator.mediaDevices.enumerateDevices();
+        let rawVideoInputs = list.filter((d) => d.kind === 'videoinput');
+
+        // Em ambiente Desktop Tauri, busca nomes nativos de hardware (UVC) via Rust
+        let tauriVideoNames: string[] = [];
+        const tauriInvoke = (
+          window as unknown as {
+            __TAURI_INTERNALS__?: { invoke?: <T>(cmd: string) => Promise<T> };
+          }
+        ).__TAURI_INTERNALS__?.invoke;
+        if (tauriInvoke && rawVideoInputs.some((d) => !d.label?.trim())) {
+          try {
+            const inventory = await tauriInvoke<{
+              video_devices?: Array<{ name?: string }>;
+            }>('list_capture_devices');
+            tauriVideoNames = (inventory?.video_devices ?? [])
+              .map((v) => v.name?.trim() ?? '')
+              .filter(Boolean);
+          } catch {
+            // Segue com enumeração do navegador
+          }
+        }
+
+        // Quando o navegador oculta os nomes reais por falta de permissão,
+        // solicita um breve acesso de vídeo para desbloquear os nomes das placas
+        if (
+          options?.unlockLabels &&
+          rawVideoInputs.length > 0 &&
+          rawVideoInputs.every((d) => !d.label?.trim()) &&
+          tauriVideoNames.length === 0 &&
+          navigator.mediaDevices.getUserMedia
+        ) {
+          try {
+            const probeStream = await navigator.mediaDevices.getUserMedia({
+              video: true,
+              audio: false,
+            });
+            probeStream.getTracks().forEach((t) => t.stop());
+            list = await navigator.mediaDevices.enumerateDevices();
+            rawVideoInputs = list.filter((d) => d.kind === 'videoinput');
+          } catch {
+            // Permissão recusada ou dispositivo ocupado — mantém enumeração atual
+          }
+        }
+
+        const videoInputs: DeviceOption[] = rawVideoInputs.map((d, idx) => {
+          const rawLabel = d.label?.trim() || tauriVideoNames[idx] || '';
+          return {
+            deviceId: d.deviceId,
+            label: formatCaptureDeviceLabel(rawLabel, idx),
+          };
+        });
+
+        setDevices(videoInputs);
+        onVideoDevicesDetected?.(videoInputs);
+        if (videoInputs.length > 0) {
+          const preferred = resolvePreferredCaptureDeviceId(
+            videoInputs,
+            selectedDeviceIdRef.current,
+            options?.preferredLabel
+          );
+          setSelectedDeviceId(preferred);
+          return preferred;
+        }
+        return '';
+      } catch {
+        setDeviceStatus('Não foi possível listar dispositivos de captura USB/UVC.');
+        return '';
+      }
+    },
+    [onVideoDevicesDetected]
+  );
+
+  // Atualiza automaticamente a lista quando uma placa USB/HDMI é conectada ou desconectada
+  useEffect(() => {
+    const mediaDevices = navigator.mediaDevices;
+    if (!mediaDevices?.addEventListener) return;
+    const handleDeviceChange = () => {
+      void scanCaptureDevices({ unlockLabels: false });
+    };
+    mediaDevices.addEventListener('devicechange', handleDeviceChange);
+    return () => {
+      mediaDevices.removeEventListener('devicechange', handleDeviceChange);
+    };
+  }, [scanCaptureDevices]);
 
   // Captura dedicada da faixa de áudio UAC 48kHz sem filtros de voz
   const startUsbAudioCapture = useCallback(
@@ -740,6 +917,23 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         }
         const source = ctx.createMediaStreamSource(aStream);
         const delay = ctx.createDelay(1.0);
+        const limiter = ctx.createDynamicsCompressor();
+        const limCfg = audioLimiterConfigRef.current;
+        if (limCfg.enabled) {
+          limiter.threshold.value = limCfg.thresholdDb;
+          limiter.knee.value = 6;
+          limiter.ratio.value = 12;
+          limiter.attack.value = 0.003;
+          limiter.release.value = 0.15;
+        } else {
+          limiter.threshold.value = 0;
+          limiter.knee.value = 0;
+          limiter.ratio.value = 1;
+        }
+        const hdmiAnalyser = ctx.createAnalyser();
+        hdmiAnalyser.fftSize = 256;
+        hdmiAnalyser.smoothingTimeConstant = 0.65;
+
         const gain = ctx.createGain();
         const shareGainNode = ctx.createGain();
         const dest = ctx.createMediaStreamDestination();
@@ -783,17 +977,21 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           : 0;
 
         source.connect(delay);
-        delay.connect(gain);
+        delay.connect(limiter);
+        limiter.connect(hdmiAnalyser);
+        limiter.connect(gain);
         gain.connect(dest);
-        delay.connect(shareGainNode);
+        limiter.connect(shareGainNode);
         shareGainNode.connect(shareDest);
-        delay.connect(captureBroadcastGain);
+        limiter.connect(captureBroadcastGain);
         captureBroadcastGain.connect(broadcastDest);
 
         audioCtxRef.current = ctx;
         gainNodeRef.current = gain;
         shareGainNodeRef.current = shareGainNode;
         delayNodeRef.current = delay;
+        hdmiLimiterNodeRef.current = limiter;
+        hdmiAnalyserRef.current = hdmiAnalyser;
         destAudioStreamRef.current = dest.stream;
         shareDestStreamRef.current = shareDest.stream;
         broadcastDestStreamRef.current = broadcastDest.stream;
@@ -888,15 +1086,36 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         if (audioCtxRef.current) {
           const ctx = audioCtxRef.current;
           const micSource = ctx.createMediaStreamSource(mStream);
+          const micLimiter = ctx.createDynamicsCompressor();
+          const limCfg = audioLimiterConfigRef.current;
+          if (limCfg.enabled && limCfg.applyToMic) {
+            micLimiter.threshold.value = limCfg.thresholdDb;
+            micLimiter.knee.value = 6;
+            micLimiter.ratio.value = 12;
+            micLimiter.attack.value = 0.003;
+            micLimiter.release.value = 0.15;
+          } else {
+            micLimiter.threshold.value = 0;
+            micLimiter.knee.value = 0;
+            micLimiter.ratio.value = 1;
+          }
+          const micAnalyser = ctx.createAnalyser();
+          micAnalyser.fftSize = 256;
+          micAnalyser.smoothingTimeConstant = 0.65;
+
           const micGain = ctx.createGain();
           micGain.gain.value = micConfig.muted ? 0 : Math.min(1.5, Math.max(0, micConfig.gain / 100));
           micSource.connect(micGain);
+          micGain.connect(micLimiter);
+          micLimiter.connect(micAnalyser);
           if (broadcastAudioDestRef.current) {
-            micGain.connect(broadcastAudioDestRef.current);
+            micLimiter.connect(broadcastAudioDestRef.current);
           } else if (shareGainNodeRef.current) {
-            micGain.connect(shareGainNodeRef.current);
+            micLimiter.connect(shareGainNodeRef.current);
           }
           micGainNodeRef.current = micGain;
+          micLimiterNodeRef.current = micLimiter;
+          micAnalyserRef.current = micAnalyser;
         }
       } catch {
         if (!cancelled) {
@@ -930,14 +1149,128 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     }
   }, [micConfig.enabled, micConfig.muted, micConfig.gain]);
 
+  // Medidor de Áudio (VU Meter) em tempo real — roda apenas quando há sinal HDMI ou Mic ativo
+  useEffect(() => {
+    if (!onAudioMeterLevels) return;
+    if (!hasSignal && !micConfig.enabled) {
+      onAudioMeterLevels(INITIAL_AUDIO_METER_LEVELS);
+      return;
+    }
+
+    const hdmiBuf = new Float32Array(256);
+    const micBuf = new Float32Array(256);
+
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      const hdmiAn = hdmiAnalyserRef.current;
+      const micAn = micAnalyserRef.current;
+      if (!hdmiAn && !micAn) {
+        onAudioMeterLevels(INITIAL_AUDIO_METER_LEVELS);
+        return;
+      }
+
+      let hdmiRes = { rmsPct: 0, peakPct: 0, db: -60, clipping: false };
+      if (hdmiAn) {
+        hdmiAn.getFloatTimeDomainData(hdmiBuf);
+        hdmiRes = computeAudioMeterLevel(hdmiBuf);
+      }
+      let micRes = { rmsPct: 0, peakPct: 0, db: -60, clipping: false };
+      if (micAn && micConfig.enabled && !micConfig.muted) {
+        micAn.getFloatTimeDomainData(micBuf);
+        micRes = computeAudioMeterLevel(micBuf);
+      }
+
+      const hdmiRed = hdmiLimiterNodeRef.current ? Math.abs(hdmiLimiterNodeRef.current.reduction || 0) : 0;
+      const micRed = micLimiterNodeRef.current ? Math.abs(micLimiterNodeRef.current.reduction || 0) : 0;
+
+      onAudioMeterLevels({
+        hdmiPeakPct: hdmiRes.peakPct,
+        hdmiDb: hdmiRes.db,
+        hdmiClipping: hdmiRes.clipping,
+        micPeakPct: micRes.peakPct,
+        micDb: micRes.db,
+        micClipping: micRes.clipping,
+        limiterReductionDb: Number(Math.max(hdmiRed, micRed).toFixed(1)),
+        active: true,
+      });
+    }, 95);
+
+    return () => window.clearInterval(timer);
+  }, [hasSignal, micConfig.enabled, micConfig.muted, onAudioMeterLevels]);
+
+  // Câmera Picture-in-Picture (Facecam) independente da placa de captura
+  useEffect(() => {
+    const stopFacecam = () => {
+      if (facecamStreamRef.current) {
+        facecamStreamRef.current.getTracks().forEach((t) => t.stop());
+        facecamStreamRef.current = null;
+      }
+      if (facecamVideoRef.current) {
+        facecamVideoRef.current.srcObject = null;
+      }
+      facecamActiveRef.current = false;
+    };
+
+    if (!facecamConfig.enabled || !navigator.mediaDevices?.getUserMedia) {
+      stopFacecam();
+      onFacecamStatus?.(null);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const camStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            deviceId: facecamConfig.deviceId ? { exact: facecamConfig.deviceId } : undefined,
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 },
+          },
+          audio: false,
+        });
+        if (cancelled) {
+          camStream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stopFacecam();
+        facecamStreamRef.current = camStream;
+        if (facecamVideoRef.current) {
+          facecamVideoRef.current.srcObject = camStream;
+          facecamVideoRef.current.muted = true;
+          await facecamVideoRef.current.play().catch(() => undefined);
+        }
+        facecamActiveRef.current = true;
+        forceStandbyRedrawRef.current = true;
+        const camLabel = formatCaptureDeviceLabel(
+          camStream.getVideoTracks()[0]?.label || '',
+          0
+        );
+        onFacecamStatus?.(`Facecam ativa: ${camLabel}`);
+      } catch {
+        if (!cancelled) {
+          stopFacecam();
+          onFacecamStatus?.(
+            'Webcam indisponível ou permissão negada — prévia de posicionamento exibida no palco.'
+          );
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      stopFacecam();
+    };
+  }, [facecamConfig.enabled, facecamConfig.deviceId, onFacecamStatus]);
+
   const startPhysicalCapture = useCallback(
-    async (deviceId?: string) => {
+    async (deviceId?: string): Promise<{ connected: boolean; label: string }> => {
       setDeviceStatus(null);
       stopPhysicalStream();
 
       if (!navigator.mediaDevices?.getUserMedia) {
         setDeviceStatus('Captura de vídeo USB não suportada neste ambiente.');
-        return;
+        return { connected: false, label: '' };
       }
 
       try {
@@ -954,6 +1287,24 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         });
 
         videoStreamRef.current = vStream;
+        const primaryVideoTrack = vStream.getVideoTracks()[0];
+        const trackLabel = primaryVideoTrack?.label
+          ? formatCaptureDeviceLabel(primaryVideoTrack.label, 0)
+          : '';
+        const actualDeviceId =
+          primaryVideoTrack?.getSettings?.().deviceId || deviceId || '';
+
+        if (primaryVideoTrack) {
+          primaryVideoTrack.onended = () => {
+            if (videoStreamRef.current === vStream) {
+              setHasSignal(false);
+              setDeviceStatus(
+                'Sinal da placa perdido — clique em Forçar Reconexão para restabelecer o vídeo.'
+              );
+            }
+          };
+        }
+
         if (videoRef.current) {
           videoRef.current.srcObject = vStream;
           videoRef.current.muted = true;
@@ -961,13 +1312,33 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         }
         setHasSignal(true);
         setDeviceStatus(null);
-        await scanCaptureDevices();
+
+        // Atualiza imediatamente o nome real da placa conectada na lista
+        if (actualDeviceId && trackLabel) {
+          setSelectedDeviceId(actualDeviceId);
+          setDevices((prev) => {
+            const exists = prev.some((d) => d.deviceId === actualDeviceId);
+            if (exists) {
+              return prev.map((d) =>
+                d.deviceId === actualDeviceId ? { ...d, label: trackLabel } : d
+              );
+            }
+            return [{ deviceId: actualDeviceId, label: trackLabel }, ...prev];
+          });
+        }
+
+        await scanCaptureDevices({
+          unlockLabels: false,
+          preferredLabel: trackLabel || undefined,
+        });
         await startUsbAudioCapture(selectedAudioInputId || undefined);
+        return { connected: true, label: trackLabel || 'Placa de captura' };
       } catch {
         setHasSignal(false);
         setDeviceStatus(
-          'Aguardando sinal da placa de captura — conecte via USB/HDMI ou clique em Conectar Placa.'
+          'Aguardando sinal da placa de captura — conecte via USB/HDMI ou clique em Forçar Reconexão.'
         );
+        return { connected: false, label: '' };
       }
     },
     [
@@ -981,12 +1352,40 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     ]
   );
 
+  // Reinicia completamente o stream UVC/UAC para recuperar imagem travada ou tela preta
+  const forceReconnectCapture = useCallback(async () => {
+    if (isReconnecting) return;
+    setIsReconnecting(true);
+    const previousLabel =
+      devicesRef.current.find((d) => d.deviceId === selectedDeviceIdRef.current)
+        ?.label || '';
+    showToast('Reiniciando conexão com a placa de captura...');
+
+    try {
+      stopPhysicalStream();
+      // Aguarda a liberação limpa do driver USB/UVC antes de reabrir a captura
+      await new Promise((resolve) => window.setTimeout(resolve, 350));
+      const targetId = await scanCaptureDevices({
+        unlockLabels: true,
+        preferredLabel: previousLabel || undefined,
+      });
+      const result = await startPhysicalCapture(targetId || undefined);
+      if (result.connected) {
+        showToast(`Placa reconectada: ${result.label}`);
+      } else {
+        showToast('Sem sinal da placa — verifique o cabo USB/HDMI.');
+      }
+    } finally {
+      setIsReconnecting(false);
+    }
+  }, [isReconnecting, showToast, stopPhysicalStream, scanCaptureDevices, startPhysicalCapture]);
+
   // Inicia automaticamente em Captura da Placa ao abrir o app
   const initializedRef = useRef(false);
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
-    scanCaptureDevices().then((preferredId) => {
+    scanCaptureDevices({ unlockLabels: false }).then((preferredId) => {
       startPhysicalCapture(preferredId || undefined);
     });
     return () => {
@@ -1029,8 +1428,12 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       const isLiveVideo =
         hasSignalRef.current && videoRef.current && videoRef.current.readyState >= 2;
 
-      if (!isLiveVideo && timeMs - lastDraw < 100) {
-        return;
+      if (!isLiveVideo) {
+        const standbyIntervalMs = draggingIdRef.current ? 33 : 1000;
+        if (!forceStandbyRedrawRef.current && timeMs - lastDraw < standbyIntervalMs) {
+          return;
+        }
+        forceStandbyRedrawRef.current = false;
       }
       lastDraw = timeMs;
 
@@ -1049,7 +1452,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         ctx.imageSmoothingQuality = 'high';
 
         const baseFilter = buildCanvasFilterString(imageConfigRef.current);
-        const sharpFilter = enh.sharpness > 0 ? 'url(#aracast-sharpen)' : '';
+        const sharpFilter = enh.sharpness > 0 ? 'url(#capiview-sharpen)' : '';
         const combinedFilter =
           baseFilter === 'none'
             ? sharpFilter || 'none'
@@ -1065,6 +1468,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         if ('filter' in ctx) {
           ctx.filter = combinedFilter;
         }
+
+        const srcW = vid.videoWidth || w;
+        const srcH = vid.videoHeight || h;
+        const cropRect = computeCroppedSourceRect(srcW, srcH, cropConfigRef.current);
 
         if (fg.enabled) {
           if (!prevFrameCanvasRef.current) {
@@ -1097,7 +1504,17 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 hasPrevFrameRef.current = true;
               }
               currCtx.clearRect(0, 0, w, h);
-              currCtx.drawImage(vid, 0, 0, w, h);
+              currCtx.drawImage(
+                vid,
+                cropRect.sx,
+                cropRect.sy,
+                cropRect.sw,
+                cropRect.sh,
+                0,
+                0,
+                w,
+                h
+              );
             }
             lastVideoTimeRef.current = vidTime;
             lastVideoChangeMsRef.current = timeMs;
@@ -1117,10 +1534,30 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             ctx.drawImage(currC, 0, 0, w, h);
             ctx.globalAlpha = 1;
           } else {
-            ctx.drawImage(vid, 0, 0, w, h);
+            ctx.drawImage(
+              vid,
+              cropRect.sx,
+              cropRect.sy,
+              cropRect.sw,
+              cropRect.sh,
+              0,
+              0,
+              w,
+              h
+            );
           }
         } else {
-          ctx.drawImage(vid, 0, 0, w, h);
+          ctx.drawImage(
+            vid,
+            cropRect.sx,
+            cropRect.sy,
+            cropRect.sw,
+            cropRect.sh,
+            0,
+            0,
+            w,
+            h
+          );
         }
 
         if ('filter' in ctx) {
@@ -1143,7 +1580,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         const lw = 1280;
         const lh = 720;
 
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.035)';
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.035)';
         ctx.lineWidth = 1;
         const step = 64;
         ctx.beginPath();
@@ -1157,41 +1594,69 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         }
         ctx.stroke();
 
-        // Emblema da Arara ARACAST no centro do palco em standby
-        const macawImg = macawImgRef.current;
-        if (macawImg && macawImg.complete && macawImg.naturalWidth > 0) {
+        // Mascote Capivara CapiView no centro do palco em standby (recorte limpo sem botões inferiores)
+        const capyImg = capyLogoImgRef.current;
+        if (capyImg && capyImg.complete && capyImg.naturalWidth > 0) {
           ctx.save();
           ctx.globalCompositeOperation = 'lighten';
-          const cropH = Math.round(macawImg.naturalHeight * 0.84);
-          const drawH = 124;
-          const drawW = Math.round((macawImg.naturalWidth / cropH) * drawH);
+          const sx = Math.round(capyImg.naturalWidth * 0.24);
+          const sy = Math.round(capyImg.naturalHeight * 0.06);
+          const sw = Math.round(capyImg.naturalWidth * 0.52);
+          const sh = Math.round(capyImg.naturalHeight * 0.55);
+          const drawH = 152;
+          const drawW = Math.round((sw / sh) * drawH);
           ctx.drawImage(
-            macawImg,
-            0,
-            0,
-            macawImg.naturalWidth,
-            cropH,
+            capyImg,
+            sx,
+            sy,
+            sw,
+            sh,
             (lw - drawW) / 2,
-            lh / 2 - 156,
+            lh / 2 - 178,
             drawW,
             drawH
           );
           ctx.restore();
         }
 
-        ctx.textAlign = 'center';
+        // Logotipo vetorial nítido CAPIVIEW (CAPI branco + VIEW âmbar-dourado)
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = 'rgba(248, 250, 252, 0.94)';
-        ctx.font = '700 24px "Plus Jakarta Sans", sans-serif';
-        ctx.fillText('ARACAST · CAPTURA DA PLACA DE VÍDEO', lw / 2, lh / 2 + 2);
+        ctx.font = '800 30px "Plus Jakarta Sans", sans-serif';
+        const capiW = ctx.measureText('CAPI').width;
+        const viewW = ctx.measureText('VIEW').width;
+        const totalWordW = capiW + viewW;
+        const startX = (lw - totalWordW) / 2;
 
-        // Filete discreto com as cores da Arara-Canindé (Azul · Verde · Ouro)
-        const accentGrad = ctx.createLinearGradient(lw / 2 - 64, 0, lw / 2 + 64, 0);
-        accentGrad.addColorStop(0, '#0EA5E9');
-        accentGrad.addColorStop(0.5, '#10B981');
-        accentGrad.addColorStop(1, '#FACC15');
-        ctx.fillStyle = accentGrad;
-        ctx.fillRect(lw / 2 - 64, lh / 2 + 22, 128, 2);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillText('CAPI', startX, lh / 2 - 2);
+
+        const viewGrad = ctx.createLinearGradient(startX + capiW, 0, startX + totalWordW, 0);
+        viewGrad.addColorStop(0, '#FDE047');
+        viewGrad.addColorStop(0.55, '#F59E0B');
+        viewGrad.addColorStop(1, '#F97316');
+        ctx.fillStyle = viewGrad;
+        ctx.fillText('VIEW', startX + capiW, lh / 2 - 2);
+
+        // Tagline do emblema: CAPTURE · RECORD · STREAM
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(203, 213, 225, 0.82)';
+        ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('C A P T U R E   •   R E C O R D   •   S T R E A M', lw / 2, lh / 2 + 23);
+
+        // Arco/filete sutil verde-esmeralda para âmbar (assinatura CapiView)
+        const accentGrad = ctx.createLinearGradient(lw / 2 - 84, 0, lw / 2 + 84, 0);
+        accentGrad.addColorStop(0, 'rgba(34, 197, 94, 0)');
+        accentGrad.addColorStop(0.32, '#22C55E');
+        accentGrad.addColorStop(0.68, '#FACC15');
+        accentGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+        ctx.strokeStyle = accentGrad;
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(lw / 2 - 84, lh / 2 + 40);
+        ctx.quadraticCurveTo(lw / 2, lh / 2 + 33, lw / 2 + 84, lh / 2 + 40);
+        ctx.stroke();
 
         ctx.fillStyle = 'rgba(161, 161, 170, 0.88)';
         ctx.font = '400 14px "DM Sans", sans-serif';
@@ -1199,18 +1664,18 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           deviceStatusRef.current ??
             'Conecte a placa de captura via USB/HDMI e clique em "Conectar Placa" acima.',
           lw / 2,
-          lh / 2 + 46
+          lh / 2 + 64
         );
 
         const activePresetLabel =
           IMAGE_PRESET_OPTIONS.find((p) => p.id === imageConfigRef.current.preset)?.label ??
           'Personalizado';
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.88)';
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.88)';
         ctx.font = '500 12px "JetBrains Mono", monospace';
         ctx.fillText(
           `Cor: ${activePresetLabel} · B ${imageConfigRef.current.brightness}% · C ${imageConfigRef.current.contrast}% · S ${imageConfigRef.current.saturate}%`,
           lw / 2,
-          lh / 2 + 76
+          lh / 2 + 92
         );
         ctx.textAlign = 'left';
       }
@@ -1249,6 +1714,65 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           ctx.fillStyle = ov.textColor;
           ctx.fillText(resolved, x + padX, y + padY);
         }
+      }
+
+      // Picture-in-Picture da Facecam (com cantos arredondados, espelho e borda)
+      const camCfg = facecamConfigRef.current;
+      if (camCfg.enabled) {
+        const camVid = facecamVideoRef.current;
+        const hasLiveCam = Boolean(
+          facecamActiveRef.current && camVid && camVid.readyState >= 2
+        );
+        const camRect = computeFacecamRect(
+          1280,
+          720,
+          hasLiveCam && camVid ? camVid.videoWidth || 1280 : 1280,
+          hasLiveCam && camVid ? camVid.videoHeight || 720 : 720,
+          camCfg
+        );
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
+        ctx.clip();
+
+        if (hasLiveCam && camVid) {
+          if (camCfg.mirror) {
+            ctx.translate(camRect.x + camRect.width, camRect.y);
+            ctx.scale(-1, 1);
+            ctx.drawImage(camVid, 0, 0, camRect.width, camRect.height);
+          } else {
+            ctx.drawImage(camVid, camRect.x, camRect.y, camRect.width, camRect.height);
+          }
+        } else {
+          ctx.fillStyle = 'rgba(13, 18, 27, 0.92)';
+          ctx.fillRect(camRect.x, camRect.y, camRect.width, camRect.height);
+          ctx.fillStyle = '#F59E0B';
+          ctx.font = '600 13px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(
+            'FACECAM PiP',
+            camRect.x + camRect.width / 2,
+            camRect.y + camRect.height / 2 - 9
+          );
+          ctx.fillStyle = '#94A3B8';
+          ctx.font = '500 11px "JetBrains Mono", monospace';
+          ctx.fillText(
+            'Aguardando câmera',
+            camRect.x + camRect.width / 2,
+            camRect.y + camRect.height / 2 + 10
+          );
+        }
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
+        ctx.strokeStyle = camCfg.borderColor || '#F59E0B';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.restore();
       }
 
       const banner = activeBannerAlertRef.current;
@@ -1474,17 +1998,34 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, '0');
       const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+      const fileName = `CapiView_Screenshot_${stamp}.png`;
       const a = document.createElement('a');
       a.href = dataUrl;
-      a.download = `ARACAST_Screenshot_${stamp}.png`;
+      a.download = fileName;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      showToast('Screenshot PNG salvo');
+
+      // Estima tamanho em MB a partir do Data URL base64 e envia à Galeria
+      const approxBytes = Math.max(1024, Math.round((dataUrl.length * 3) / 4));
+      onGalleryItemCaptured?.({
+        id: `shot-${Date.now()}-${Math.round(Math.random() * 1000)}`,
+        kind: 'screenshot',
+        fileName,
+        outputDir: recordingConfig.outputDir,
+        mimeType: 'image/png',
+        sizeMb: Number((approxBytes / (1024 * 1024)).toFixed(2)),
+        width: canvas.width,
+        height: canvas.height,
+        createdAtMs: Date.now(),
+        url: dataUrl,
+      });
+
+      showToast('Screenshot PNG salvo na Galeria');
     } catch {
       showToast('Não foi possível salvar o screenshot');
     }
-  }, [showToast]);
+  }, [showToast, onGalleryItemCaptured, recordingConfig.outputDir]);
 
   const handleSaveInstantReplay = useCallback(() => {
     const parts: Blob[] = [];
@@ -1499,15 +2040,58 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const fileName = `CapiView_Replay_${enhancements.instantReplaySec}s_${stamp}.webm`;
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ARACAST_Replay_${enhancements.instantReplaySec}s_${stamp}.webm`;
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-    showToast(`Clipe de ${enhancements.instantReplaySec}s salvo`);
-  }, [enhancements.instantReplaySec, showToast]);
+
+    if (onGalleryItemCaptured) {
+      onGalleryItemCaptured({
+        id: `replay-${Date.now()}-${Math.round(Math.random() * 1000)}`,
+        kind: 'replay_clip',
+        fileName,
+        outputDir: recordingConfig.outputDir,
+        mimeType: replayMimeRef.current,
+        sizeMb: Number((blob.size / (1024 * 1024)).toFixed(2)),
+        durationSec: Math.max(1, replayRollingChunksRef.current.length || enhancements.instantReplaySec),
+        createdAtMs: Date.now(),
+        url,
+      });
+    } else {
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    }
+    showToast(`Clipe de ${enhancements.instantReplaySec}s salvo na Galeria`);
+  }, [
+    enhancements.instantReplaySec,
+    showToast,
+    onGalleryItemCaptured,
+    recordingConfig.outputDir,
+  ]);
+
+  // Expõe ações rápidas para Atalhos Globais de Teclado (Hotkeys)
+  useEffect(() => {
+    if (!studioActionsRef) return;
+    studioActionsRef.current = {
+      takeScreenshot: handleTakeScreenshot,
+      saveReplayClip: handleSaveInstantReplay,
+      forceReconnect: () => {
+        void forceReconnectCapture();
+      },
+      toggleFullscreen,
+    };
+    return () => {
+      studioActionsRef.current = null;
+    };
+  }, [
+    studioActionsRef,
+    handleTakeScreenshot,
+    handleSaveInstantReplay,
+    forceReconnectCapture,
+    toggleFullscreen,
+  ]);
 
   const findOverlayAtPointer = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -1581,7 +2165,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       {/* Filtro SVG GPU para Nitidez em Tempo Real */}
       <svg className="sr-only" aria-hidden="true">
         <defs>
-          <filter id="aracast-sharpen">
+          <filter id="capiview-sharpen">
             <feConvolveMatrix
               order="3"
               kernelMatrix={sharpenKernel}
@@ -1592,14 +2176,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       </svg>
 
       {/* Barra superior compacta do Studio */}
-      <div className="h-11 bg-[#0D121A] border-b border-white/[0.08] px-3 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
+      <div className="h-11 bg-[#0B0F17] border-b border-white/[0.08] px-3 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
         {/* Esquerda: Placa de Captura + Especificações de sinal limpas */}
         <div className="flex items-center gap-1.5 min-w-0 shrink-0">
           <button
             type="button"
             data-testid="connect-capture-btn"
             onClick={() => startPhysicalCapture(selectedDeviceId || undefined)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            disabled={isReconnecting}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
               hasSignal
                 ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-300'
                 : 'bg-[#090C11] border-white/[0.1] text-zinc-200 hover:bg-zinc-800'
@@ -1609,15 +2194,35 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             <span>{hasSignal ? 'Placa Conectada' : 'Conectar Placa'}</span>
           </button>
 
+          <button
+            type="button"
+            data-testid="force-reconnect-btn"
+            onClick={forceReconnectCapture}
+            disabled={isReconnecting}
+            title="Reinicia o sinal USB/HDMI da placa de captura caso a imagem caia ou trave"
+            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#090C11] border border-amber-500/30 text-xs font-medium text-amber-200 hover:bg-amber-500/12 hover:border-amber-400/55 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+          >
+            <RotateCcw
+              className={`w-3.5 h-3.5 ${isReconnecting ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span>{isReconnecting ? 'Reconectando...' : 'Forçar Reconexão'}</span>
+          </button>
+
           {devices.length > 0 && (
             <select
+              data-testid="capture-device-select"
               aria-label="Selecionar placa de captura de vídeo"
+              title={
+                devices.find((d) => d.deviceId === selectedDeviceId)?.label ||
+                'Selecionar placa de captura'
+              }
               value={selectedDeviceId}
               onChange={(e) => {
                 setSelectedDeviceId(e.target.value);
                 startPhysicalCapture(e.target.value);
               }}
-              className="bg-[#090C11] border border-white/[0.08] rounded-md px-2 py-1 text-xs text-zinc-200 max-w-[140px] truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+              className="bg-[#090C11] border border-white/[0.08] rounded-md px-2 py-1 text-xs text-zinc-200 max-w-[175px] 2xl:max-w-[230px] truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
             >
               {devices.map((d) => (
                 <option key={d.deviceId} value={d.deviceId}>
@@ -1629,9 +2234,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
           <button
             type="button"
-            onClick={() => scanCaptureDevices()}
-            aria-label="Atualizar dispositivos de captura"
-            title="Atualizar lista de placas de captura"
+            data-testid="refresh-devices-btn"
+            onClick={() => scanCaptureDevices({ unlockLabels: true })}
+            aria-label="Atualizar e identificar nomes das placas de captura"
+            title="Atualizar lista e identificar nomes reais das placas de captura"
             className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1681,7 +2287,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#090C11] border border-white/[0.08] text-xs font-medium text-zinc-200 hover:text-white hover:border-sky-400/35 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Camera className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
-            <span className="hidden xl:inline">Screenshot</span>
+            <span className="hidden 2xl:inline">Screenshot</span>
           </button>
 
           <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#090C11] border border-white/[0.08] shrink-0">
@@ -1746,7 +2352,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               }
             }}
             title="Preset de correção de cor e nível de preto"
-            className="bg-[#090C11] border border-white/[0.08] rounded-md px-2 py-1 text-xs text-zinc-200 max-w-[144px] truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+            className="bg-[#090C11] border border-white/[0.08] rounded-md px-2 py-1 text-xs text-zinc-200 max-w-[118px] 2xl:max-w-[144px] truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
           >
             {IMAGE_PRESET_OPTIONS.map((preset) => (
               <option key={preset.id} value={preset.id}>
@@ -1784,7 +2390,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           {recordedUrl && (
             <a
               href={recordedUrl}
-              download={lastFileName || `aracast-captura.${recordingConfig.format}`}
+              download={lastFileName || `capiview-captura.${recordingConfig.format}`}
               className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1829,8 +2435,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         </div>
       </div>
 
-      {/* Vídeo mudo para leitura de quadros + áudio Web Audio para Fone (Saída 1) e Stream/Call (Saída 2) */}
+      {/* Vídeo mudo para leitura de quadros + Facecam PiP + áudio Web Audio */}
       <video ref={videoRef} muted playsInline className="hidden" />
+      <video ref={facecamVideoRef} muted playsInline className="hidden" />
       <audio ref={monitorAudioRef} autoPlay playsInline className="hidden" />
       <audio ref={shareAudioRef} autoPlay playsInline className="hidden" />
 
@@ -1903,6 +2510,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             memoryPercent: perfMetrics.memoryPercent,
             renderFps: perfMetrics.renderFps,
             targetFps: effectiveFps,
+            monitorFps,
+            isCaptureActive: hasSignal || isRecording || isStreamingLive,
           });
           const frameTone =
             load.level === 'overloaded'

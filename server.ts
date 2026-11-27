@@ -110,6 +110,8 @@ function readCpuTimesSnapshot() {
 }
 
 let lastCpuSnapshot = readCpuTimesSnapshot();
+let lastCpuSampleMs = Date.now();
+let smoothedCpuPercent = 0;
 
 async function readMemoryUsageMb(): Promise<{
   totalMb: number;
@@ -203,36 +205,49 @@ async function startServer() {
   app.use(express.json());
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'aracast' });
+    res.json({ ok: true, service: 'capiview' });
   });
 
   app.get('/api/system/metrics', async (_req, res) => {
+    const nowMs = Date.now();
     const current = readCpuTimesSnapshot();
+    const elapsedMs = nowMs - lastCpuSampleMs;
     const deltaTotal = current.total - lastCpuSnapshot.total;
     const deltaIdle = current.idle - lastCpuSnapshot.idle;
-    let cpuPercent = 0;
 
-    if (deltaTotal > 0) {
-      cpuPercent = Math.min(
+    // Atualiza o cálculo de CPU apenas quando há janela temporal suficiente (>= 500ms),
+    // evitando picos falsos quando múltiplas abas/requisições consultam quase juntas.
+    if (elapsedMs >= 500 && deltaTotal >= 20) {
+      const instantCpu = Math.min(
         100,
-        Math.max(0, Math.round(((deltaTotal - deltaIdle) / deltaTotal) * 100))
+        Math.max(0, ((deltaTotal - deltaIdle) / deltaTotal) * 100)
       );
+      smoothedCpuPercent =
+        smoothedCpuPercent === 0
+          ? Math.round(instantCpu)
+          : Math.round(instantCpu * 0.65 + smoothedCpuPercent * 0.35);
       lastCpuSnapshot = current;
-    } else {
-      const load1m = os.loadavg()[0] || 0;
-      cpuPercent = Math.min(100, Math.max(0, Math.round((load1m / current.cores) * 100)));
+      lastCpuSampleMs = nowMs;
+    } else if (smoothedCpuPercent === 0 && deltaTotal > 0) {
+      const instantCpu = Math.min(
+        100,
+        Math.max(0, ((deltaTotal - deltaIdle) / deltaTotal) * 100)
+      );
+      smoothedCpuPercent = Math.round(instantCpu);
+      lastCpuSnapshot = current;
+      lastCpuSampleMs = nowMs;
     }
 
     const mem = await readMemoryUsageMb();
     res.json({
-      cpuPercent,
+      cpuPercent: smoothedCpuPercent,
       cpuCores: current.cores,
       cpuModel: current.model,
       memoryPercent: mem.percent,
       memoryUsedMb: mem.usedMb,
       memoryTotalMb: mem.totalMb,
       loadAvg1m: Number((os.loadavg()[0] || 0).toFixed(2)),
-      timestampMs: Date.now(),
+      timestampMs: nowMs,
     });
   });
 
@@ -356,7 +371,7 @@ async function startServer() {
       );
 
       const desktopPkg = {
-        name: 'aracast',
+        name: 'capiview',
         version: '0.1.0',
         private: true,
         type: 'module',
@@ -375,7 +390,7 @@ async function startServer() {
 
       const outBuffer = await zip.generateAsync({ type: 'nodebuffer' });
       res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', 'attachment; filename="aracast-windows-tauri.zip"');
+      res.setHeader('Content-Disposition', 'attachment; filename="capiview-windows-tauri.zip"');
       res.send(outBuffer);
     } catch {
       res.status(500).json({ error: 'Falha ao empacotar o projeto Tauri para download.' });
@@ -592,7 +607,7 @@ async function startServer() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`ARACAST ativo em http://localhost:${PORT}`);
+    console.log(`CapiView ativo em http://localhost:${PORT}`);
   });
 }
 

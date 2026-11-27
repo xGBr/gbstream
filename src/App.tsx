@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioSettingsView } from './components/AudioSettingsView';
+import { MediaGalleryView } from './components/MediaGalleryView';
 import { OverlaysView } from './components/OverlaysView';
 import { PreviewCanvas } from './components/PreviewCanvas';
 import { RecordingView } from './components/RecordingView';
@@ -10,13 +11,20 @@ import { useSystemPerformance } from './hooks/useSystemPerformance';
 import type {
   AudioHardwareCapabilities,
   AudioInputDevice,
+  AudioLimiterConfig,
+  AudioMeterLevels,
   AudioOutputDevice,
   AudioQualityConfig,
   CaptureProfile,
   CaptureTelemetry,
   ChatAlertConfig,
+  ConsoleGameProfile,
   DonationGoalConfig,
+  FacecamConfig,
   FrameGenConfig,
+  GalleryMediaItem,
+  HotkeyActionId,
+  HotkeyBindings,
   ImageAdjustmentConfig,
   MicInputConfig,
   NavTab,
@@ -31,16 +39,22 @@ import type {
   StreamTargetDiagnostic,
   StudioEnhancementsConfig,
   StudioInspectorTab,
+  StudioQuickActions,
   TextOverlay,
+  VideoCropConfig,
   VideoFitMode,
 } from './types/studio';
 import {
   DEFAULT_AUDIO_CAPABILITIES,
+  DEFAULT_AUDIO_LIMITER_CONFIG,
   DEFAULT_AUDIO_QUALITY_CONFIG,
   DEFAULT_CAPTURE_PROFILE,
   DEFAULT_CHAT_ALERT_CONFIG,
+  DEFAULT_CONSOLE_PROFILES,
   DEFAULT_DONATION_GOAL,
+  DEFAULT_FACECAM_CONFIG,
   DEFAULT_FRAME_GEN_CONFIG,
+  DEFAULT_HOTKEY_BINDINGS,
   DEFAULT_IMAGE_CONFIG,
   DEFAULT_MIC_CONFIG,
   DEFAULT_OVERLAYS,
@@ -49,6 +63,8 @@ import {
   DEFAULT_STREAM_BROADCAST_CONFIG,
   DEFAULT_STREAM_PLATFORMS,
   DEFAULT_STUDIO_ENHANCEMENTS,
+  DEFAULT_VIDEO_CROP_CONFIG,
+  INITIAL_AUDIO_METER_LEVELS,
 } from './utils/defaultState';
 import {
   buildRecordingFileName,
@@ -62,6 +78,7 @@ import {
   isAppInStandby,
   isElgatoAudioDevice,
   isVirtualAudioCableDevice,
+  matchHotkeyEvent,
   normalizeAudioCapabilities,
   pickPreferredVirtualOutput,
   resolveOverlayTokens,
@@ -91,7 +108,13 @@ const STORAGE_KEYS = {
   perfOverlay: 'pulsecast.perfOverlay.v1',
   frameGen: 'pulsecast.frameGen.v1',
   studioEnhancements: 'pulsecast.studioEnhancements.v1',
-  audioQuality: 'aracast.audioQuality.v1',
+  audioQuality: 'capiview.audioQuality.v1',
+  consoleProfiles: 'capiview.consoleProfiles.v1',
+  activeConsoleProfileId: 'capiview.activeConsoleProfileId.v1',
+  cropConfig: 'capiview.cropConfig.v1',
+  facecamConfig: 'capiview.facecamConfig.v1',
+  audioLimiter: 'capiview.audioLimiter.v1',
+  hotkeyBindings: 'capiview.hotkeyBindings.v1',
 };
 
 function loadSaved<T>(key: string, fallback: T): T {
@@ -256,6 +279,54 @@ export default function App() {
   }));
   const [studioInspectorTab, setStudioInspectorTab] = useState<StudioInspectorTab>('framegen');
 
+  // Perfis por Console / Jogo, Crop/Overscan, Facecam PiP, VU Meter/Limiter, Hotkeys & Galeria
+  const [consoleProfiles, setConsoleProfiles] = useState<ConsoleGameProfile[]>(() => {
+    const saved = loadSaved<ConsoleGameProfile[]>(STORAGE_KEYS.consoleProfiles, []);
+    if (!Array.isArray(saved) || saved.length === 0) return DEFAULT_CONSOLE_PROFILES;
+    return saved;
+  });
+  const [activeConsoleProfileId, setActiveConsoleProfileId] = useState<string | null>(() =>
+    loadSaved<string | null>(STORAGE_KEYS.activeConsoleProfileId, DEFAULT_CONSOLE_PROFILES[0].id)
+  );
+  const [cropConfig, setCropConfig] = useState<VideoCropConfig>(() => ({
+    ...DEFAULT_VIDEO_CROP_CONFIG,
+    ...loadSaved<Partial<VideoCropConfig>>(STORAGE_KEYS.cropConfig, {}),
+  }));
+  const [facecamConfig, setFacecamConfig] = useState<FacecamConfig>(() => ({
+    ...DEFAULT_FACECAM_CONFIG,
+    ...loadSaved<Partial<FacecamConfig>>(STORAGE_KEYS.facecamConfig, {}),
+  }));
+  const [facecamStatus, setFacecamStatus] = useState<string | null>(null);
+  const [detectedVideoDevices, setDetectedVideoDevices] = useState<
+    Array<{ deviceId: string; label: string }>
+  >([]);
+  const [audioLimiterConfig, setAudioLimiterConfig] = useState<AudioLimiterConfig>(() => ({
+    ...DEFAULT_AUDIO_LIMITER_CONFIG,
+    ...loadSaved<Partial<AudioLimiterConfig>>(STORAGE_KEYS.audioLimiter, {}),
+  }));
+  const [audioMeterLevels, setAudioMeterLevels] = useState<AudioMeterLevels>(
+    INITIAL_AUDIO_METER_LEVELS
+  );
+  const [hotkeyBindings, setHotkeyBindings] = useState<HotkeyBindings>(() => ({
+    ...DEFAULT_HOTKEY_BINDINGS,
+    ...loadSaved<Partial<HotkeyBindings>>(STORAGE_KEYS.hotkeyBindings, {}),
+  }));
+  const [galleryItems, setGalleryItems] = useState<GalleryMediaItem[]>([]);
+  const [hotkeyNotice, setHotkeyNotice] = useState<string | null>(null);
+  const studioActionsRef = useRef<StudioQuickActions | null>(null);
+  const hotkeyNoticeTimerRef = useRef<number | null>(null);
+
+  const showHotkeyNotice = useCallback((message: string) => {
+    setHotkeyNotice(message);
+    if (hotkeyNoticeTimerRef.current) {
+      window.clearTimeout(hotkeyNoticeTimerRef.current);
+    }
+    hotkeyNoticeTimerRef.current = window.setTimeout(() => {
+      setHotkeyNotice(null);
+      hotkeyNoticeTimerRef.current = null;
+    }, 2400);
+  }, []);
+
   // Mede a taxa de atualização real do monitor (60 / 120 / 144 / 165Hz) via rAF
   useEffect(() => {
     let rafId = 0;
@@ -376,6 +447,69 @@ export default function App() {
       // Ignora erro de quota
     }
   }, [micConfig]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.consoleProfiles,
+        JSON.stringify(consoleProfiles)
+      );
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [consoleProfiles]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.activeConsoleProfileId,
+        JSON.stringify(activeConsoleProfileId)
+      );
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [activeConsoleProfileId]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.cropConfig, JSON.stringify(cropConfig));
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [cropConfig]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.facecamConfig,
+        JSON.stringify(facecamConfig)
+      );
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [facecamConfig]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.audioLimiter,
+        JSON.stringify(audioLimiterConfig)
+      );
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [audioLimiterConfig]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.hotkeyBindings,
+        JSON.stringify(hotkeyBindings)
+      );
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [hotkeyBindings]);
 
   useEffect(() => {
     try {
@@ -877,7 +1011,8 @@ export default function App() {
 
   const { metrics: perfMetrics, cpuHistory } = useSystemPerformance(
     activeTab === 'studio' || !overlaysHidden,
-    effectiveFps
+    effectiveFps,
+    monitorFps
   );
 
   const goalProgress = useMemo(() => calculateGoalProgress(donationGoal), [donationGoal]);
@@ -1384,22 +1519,43 @@ export default function App() {
         audioCapabilities,
         recordingConfig.format
       );
+      const estimatedSizeMb = estimateRecordingSizeMb(
+        recordingConfig.bitrateKbps,
+        duration,
+        audioPlan.estimatedAudioBitrateKbps
+      );
+      const createdAtMs = Date.now();
       const session: RecordingSession = {
-        id: `rec-${Date.now()}`,
+        id: `rec-${createdAtMs}`,
         fileName,
         outputDir: recordingConfig.outputDir,
         format: recordingConfig.format,
         durationSec: duration,
-        estimatedSizeMb: estimateRecordingSizeMb(
-          recordingConfig.bitrateKbps,
-          duration,
-          audioPlan.estimatedAudioBitrateKbps
-        ),
-        createdAtMs: Date.now(),
+        estimatedSizeMb,
+        createdAtMs,
         downloadUrl,
       };
 
       setRecordingSessions((prev) => [session, ...prev]);
+      if (downloadUrl) {
+        const sizeMb = blob
+          ? Math.max(0.01, Number((blob.size / (1024 * 1024)).toFixed(2)))
+          : estimatedSizeMb;
+        setGalleryItems((prev) => [
+          {
+            id: `gal-${session.id}`,
+            kind: 'recording',
+            fileName,
+            outputDir: recordingConfig.outputDir,
+            mimeType: blob?.type || 'video/webm',
+            sizeMb,
+            durationSec: duration,
+            createdAtMs,
+            url: downloadUrl,
+          },
+          ...prev,
+        ]);
+      }
       setRecordingDurationSec(0);
     },
     [
@@ -1462,9 +1618,176 @@ export default function App() {
     });
   }, []);
 
+  // Perfis por Console / Jogo
+  const handleApplyConsoleProfile = useCallback(
+    (profileId: string) => {
+      const target = consoleProfiles.find((p) => p.id === profileId);
+      if (!target) return;
+      setCaptureProfile((prev) => ({
+        ...prev,
+        ...target.captureProfile,
+      }));
+      setImageConfig({ ...target.imageConfig });
+      setFrameGenConfig({ ...target.frameGenConfig });
+      setCropConfig({ ...target.cropConfig });
+      setFitMode(target.fitMode);
+      if (hdrSupport.supported) {
+        setHdrEnabled(target.hdrEnabled);
+      }
+      setActiveConsoleProfileId(target.id);
+      showHotkeyNotice(`Perfil aplicado: ${target.name}`);
+    },
+    [consoleProfiles, hdrSupport.supported, showHotkeyNotice]
+  );
+
+  const handleSaveConsoleProfile = useCallback(
+    (name: string) => {
+      const cleanName = name.trim();
+      if (!cleanName) return;
+      const newProfile: ConsoleGameProfile = {
+        id: `profile-custom-${Date.now()}`,
+        name: cleanName,
+        tag: `${captureProfile.resolution} • ${captureProfile.fps}fps`,
+        builtIn: false,
+        captureProfile: { ...captureProfile },
+        imageConfig: { ...imageConfig },
+        frameGenConfig: { ...frameGenConfig },
+        cropConfig: { ...cropConfig },
+        fitMode,
+        hdrEnabled,
+      };
+      setConsoleProfiles((prev) => [...prev, newProfile]);
+      setActiveConsoleProfileId(newProfile.id);
+      showHotkeyNotice(`Perfil salvo: ${cleanName}`);
+    },
+    [
+      captureProfile,
+      imageConfig,
+      frameGenConfig,
+      cropConfig,
+      fitMode,
+      hdrEnabled,
+      showHotkeyNotice,
+    ]
+  );
+
+  const handleDeleteConsoleProfile = useCallback((profileId: string) => {
+    setConsoleProfiles((prev) => {
+      const target = prev.find((p) => p.id === profileId);
+      if (!target || target.builtIn) return prev;
+      return prev.filter((p) => p.id !== profileId);
+    });
+    setActiveConsoleProfileId((curr) => (curr === profileId ? null : curr));
+  }, []);
+
+  const handleResetConsoleProfiles = useCallback(() => {
+    setConsoleProfiles(DEFAULT_CONSOLE_PROFILES);
+    setActiveConsoleProfileId(DEFAULT_CONSOLE_PROFILES[0].id);
+  }, []);
+
+  // Galeria Integrada de Clipes e Screenshots
+  const handleAddGalleryItem = useCallback((item: GalleryMediaItem) => {
+    setGalleryItems((prev) => [item, ...prev]);
+  }, []);
+
+  const handleRenameGalleryItem = useCallback((id: string, nextFileName: string) => {
+    setGalleryItems((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, fileName: nextFileName } : item))
+    );
+  }, []);
+
+  const handleUpdateGalleryTrim = useCallback(
+    (id: string, trimStartSec: number, trimEndSec: number) => {
+      setGalleryItems((prev) =>
+        prev.map((item) =>
+          item.id === id ? { ...item, trimStartSec, trimEndSec } : item
+        )
+      );
+    },
+    []
+  );
+
+  const handleDeleteGalleryItem = useCallback((id: string) => {
+    setGalleryItems((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target && target.url.startsWith('blob:') && target.kind !== 'recording') {
+        URL.revokeObjectURL(target.url);
+      }
+      return prev.filter((item) => item.id !== id);
+    });
+  }, []);
+
+  // Atalhos Globais de Teclado (Hotkeys)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          target.closest('[data-hotkey-capture="true"]'))
+      ) {
+        return;
+      }
+
+      const actions = Object.keys(hotkeyBindings) as HotkeyActionId[];
+      const matched = actions.find((actionId) =>
+        matchHotkeyEvent(hotkeyBindings[actionId], e)
+      );
+      if (!matched) return;
+
+      e.preventDefault();
+      switch (matched) {
+        case 'toggleRecording':
+          handleToggleRecording();
+          showHotkeyNotice(
+            isRecording ? 'Atalho: Gravação finalizada' : 'Atalho: Gravação iniciada'
+          );
+          break;
+        case 'saveReplayClip':
+          studioActionsRef.current?.saveReplayClip();
+          showHotkeyNotice('Atalho: Salvando clipe de Replay...');
+          break;
+        case 'takeScreenshot':
+          studioActionsRef.current?.takeScreenshot();
+          showHotkeyNotice('Atalho: Screenshot capturado na Galeria');
+          break;
+        case 'toggleHdmiMute':
+          setHdmiMuted((prev) => {
+            showHotkeyNotice(
+              prev ? 'Atalho: Áudio HDMI ativado' : 'Atalho: Áudio HDMI silenciado'
+            );
+            return !prev;
+          });
+          break;
+        case 'toggleMicMute':
+          setMicConfig((prev) => {
+            showHotkeyNotice(
+              prev.muted ? 'Atalho: Microfone ativado' : 'Atalho: Microfone silenciado'
+            );
+            return { ...prev, muted: !prev.muted };
+          });
+          break;
+        case 'forceReconnect':
+          studioActionsRef.current?.forceReconnect();
+          showHotkeyNotice('Atalho: Reconectando placa de captura...');
+          break;
+        case 'toggleFullscreen':
+          studioActionsRef.current?.toggleFullscreen();
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hotkeyBindings, handleToggleRecording, isRecording, showHotkeyNotice]);
+
   return (
     <div
-      className={`min-h-screen flex flex-col bg-[#090C11] text-zinc-100 ${
+      className={`min-h-screen flex flex-col bg-[#070A0F] text-zinc-100 ${
         activeTab === 'studio' ? 'lg:h-screen lg:overflow-hidden' : ''
       }`}
     >
@@ -1486,7 +1809,18 @@ export default function App() {
           isRecording,
           isStreamingLive,
         })}
+        galleryCount={galleryItems.length}
       />
+
+      {hotkeyNotice && (
+        <div
+          role="status"
+          data-testid="hotkey-toast"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-lg bg-[#0E131C]/95 border border-amber-400/35 text-xs font-medium text-amber-100 shadow-lg backdrop-blur-md pointer-events-none"
+        >
+          {hotkeyNotice}
+        </div>
+      )}
 
       {appError && (
         <div
@@ -1561,8 +1895,17 @@ export default function App() {
               audioCapabilities={audioCapabilities}
               onAudioCapabilitiesDetected={setAudioCapabilities}
               onSignalChange={setHasCaptureSignal}
+              isStreamingLive={isStreamingLive}
               micConfig={micConfig}
               onMicStatus={setMicStatus}
+              cropConfig={cropConfig}
+              facecamConfig={facecamConfig}
+              audioLimiterConfig={audioLimiterConfig}
+              onAudioMeterLevels={setAudioMeterLevels}
+              onVideoDevicesDetected={setDetectedVideoDevices}
+              onFacecamStatus={setFacecamStatus}
+              onGalleryItemCaptured={handleAddGalleryItem}
+              studioActionsRef={studioActionsRef}
             />
           </div>
 
@@ -1651,8 +1994,46 @@ export default function App() {
               monitorFps={monitorFps}
               isRecording={isRecording}
               isStreamingLive={isStreamingLive}
+              hasCaptureSignal={hasCaptureSignal}
               perfOverlayVisible={perfOverlayVisible}
               onTogglePerfOverlay={() => setPerfOverlayVisible((v) => !v)}
+              consoleProfiles={consoleProfiles}
+              activeConsoleProfileId={activeConsoleProfileId}
+              onApplyConsoleProfile={handleApplyConsoleProfile}
+              onSaveConsoleProfile={handleSaveConsoleProfile}
+              onDeleteConsoleProfile={handleDeleteConsoleProfile}
+              onResetConsoleProfiles={handleResetConsoleProfiles}
+              cropConfig={cropConfig}
+              onUpdateCropConfig={(patch) =>
+                setCropConfig((prev) => ({ ...prev, ...patch }))
+              }
+              onResetCropConfig={() =>
+                setCropConfig({ ...DEFAULT_VIDEO_CROP_CONFIG })
+              }
+              audioLimiterConfig={audioLimiterConfig}
+              audioMeterLevels={audioMeterLevels}
+              onUpdateAudioLimiter={(patch) =>
+                setAudioLimiterConfig((prev) => ({ ...prev, ...patch }))
+              }
+              onResetAudioLimiter={() =>
+                setAudioLimiterConfig({ ...DEFAULT_AUDIO_LIMITER_CONFIG })
+              }
+              facecamConfig={facecamConfig}
+              facecamStatus={facecamStatus}
+              videoDevices={detectedVideoDevices}
+              onUpdateFacecam={(patch) =>
+                setFacecamConfig((prev) => ({ ...prev, ...patch }))
+              }
+              onResetFacecam={() =>
+                setFacecamConfig({ ...DEFAULT_FACECAM_CONFIG })
+              }
+              hotkeyBindings={hotkeyBindings}
+              onUpdateHotkey={(action, binding) =>
+                setHotkeyBindings((prev) => ({ ...prev, [action]: binding }))
+              }
+              onResetHotkeys={() =>
+                setHotkeyBindings({ ...DEFAULT_HOTKEY_BINDINGS })
+              }
             />
           )}
         </div>
@@ -1886,7 +2267,28 @@ export default function App() {
               });
               setCaptureProfile((prev) => ({ ...prev, audioDelayMs: 0 }));
               setAudioQuality({ ...DEFAULT_AUDIO_QUALITY_CONFIG });
+              setAudioLimiterConfig({ ...DEFAULT_AUDIO_LIMITER_CONFIG });
             }}
+            audioLimiterConfig={audioLimiterConfig}
+            audioMeterLevels={audioMeterLevels}
+            onUpdateAudioLimiter={(patch) =>
+              setAudioLimiterConfig((prev) => ({ ...prev, ...patch }))
+            }
+            onResetAudioLimiter={() =>
+              setAudioLimiterConfig({ ...DEFAULT_AUDIO_LIMITER_CONFIG })
+            }
+          />
+        )}
+
+        {activeTab === 'gallery' && (
+          <MediaGalleryView
+            items={galleryItems}
+            outputDir={recordingConfig.outputDir}
+            onRenameItem={handleRenameGalleryItem}
+            onUpdateTrim={handleUpdateGalleryTrim}
+            onAddTrimmedClip={handleAddGalleryItem}
+            onDeleteItem={handleDeleteGalleryItem}
+            onOpenStudio={() => setActiveTab('studio')}
           />
         )}
       </main>

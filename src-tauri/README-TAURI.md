@@ -1,4 +1,4 @@
-# ARACAST — Guia de Compilação e Instalador (Rust + Tauri v2)
+# CapiView — Guia de Compilação e Instalador (Rust + Tauri v2)
 
 ## Arquitetura Otimizada para Elgato HD60 S+
 
@@ -22,6 +22,6 @@
    ```
 
 4. **Saída dos Instaladores**:
-   - Windows: `src-tauri/target/release/bundle/nsis/ARACAST_0.1.0_x64-setup.exe` e `.msi`
-   - macOS: `src-tauri/target/release/bundle/dmg/ARACAST_0.1.0_aarch64.dmg`
-   - Linux: `src-tauri/target/release/bundle/appimage/aracast_0.1.0_amd64.AppImage`
+   - Windows: `src-tauri/target/release/bundle/nsis/CapiView_0.1.0_x64-setup.exe` e `.msi`
+   - macOS: `src-tauri/target/release/bundle/dmg/CapiView_0.1.0_aarch64.dmg`
+   - Linux: `src-tauri/target/release/bundle/appimage/capiview_0.1.0_amd64.AppImage`

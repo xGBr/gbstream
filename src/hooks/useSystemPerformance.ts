@@ -19,28 +19,91 @@ const INITIAL_METRICS: SystemPerformanceMetrics = {
   timestampMs: 0,
 };
 
-export function useSystemPerformance(enabled: boolean, targetFps: number) {
-  const [metrics, setMetrics] = useState<SystemPerformanceMetrics>(INITIAL_METRICS);
-  const [cpuHistory, setCpuHistory] = useState<number[]>([]);
-  const renderStatsRef = useRef({ fps: targetFps || 60, frameTimeMs: 16.7 });
+function measureEventLoopLagMs(): Promise<number> {
+  return new Promise((resolve) => {
+    const started = performance.now();
+    window.setTimeout(() => {
+      const actual = performance.now() - started;
+      resolve(Math.max(0, actual - 100));
+    }, 100);
+  });
+}
 
-  // Mede FPS real e frametime médio do navegador via rAF
+export function useSystemPerformance(
+  enabled: boolean,
+  targetFps: number,
+  monitorFps = 60
+) {
+  const initialFps = Math.max(1, Math.min(targetFps || 60, monitorFps || 60));
+  const [metrics, setMetrics] = useState<SystemPerformanceMetrics>({
+    ...INITIAL_METRICS,
+    renderFps: initialFps,
+    frameTimeMs: Number((1000 / initialFps).toFixed(1)),
+  });
+  const [cpuHistory, setCpuHistory] = useState<number[]>([]);
+  const renderStatsRef = useRef({
+    fps: initialFps,
+    frameTimeMs: Number((1000 / initialFps).toFixed(1)),
+  });
+
+  // Mede FPS real e frametime médio do navegador via rAF,
+  // pausando e resetando a janela quando a aba fica em segundo plano para evitar falsos "2 fps"
   useEffect(() => {
     if (!enabled) return;
     let rafId = 0;
     let frameCount = 0;
     let windowStart = performance.now();
+    let skipNextWindow = false;
+    const recentFps: number[] = [];
+
+    const resetWindow = () => {
+      frameCount = 0;
+      windowStart = performance.now();
+      skipNextWindow = true;
+    };
+
+    const handleVisibility = () => {
+      resetWindow();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
 
     const tick = (now: number) => {
+      if (document.hidden) {
+        frameCount = 0;
+        windowStart = now;
+        skipNextWindow = true;
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
       frameCount += 1;
       const elapsed = now - windowStart;
+
+      // Descarta janelas anômalas causadas por suspensão do sistema/aba
+      if (elapsed > 2500) {
+        frameCount = 0;
+        windowStart = now;
+        skipNextWindow = false;
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
       if (elapsed >= 1000) {
-        const measuredFps = Math.round((frameCount * 1000) / elapsed);
-        const avgFrameMs = Number((elapsed / frameCount).toFixed(1));
-        renderStatsRef.current = {
-          fps: Math.max(1, measuredFps),
-          frameTimeMs: avgFrameMs,
-        };
+        if (skipNextWindow) {
+          skipNextWindow = false;
+        } else if (frameCount >= 2) {
+          const rawFps = Math.max(1, Math.round((frameCount * 1000) / elapsed));
+          recentFps.push(rawFps);
+          if (recentFps.length > 3) recentFps.shift();
+          const sorted = [...recentFps].sort((a, b) => a - b);
+          const smoothedFps = sorted[Math.floor(sorted.length / 2)];
+          const avgFrameMs = Number((1000 / smoothedFps).toFixed(1));
+          renderStatsRef.current = {
+            fps: smoothedFps,
+            frameTimeMs: avgFrameMs,
+          };
+        }
         frameCount = 0;
         windowStart = now;
       }
@@ -48,16 +111,21 @@ export function useSystemPerformance(enabled: boolean, targetFps: number) {
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [enabled]);
 
-  // Coleta CPU e RAM reais do host (/api/system/metrics) com fallback JS Heap
+  // Coleta CPU e RAM reais do host (/api/system/metrics) com fallback conservador do navegador
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    let lastTick = performance.now();
+    let smoothedFallbackCpu = 0;
 
     const sample = async () => {
+      if (document.hidden) return;
+
       const perfWithMemory = performance as Performance & { memory?: BrowserMemoryInfo };
       const jsHeapUsedMb = perfWithMemory.memory
         ? Math.round(perfWithMemory.memory.usedJSHeapSize / (1024 * 1024))
@@ -67,7 +135,7 @@ export function useSystemPerformance(enabled: boolean, targetFps: number) {
         : undefined;
 
       try {
-        const res = await fetch('/api/system/metrics');
+        const res = await fetch('/api/system/metrics', { cache: 'no-store' });
         if (res.ok) {
           const data = (await res.json()) as {
             cpuPercent?: number;
@@ -103,20 +171,27 @@ export function useSystemPerformance(enabled: boolean, targetFps: number) {
         // Fallback para telemetria local do navegador caso servidor web não responda
       }
 
-      if (!active) return;
-      const now = performance.now();
-      const jitterMs = Math.max(0, now - lastTick - 2000);
-      lastTick = now;
-      const browserCpuEst = Math.min(100, Math.round(Math.min(100, jitterMs / 4)));
+      if (!active || document.hidden) return;
+
+      // Medição curta e dedicada de atraso do event loop (100ms) com piso de ruído,
+      // evitando transformar atraso normal do setInterval em 100% de CPU falso.
+      const lagMs = await measureEventLoopLagMs();
+      if (!active || document.hidden) return;
+      const effectiveLag = Math.max(0, lagMs - 16);
+      const instantBrowserCpu = Math.min(100, Math.round((effectiveLag / 120) * 100));
+      smoothedFallbackCpu = Math.round(
+        smoothedFallbackCpu * 0.6 + instantBrowserCpu * 0.4
+      );
+
       const browserMemPct =
         jsHeapUsedMb && jsHeapLimitMb
           ? Math.min(100, Math.round((jsHeapUsedMb / jsHeapLimitMb) * 100))
           : 0;
 
       setMetrics({
-        cpuPercent: browserCpuEst,
+        cpuPercent: smoothedFallbackCpu,
         cpuCores: navigator.hardwareConcurrency || 4,
-        cpuModel: 'Navegador',
+        cpuModel: 'Navegador (estimativa)',
         memoryPercent: browserMemPct,
         memoryUsedMb: jsHeapUsedMb ?? 0,
         memoryTotalMb: jsHeapLimitMb ?? 0,
@@ -127,7 +202,7 @@ export function useSystemPerformance(enabled: boolean, targetFps: number) {
         source: 'browser',
         timestampMs: Date.now(),
       });
-      setCpuHistory((prev) => [...prev.slice(-15), browserCpuEst]);
+      setCpuHistory((prev) => [...prev.slice(-15), smoothedFallbackCpu]);
     };
 
     sample();

@@ -48,7 +48,7 @@ jobs:
       - name: Enviar instaladores como Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: aracast-windows
+          name: capiview-windows
           path: |
             src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
             src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
@@ -68,7 +68,7 @@ jobs:
       - name: Baixar instaladores compilados
         uses: actions/download-artifact@v8
         with:
-          name: aracast-windows
+          name: capiview-windows
           path: release-assets
 
       - name: Definir tag da Release
@@ -88,7 +88,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: ARACAST ${{ steps.meta.outputs.tag }}
+          name: CapiView ${{ steps.meta.outputs.tag }}
           generate_release_notes: true
           draft: false
           prerelease: false

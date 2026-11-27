@@ -144,7 +144,7 @@ export const RustTauriView: React.FC = () => {
               O arquivo <code className="font-mono text-zinc-300">.github/workflows/release.yml</code> já está configurado no repositório. A cada deploy para <code className="font-mono text-zinc-300">main</code> ou tag <code className="font-mono text-zinc-300">v*</code>, o GitHub compila o app e cria uma Release com os instaladores:
             </p>
             <pre className="rounded-md bg-black/50 border border-white/[0.06] px-3 py-2 text-xs font-mono text-zinc-200 overflow-x-auto">
-              Aba GitHub Releases → ARACAST (.exe / .msi)
+              Aba GitHub Releases → CapiView (.exe / .msi)
             </pre>
           </div>
         </div>

@@ -4,7 +4,7 @@ $ProjectRoot = Split-Path $PSScriptRoot -Parent
 Push-Location $ProjectRoot
 
 try {
-    Write-Host "=== ARACAST - Gerador de Instalador Windows (.exe / .msi) ===" -ForegroundColor Cyan
+    Write-Host "=== CapiView - Gerador de Instalador Windows (.exe / .msi) ===" -ForegroundColor Cyan
 
     $CargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
     if ((Test-Path $CargoBin) -and ($env:Path -notlike "*$CargoBin*")) {
@@ -80,8 +80,8 @@ try {
     }
 
     Write-Host "3/3 Concluido! Instaladores gerados em:" -ForegroundColor Green
-    Write-Host "  - src-tauri\target\release\bundle\nsis\ARACAST_0.1.0_x64-setup.exe"
-    Write-Host "  - src-tauri\target\release\bundle\msi\ARACAST_0.1.0_x64_pt-BR.msi"
+    Write-Host "  - src-tauri\target\release\bundle\nsis\CapiView_0.1.0_x64-setup.exe"
+    Write-Host "  - src-tauri\target\release\bundle\msi\CapiView_0.1.0_x64_pt-BR.msi"
 }
 finally {
     Pop-Location

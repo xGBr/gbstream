@@ -195,10 +195,10 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
             type="button"
             disabled={!validation.valid}
             onClick={onToggleRecording}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 ${
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 ${
               isRecording
                 ? 'bg-rose-600/20 hover:bg-rose-600/30 text-rose-200 border border-rose-500/40'
-                : 'bg-sky-400 hover:bg-sky-300 text-slate-950'
+                : 'bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950'
             }`}
           >
             {isRecording ? (
@@ -341,8 +341,8 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                 disabled={isRecording}
                 value={config.outputDir}
                 onChange={(e) => onUpdateConfig({ outputDir: e.target.value })}
-                placeholder="Ex: C:\Users\Gabriel\Videos\ARACAST"
-                className="flex-1 min-w-0 bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:opacity-60"
+                placeholder="Ex: C:\Users\Gabriel\Videos\CapiView"
+                className="flex-1 min-w-0 bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:opacity-60"
               />
               <button
                 type="button"

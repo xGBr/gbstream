@@ -1,4 +1,4 @@
-export type NavTab = 'studio' | 'streamer' | 'audio' | 'overlays' | 'recording';
+export type NavTab = 'studio' | 'streamer' | 'audio' | 'overlays' | 'recording' | 'gallery';
 
 export type CapturePixelFormat = 'NV12' | 'YUY2' | 'MJPEG';
 
@@ -280,5 +280,90 @@ export interface StreamTargetDiagnostic {
   port: number;
   latencyMs?: number;
   detail: string;
+}
+
+export interface VideoCropConfig {
+  topPercent: number;
+  bottomPercent: number;
+  leftPercent: number;
+  rightPercent: number;
+}
+
+export type FacecamCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+
+export interface FacecamConfig {
+  enabled: boolean;
+  deviceId: string;
+  corner: FacecamCorner;
+  sizePercent: number;
+  borderRadiusPx: number;
+  mirror: boolean;
+  borderColor: string;
+}
+
+export interface AudioLimiterConfig {
+  enabled: boolean;
+  thresholdDb: number; // -20 .. -1
+  applyToMic: boolean;
+}
+
+export interface AudioMeterLevels {
+  hdmiPeakPct: number;
+  hdmiDb: number;
+  hdmiClipping: boolean;
+  micPeakPct: number;
+  micDb: number;
+  micClipping: boolean;
+  limiterReductionDb: number;
+  active: boolean;
+}
+
+export interface ConsoleGameProfile {
+  id: string;
+  name: string;
+  tag: string;
+  builtIn?: boolean;
+  captureProfile: CaptureProfile;
+  imageConfig: ImageAdjustmentConfig;
+  frameGenConfig: FrameGenConfig;
+  cropConfig: VideoCropConfig;
+  fitMode: VideoFitMode;
+  hdrEnabled: boolean;
+}
+
+export type HotkeyActionId =
+  | 'toggleRecording'
+  | 'saveReplayClip'
+  | 'takeScreenshot'
+  | 'toggleHdmiMute'
+  | 'toggleMicMute'
+  | 'forceReconnect'
+  | 'toggleFullscreen';
+
+export type HotkeyBindings = Record<HotkeyActionId, string>;
+
+export type GalleryItemKind = 'screenshot' | 'replay_clip' | 'recording';
+
+export interface GalleryMediaItem {
+  id: string;
+  kind: GalleryItemKind;
+  fileName: string;
+  outputDir: string;
+  mimeType: string;
+  sizeMb: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  createdAtMs: number;
+  url: string;
+  trimStartSec?: number;
+  trimEndSec?: number;
+}
+
+export interface StudioQuickActions {
+  takeScreenshot: () => void;
+  saveReplayClip: () => void;
+  forceReconnect: () => void;
+  toggleFullscreen: () => void;
 }
 

@@ -5,7 +5,10 @@ import type {
   AudioRecordingCodec,
   CaptureTelemetry,
   DonationGoalConfig,
+  FacecamConfig,
   FrameGenConfig,
+  HotkeyActionId,
+  HotkeyBindings,
   RecordingConfig,
   RecordingFormat,
   StreamBroadcastConfig,
@@ -13,6 +16,7 @@ import type {
   StreamPlatformConfig,
   SystemLoadLevel,
   TextOverlay,
+  VideoCropConfig,
 } from '../types/studio';
 
 export interface ValidationResult {
@@ -100,7 +104,7 @@ export function buildRecordingFileName(
   const dataStr = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   const horaStr = `${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
 
-  const cleanBase = (pattern.trim() || 'ARACAST_{data}_{hora}')
+  const cleanBase = (pattern.trim() || 'CapiView_{data}_{hora}')
     .replace(/\{data\}/gi, dataStr)
     .replace(/\{hora\}/gi, horaStr)
     .replace(/[<>:"/\\|?*]/g, '_');
@@ -473,11 +477,51 @@ export function formatMemoryGb(mb: number): string {
   return `${(safeMb / 1024).toFixed(1)} GB`;
 }
 
+export function formatCaptureDeviceLabel(
+  rawLabel: string,
+  fallbackIndex: number
+): string {
+  const cleaned = String(rawLabel ?? '')
+    .replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleaned.length > 0) {
+    return cleaned;
+  }
+  return `Placa / Vídeo USB ${fallbackIndex + 1}`;
+}
+
+export function resolvePreferredCaptureDeviceId(
+  devices: Array<{ deviceId: string; label: string }>,
+  currentSelectedId?: string,
+  preferredLabel?: string
+): string {
+  if (devices.length === 0) return '';
+  if (currentSelectedId && devices.some((d) => d.deviceId === currentSelectedId)) {
+    return currentSelectedId;
+  }
+  if (preferredLabel) {
+    const normalizedTarget = preferredLabel.trim().toLowerCase();
+    const byLabel = devices.find(
+      (d) => d.label.trim().toLowerCase() === normalizedTarget
+    );
+    if (byLabel) return byLabel.deviceId;
+  }
+  const captureCard = devices.find((d) =>
+    /elgato|hd60|4k60|4k x|game capture|cam link|avermedia|live gamer|razer ripsaw|magewell|blackmagic|decklink|evga xr1|nzxt signal|usb3\.0 video|usb video|hdmi capture|capture card|345f:|0fd9:/i.test(
+      d.label
+    )
+  );
+  return captureCard ? captureCard.deviceId : devices[0].deviceId;
+}
+
 export function classifyPerformanceLoad(params: {
   cpuPercent: number;
   memoryPercent: number;
   renderFps?: number;
   targetFps?: number;
+  monitorFps?: number;
+  isCaptureActive?: boolean;
 }): {
   level: SystemLoadLevel;
   label: string;
@@ -485,23 +529,40 @@ export function classifyPerformanceLoad(params: {
 } {
   const cpu = Math.min(100, Math.max(0, Number(params.cpuPercent) || 0));
   const mem = Math.min(100, Math.max(0, Number(params.memoryPercent) || 0));
-  const targetFps = Math.max(1, Number(params.targetFps) || 60);
+  const rawTargetFps = Math.max(1, Number(params.targetFps) || 60);
+  const monitorCap =
+    typeof params.monitorFps === 'number' && params.monitorFps > 0
+      ? params.monitorFps
+      : rawTargetFps;
+  // O preview via requestAnimationFrame nunca excede a taxa do monitor
+  const effectiveTargetFps = Math.max(1, Math.min(rawTargetFps, monitorCap));
   const renderFps =
     typeof params.renderFps === 'number' && params.renderFps > 0
       ? params.renderFps
-      : targetFps;
-  const severeFrameDrop = renderFps < targetFps * 0.72;
-  const moderateFrameDrop = renderFps < targetFps * 0.88;
+      : effectiveTargetFps;
+  const isCaptureActive = params.isCaptureActive ?? true;
 
-  if (cpu >= 85 || mem >= 88 || severeFrameDrop) {
+  const severeFrameDrop = isCaptureActive && renderFps < effectiveTargetFps * 0.65;
+  const moderateFrameDrop = isCaptureActive && renderFps < effectiveTargetFps * 0.82;
+  const systemResourcesLow = cpu < 40 && mem < 60;
+
+  if (cpu >= 85 || mem >= 88 || (severeFrameDrop && !systemResourcesLow)) {
     return {
       level: 'overloaded',
       label: 'Sobrecarregado',
-      hint: 'Uso crítico — risco de queda de quadros ou áudio picotado.',
+      hint: 'Uso crítico de CPU/RAM — risco de queda de quadros ou áudio picotado.',
     };
   }
 
-  if (cpu >= 65 || mem >= 75 || moderateFrameDrop) {
+  if (severeFrameDrop && systemResourcesLow) {
+    return {
+      level: 'elevated',
+      label: 'FPS Limitado',
+      hint: 'CPU e RAM estão baixos, mas o preview está abaixo do FPS alvo (economia de energia ou aba em segundo plano).',
+    };
+  }
+
+  if (cpu >= 65 || mem >= 75 || (moderateFrameDrop && !systemResourcesLow)) {
     return {
       level: 'elevated',
       label: 'Carga Alta',
@@ -766,7 +827,7 @@ export function evaluateAudioCapturePlan(
           `taxa máxima detectada de ${formatAudioSampleRate(capabilities.maxSampleRateHz)} (solicitado ${formatAudioSampleRate(requestedSampleRateHz)})`
         );
       }
-      hardwareWarning = `Fallback automático aplicado: ${parts.join(' e ')}. Em placas compatíveis com LPCM 5.1/7.1 ou UAC2 Hi-Res, o ARACAST ativa a qualidade total automaticamente.`;
+      hardwareWarning = `Fallback automático aplicado: ${parts.join(' e ')}. Em placas compatíveis com LPCM 5.1/7.1 ou UAC2 Hi-Res, o CapiView ativa a qualidade total automaticamente.`;
     } else {
       hardwareStatus = 'supported';
     }
@@ -822,13 +883,204 @@ export interface StandbyStateInput {
 }
 
 /**
- * Determina se o ARACAST está em modo de espera (sem sinal ativo da placa,
+ * Determina se o CapiView está em modo de espera (sem sinal ativo da placa,
  * sem gravação local em andamento e sem transmissão ao vivo).
  */
 export function isAppInStandby(state: StandbyStateInput): boolean {
   return !state.hasCaptureSignal && !state.isRecording && !state.isStreamingLive;
 }
 
+/**
+ * Calcula o retângulo de recorte (Crop / Overscan) garantindo dimensões positivas seguras.
+ */
+export function computeCroppedSourceRect(
+  sourceWidth: number,
+  sourceHeight: number,
+  crop: VideoCropConfig
+): { sx: number; sy: number; sw: number; sh: number; hasCrop: boolean } {
+  const safeW = Math.max(1, Math.round(Number(sourceWidth) || 1920));
+  const safeH = Math.max(1, Math.round(Number(sourceHeight) || 1080));
+  const topPct = Math.min(35, Math.max(0, Number(crop.topPercent) || 0));
+  const bottomPct = Math.min(35, Math.max(0, Number(crop.bottomPercent) || 0));
+  const leftPct = Math.min(35, Math.max(0, Number(crop.leftPercent) || 0));
+  const rightPct = Math.min(35, Math.max(0, Number(crop.rightPercent) || 0));
 
+  // Impede que cortes opostos eliminem totalmente o quadro (mínimo 20% visível)
+  const totalV = topPct + bottomPct;
+  const normTop = totalV > 80 ? (topPct / totalV) * 80 : topPct;
+  const normBottom = totalV > 80 ? (bottomPct / totalV) * 80 : bottomPct;
 
+  const totalH = leftPct + rightPct;
+  const normLeft = totalH > 80 ? (leftPct / totalH) * 80 : leftPct;
+  const normRight = totalH > 80 ? (rightPct / totalH) * 80 : rightPct;
 
+  const sx = Math.round((safeW * normLeft) / 100);
+  const sy = Math.round((safeH * normTop) / 100);
+  const sw = Math.max(2, safeW - sx - Math.round((safeW * normRight) / 100));
+  const sh = Math.max(2, safeH - sy - Math.round((safeH * normBottom) / 100));
+  const hasCrop = normTop > 0 || normBottom > 0 || normLeft > 0 || normRight > 0;
+  return { sx, sy, sw, sh, hasCrop };
+}
+
+/**
+ * Calcula posição e tamanho da janela Picture-in-Picture da Facecam no canvas.
+ */
+export function computeFacecamRect(
+  canvasWidth: number,
+  canvasHeight: number,
+  camWidth: number,
+  camHeight: number,
+  config: FacecamConfig
+): { x: number; y: number; width: number; height: number; radius: number } {
+  const cw = Math.max(320, Number(canvasWidth) || 1280);
+  const ch = Math.max(180, Number(canvasHeight) || 720);
+  const aspect =
+    camWidth > 0 && camHeight > 0 ? Math.min(2.2, Math.max(0.75, camWidth / camHeight)) : 16 / 9;
+
+  const sizePct = Math.min(40, Math.max(12, Number(config.sizePercent) || 22));
+  const width = Math.round((cw * sizePct) / 100);
+  const height = Math.round(width / aspect);
+  const margin = Math.round(Math.min(cw, ch) * 0.03);
+  const radius = Math.min(
+    Math.round(Math.min(width, height) / 2),
+    Math.max(0, Math.round(Number(config.borderRadiusPx) || 0))
+  );
+
+  let x = margin;
+  let y = margin;
+  if (config.corner === 'top-right') {
+    x = cw - width - margin;
+    y = margin;
+  } else if (config.corner === 'bottom-left') {
+    x = margin;
+    y = ch - height - margin;
+  } else if (config.corner === 'bottom-right') {
+    x = cw - width - margin;
+    y = ch - height - margin;
+  }
+
+  return { x, y, width, height, radius };
+}
+
+/**
+ * Calcula nível de VU Meter (percentual 0..100, decibéis -60..0 e aviso de clip) a partir de amostras PCM float.
+ */
+export function computeAudioMeterLevel(samples: Float32Array | number[]): {
+  rmsPct: number;
+  peakPct: number;
+  db: number;
+  clipping: boolean;
+} {
+  if (!samples || samples.length === 0) {
+    return { rmsPct: 0, peakPct: 0, db: -60, clipping: false };
+  }
+  let sumSq = 0;
+  let peak = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    const abs = Math.abs(samples[i] || 0);
+    sumSq += abs * abs;
+    if (abs > peak) peak = abs;
+  }
+  const rms = Math.sqrt(sumSq / samples.length);
+  const dbRaw = peak > 0.0001 ? 20 * Math.log10(peak) : -60;
+  const db = Math.max(-60, Math.min(0, Math.round(dbRaw * 10) / 10));
+  // Mapeamento logarítmico (-60dB .. 0dB -> 0% .. 100%) mais fiel a VU meters de broadcast
+  const peakPct = Math.round(Math.min(100, Math.max(0, ((db + 60) / 60) * 100)));
+  const rmsDb = rms > 0.0001 ? Math.max(-60, Math.min(0, 20 * Math.log10(rms))) : -60;
+  const rmsPct = Math.round(Math.min(100, Math.max(0, ((rmsDb + 60) / 60) * 100)));
+  return {
+    rmsPct,
+    peakPct,
+    db,
+    clipping: peak >= 0.96,
+  };
+}
+
+export interface KeyEventLike {
+  key: string;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  metaKey?: boolean;
+}
+
+const MODIFIER_ONLY_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'Dead', 'Unidentified']);
+
+export function normalizeHotkeyKeyName(rawKey: string): string {
+  if (!rawKey) return '';
+  if (rawKey === ' ') return 'Space';
+  if (rawKey.length === 1) return rawKey.toUpperCase();
+  if (/^F\d{1,2}$/i.test(rawKey)) return rawKey.toUpperCase();
+  return rawKey;
+}
+
+export function formatHotkeyFromEvent(evt: KeyEventLike): string | null {
+  if (!evt?.key || MODIFIER_ONLY_KEYS.has(evt.key)) return null;
+  const parts: string[] = [];
+  if (evt.ctrlKey) parts.push('Ctrl');
+  if (evt.altKey) parts.push('Alt');
+  if (evt.shiftKey) parts.push('Shift');
+  if (evt.metaKey) parts.push('Meta');
+  const mainKey = normalizeHotkeyKeyName(evt.key);
+  if (!mainKey) return null;
+  // Exige modificador para teclas comuns (letras/números), liberando F1-F12 diretas
+  const isFunctionKey = /^F([1-9]|1[0-2])$/.test(mainKey);
+  if (parts.length === 0 && !isFunctionKey) {
+    return null;
+  }
+  parts.push(mainKey);
+  return parts.join('+');
+}
+
+export function matchHotkeyEvent(binding: string, evt: KeyEventLike): boolean {
+  const formatted = formatHotkeyFromEvent(evt);
+  if (!formatted || !binding) return false;
+  return formatted.toLowerCase() === binding.trim().toLowerCase();
+}
+
+export function findHotkeyConflict(
+  bindings: HotkeyBindings,
+  action: HotkeyActionId,
+  candidate: string
+): HotkeyActionId | null {
+  const norm = candidate.trim().toLowerCase();
+  if (!norm) return null;
+  for (const [key, value] of Object.entries(bindings) as Array<[HotkeyActionId, string]>) {
+    if (key !== action && value.trim().toLowerCase() === norm) {
+      return key;
+    }
+  }
+  return null;
+}
+
+export function renameGalleryFileName(
+  currentFileName: string,
+  nextNameInput: string
+): string {
+  const extMatch = /(\.[a-z0-9]{2,5})$/i.exec(currentFileName.trim());
+  const originalExt = extMatch ? extMatch[1].toLowerCase() : '';
+  const sanitized = nextNameInput
+    .trim()
+    .replace(/[<>:"/\\|?*]+/g, '')
+    .replace(/\s+/g, '_');
+  if (!sanitized) return currentFileName;
+  if (originalExt && !sanitized.toLowerCase().endsWith(originalExt)) {
+    return `${sanitized}${originalExt}`;
+  }
+  return sanitized;
+}
+
+export function clampTrimRange(
+  startSec: number,
+  endSec: number,
+  durationSec: number
+): { startSec: number; endSec: number; clippedDurationSec: number } {
+  const safeDur = Math.max(0.5, Number(durationSec) || 0.5);
+  const s = Math.min(safeDur - 0.5, Math.max(0, Number(startSec) || 0));
+  const e = Math.min(safeDur, Math.max(s + 0.5, Number(endSec) || safeDur));
+  return {
+    startSec: Number(s.toFixed(1)),
+    endSec: Number(e.toFixed(1)),
+    clippedDurationSec: Number(Math.max(0.5, e - s).toFixed(1)),
+  };
+}
