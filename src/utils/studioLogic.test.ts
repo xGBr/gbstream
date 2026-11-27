@@ -13,6 +13,8 @@ import {
   computeAudioMeterLevel,
   computeCroppedSourceRect,
   computeFacecamRect,
+  computeMasterMixLevel,
+  computeVuSegmentStates,
   detectHdrCompatibility,
   detectNativeDisplayResolution,
   estimateRecordingSizeMb,
@@ -26,6 +28,7 @@ import {
   formatMemoryGb,
   formatStreamerAlertText,
   formatUptime,
+  gainPercentToDbLabel,
   isAppInStandby,
   isElgatoAudioDevice,
   isVirtualAudioCableDevice,
@@ -40,6 +43,7 @@ import {
   resolveOverlayTokens,
   resolvePreferredCaptureDeviceId,
   snapRefreshRateHz,
+  updatePeakHold,
   upsertStreamerOverlayLayer,
   validateBroadcastTargets,
   validateRecordingConfig,
@@ -711,4 +715,49 @@ test('renameGalleryFileName preserves extension and clampTrimRange enforces safe
   assert.equal(inverted.startSec, 20);
   assert.equal(inverted.endSec, 20.5);
 });
+
+test('mixer helpers compute dB labels, master mix bus, segmented VU LEDs, and peak hold decay', () => {
+  assert.equal(gainPercentToDbLabel(100, false), '0.0 dB');
+  assert.equal(gainPercentToDbLabel(0, false), '-∞ dB');
+  assert.equal(gainPercentToDbLabel(90, true), '-∞ dB');
+  assert.equal(gainPercentToDbLabel(50, false), '-6.0 dB');
+  assert.equal(gainPercentToDbLabel(120, false), '+1.6 dB');
+
+  const quietMix = computeMasterMixLevel({
+    hdmiPeakPct: 50,
+    hdmiDb: -18,
+    hdmiMuted: true,
+    micPeakPct: 40,
+    micDb: -24,
+    micActive: false,
+  });
+  assert.equal(quietMix.masterPeakPct, 0);
+  assert.equal(quietMix.masterDb, -60);
+
+  const activeMix = computeMasterMixLevel({
+    hdmiPeakPct: 80,
+    hdmiDb: -12,
+    hdmiMuted: false,
+    micPeakPct: 80,
+    micDb: -12,
+    micActive: true,
+    micMuted: false,
+  });
+  // Two equal -12 dB signals summed in RMS energy yield ~-9.0 dB
+  assert.ok(activeMix.masterDb > -10 && activeMix.masterDb < -8);
+  assert.equal(activeMix.masterClipping, false);
+
+  const segments = computeVuSegmentStates(50, 80, 20);
+  assert.equal(segments.length, 20);
+  assert.equal(segments.filter((s) => s.lit).length, 10);
+  assert.equal(segments.filter((s) => s.isPeakHold).length, 1);
+  assert.equal(segments[0].zone, 'nominal');
+  assert.equal(segments[15].zone, 'warn');
+  assert.equal(segments[19].zone, 'clip');
+
+  assert.equal(updatePeakHold(40, 75, 4), 75);
+  assert.equal(updatePeakHold(75, 30, 4), 71);
+  assert.equal(updatePeakHold(2, 0, 5), 0);
+});
+
 

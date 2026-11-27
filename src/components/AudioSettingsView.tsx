@@ -37,6 +37,7 @@ import {
   formatAudioSampleRate,
   formatChannelLayoutLabel,
 } from '../utils/studioLogic';
+import { AudioMixerConsole } from './AudioMixerConsole';
 
 interface AudioSettingsViewProps {
   hdmiGain: number;
@@ -209,6 +210,12 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
   const activeShareLabel =
     audioOutputs.find((d) => d.deviceId === shareConfig.outputId)?.label ??
     'Padrão do Sistema';
+  const activeHdmiInputLabel =
+    audioInputs.find((d) => d.deviceId === selectedAudioInputId)?.label ??
+    'Entrada HDMI/USB Automática';
+  const activeMicInputLabel =
+    audioInputs.find((d) => d.deviceId === micConfig.deviceId)?.label ??
+    'Microfone Padrão do Sistema';
 
   return (
     <>
@@ -219,7 +226,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
               Configurações de Som
             </h1>
             <p className="text-sm text-zinc-400 mt-1">
-              Gerencie a entrada de áudio da placa de captura, seu microfone, a saída do fone e o canal secundário para Live / OBS ou Chamada de Voz.
+              Misture o áudio do jogo (HDMI), microfone e saída secundária em tempo real com medidores VU dedicados.
             </p>
           </div>
 
@@ -250,117 +257,31 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
           </div>
         </div>
 
-        {/* Barra de Medição em Tempo Real (VU Meter) + Compressor/Limiter */}
-        <section
-          aria-label="Medidor de Áudio VU e Limiter"
-          data-testid="audio-settings-vu-limiter"
-          className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <AudioLines className="w-4 h-4 text-emerald-400" aria-hidden="true" />
-              <h2 className="font-display text-base font-semibold text-zinc-100">
-                Medidor de Áudio (VU Meter) &amp; Limiter de Proteção
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={onResetAudioLimiter}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white cursor-pointer"
-            >
-              <RotateCcw className="w-3 h-3" aria-hidden="true" />
-              <span>Redefinir Limiter</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-mono">
-                <span className="text-zinc-300">Captura HDMI / USB</span>
-                <span className={audioMeterLevels.hdmiClipping ? 'text-rose-400 font-bold' : 'text-zinc-400'}>
-                  {audioMeterLevels.hdmiClipping ? 'CLIP · ' : ''}
-                  {audioMeterLevels.hdmiDb.toFixed(1)} dB
-                </span>
-              </div>
-              <div className="h-2.5 rounded-full bg-zinc-950 border border-white/[0.08] overflow-hidden">
-                <div
-                  style={{ width: `${audioMeterLevels.hdmiPeakPct}%` }}
-                  className={`h-full transition-[width] duration-75 ${
-                    audioMeterLevels.hdmiClipping
-                      ? 'bg-rose-500'
-                      : 'bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500'
-                  }`}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-mono">
-                <span className="text-zinc-300">Microfone</span>
-                <span className={audioMeterLevels.micClipping ? 'text-rose-400 font-bold' : 'text-zinc-400'}>
-                  {audioMeterLevels.micClipping ? 'CLIP · ' : ''}
-                  {audioMeterLevels.micDb.toFixed(1)} dB
-                </span>
-              </div>
-              <div className="h-2.5 rounded-full bg-zinc-950 border border-white/[0.08] overflow-hidden">
-                <div
-                  style={{ width: `${audioMeterLevels.micPeakPct}%` }}
-                  className={`h-full transition-[width] duration-75 ${
-                    audioMeterLevels.micClipping
-                      ? 'bg-rose-500'
-                      : 'bg-gradient-to-r from-sky-400 via-amber-400 to-rose-500'
-                  }`}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-white/[0.06]">
-            <label className="inline-flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={audioLimiterConfig.enabled}
-                onChange={(e) => onUpdateAudioLimiter({ enabled: e.target.checked })}
-                className="w-4 h-4 accent-amber-400 cursor-pointer"
-              />
-              <span>Ativar Compressor / Limiter suave (evita picos estourados)</span>
-            </label>
-
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="inline-flex items-center gap-2 text-xs text-zinc-300">
-                <span>Threshold:</span>
-                <input
-                  type="range"
-                  disabled={!audioLimiterConfig.enabled}
-                  min={-20}
-                  max={-1}
-                  step={1}
-                  value={audioLimiterConfig.thresholdDb}
-                  onChange={(e) =>
-                    onUpdateAudioLimiter({ thresholdDb: Number(e.target.value) })
-                  }
-                  className="w-28 accent-amber-400 cursor-pointer disabled:opacity-40"
-                />
-                <span className="font-mono text-amber-300 w-12">
-                  {audioLimiterConfig.thresholdDb} dB
-                </span>
-              </label>
-
-              <label className="inline-flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  disabled={!audioLimiterConfig.enabled}
-                  checked={audioLimiterConfig.applyToMic}
-                  onChange={(e) =>
-                    onUpdateAudioLimiter({ applyToMic: e.target.checked })
-                  }
-                  className="w-3.5 h-3.5 accent-amber-400 cursor-pointer"
-                />
-                <span>Proteger Microfone</span>
-              </label>
-            </div>
-          </div>
-        </section>
+        {/* Mesa de Mixagem Detalhada com Faders Individuais & VU Meters em Tempo Real */}
+        <AudioMixerConsole
+          hdmiGain={hdmiGain}
+          hdmiMuted={hdmiMuted}
+          hdmiMonitor={hdmiMonitor}
+          hdmiSourceLabel={activeHdmiInputLabel}
+          micConfig={micConfig}
+          micSourceLabel={activeMicInputLabel}
+          shareConfig={shareConfig}
+          shareOutputLabel={activeShareLabel}
+          audioLimiterConfig={audioLimiterConfig}
+          audioMeterLevels={audioMeterLevels}
+          onChangeHdmiGain={onChangeHdmiGain}
+          onToggleHdmiMute={onToggleHdmiMute}
+          onToggleHdmiMonitor={onToggleHdmiMonitor}
+          onResetCaptureAudio={onResetCaptureAudio}
+          onUpdateMicConfig={onUpdateMicConfig}
+          onResetMicConfig={onResetMicConfig}
+          onToggleShareEnabled={onToggleShareEnabled}
+          onChangeShareMode={onChangeShareMode}
+          onChangeShareGain={onChangeShareGain}
+          onResetShareOutput={onResetShareOutput}
+          onUpdateAudioLimiter={onUpdateAudioLimiter}
+          onResetAudioLimiter={onResetAudioLimiter}
+        />
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Card 1: Entrada de Som da Placa de Captura */}

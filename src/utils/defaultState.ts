@@ -434,11 +434,16 @@ export const DEFAULT_AUDIO_LIMITER_CONFIG: AudioLimiterConfig = {
 
 export const INITIAL_AUDIO_METER_LEVELS: AudioMeterLevels = {
   hdmiPeakPct: 0,
+  hdmiRmsPct: 0,
   hdmiDb: -60,
   hdmiClipping: false,
   micPeakPct: 0,
+  micRmsPct: 0,
   micDb: -60,
   micClipping: false,
+  masterPeakPct: 0,
+  masterDb: -60,
+  masterClipping: false,
   limiterReductionDb: 0,
   active: false,
 };

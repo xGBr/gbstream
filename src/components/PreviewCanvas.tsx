@@ -52,6 +52,7 @@ import {
   computeAudioMeterLevel,
   computeCroppedSourceRect,
   computeFacecamRect,
+  computeMasterMixLevel,
   detectNativeDisplayResolution,
   evaluateAudioCapturePlan,
   evaluateFrameGenPlan,
@@ -1170,7 +1171,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       }
 
       let hdmiRes = { rmsPct: 0, peakPct: 0, db: -60, clipping: false };
-      if (hdmiAn) {
+      if (hdmiAn && !hdmiMuted) {
         hdmiAn.getFloatTimeDomainData(hdmiBuf);
         hdmiRes = computeAudioMeterLevel(hdmiBuf);
       }
@@ -1180,23 +1181,38 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         micRes = computeAudioMeterLevel(micBuf);
       }
 
+      const masterRes = computeMasterMixLevel({
+        hdmiPeakPct: hdmiRes.peakPct,
+        hdmiDb: hdmiRes.db,
+        hdmiMuted,
+        micPeakPct: micRes.peakPct,
+        micDb: micRes.db,
+        micActive: micConfig.enabled,
+        micMuted: micConfig.muted,
+      });
+
       const hdmiRed = hdmiLimiterNodeRef.current ? Math.abs(hdmiLimiterNodeRef.current.reduction || 0) : 0;
       const micRed = micLimiterNodeRef.current ? Math.abs(micLimiterNodeRef.current.reduction || 0) : 0;
 
       onAudioMeterLevels({
         hdmiPeakPct: hdmiRes.peakPct,
+        hdmiRmsPct: hdmiRes.rmsPct,
         hdmiDb: hdmiRes.db,
         hdmiClipping: hdmiRes.clipping,
         micPeakPct: micRes.peakPct,
+        micRmsPct: micRes.rmsPct,
         micDb: micRes.db,
         micClipping: micRes.clipping,
+        masterPeakPct: masterRes.masterPeakPct,
+        masterDb: masterRes.masterDb,
+        masterClipping: masterRes.masterClipping,
         limiterReductionDb: Number(Math.max(hdmiRed, micRed).toFixed(1)),
         active: true,
       });
-    }, 95);
+    }, 85);
 
     return () => window.clearInterval(timer);
-  }, [hasSignal, micConfig.enabled, micConfig.muted, onAudioMeterLevels]);
+  }, [hasSignal, hdmiMuted, micConfig.enabled, micConfig.muted, onAudioMeterLevels]);
 
   // Câmera Picture-in-Picture (Facecam) independente da placa de captura
   useEffect(() => {

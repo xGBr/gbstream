@@ -1084,3 +1084,105 @@ export function clampTrimRange(
     clippedDurationSec: Number(Math.max(0.5, e - s).toFixed(1)),
   };
 }
+
+/**
+ * Converte percentual de ganho (0..150%) em leitura de decibéis de mesa de som.
+ */
+export function gainPercentToDbLabel(gainPct: number, muted = false): string {
+  const safe = Math.max(0, Number(gainPct) || 0);
+  if (muted || safe <= 0.5) return '-∞ dB';
+  const db = 20 * Math.log10(safe / 100);
+  const rounded = Math.round(db * 10) / 10;
+  if (Math.abs(rounded) < 0.05) return '0.0 dB';
+  return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)} dB`;
+}
+
+/**
+ * Combina os níveis dos canais ativos (Jogo HDMI e Microfone) no barramento Master.
+ */
+export function computeMasterMixLevel(input: {
+  hdmiPeakPct: number;
+  hdmiDb: number;
+  hdmiMuted?: boolean;
+  micPeakPct: number;
+  micDb: number;
+  micActive?: boolean;
+  micMuted?: boolean;
+}): { masterPeakPct: number; masterDb: number; masterClipping: boolean } {
+  const hdmiAmp =
+    !input.hdmiMuted && input.hdmiPeakPct > 0
+      ? Math.pow(10, Math.max(-60, Math.min(0, input.hdmiDb)) / 20)
+      : 0;
+  const micAmp =
+    input.micActive && !input.micMuted && input.micPeakPct > 0
+      ? Math.pow(10, Math.max(-60, Math.min(0, input.micDb)) / 20)
+      : 0;
+
+  // Soma quadrática (RMS-energy sum) + teto realista 0 dBFS
+  const combinedAmp = Math.min(1, Math.sqrt(hdmiAmp * hdmiAmp + micAmp * micAmp));
+  if (combinedAmp <= 0.001) {
+    return { masterPeakPct: 0, masterDb: -60, masterClipping: false };
+  }
+  const dbRaw = 20 * Math.log10(combinedAmp);
+  const masterDb = Math.max(-60, Math.min(0, Math.round(dbRaw * 10) / 10));
+  const masterPeakPct = Math.round(
+    Math.min(100, Math.max(0, ((masterDb + 60) / 60) * 100))
+  );
+  return {
+    masterPeakPct,
+    masterDb,
+    masterClipping: combinedAmp >= 0.96,
+  };
+}
+
+export interface VuSegmentState {
+  index: number;
+  zone: 'nominal' | 'warn' | 'clip';
+  lit: boolean;
+  isPeakHold: boolean;
+}
+
+/**
+ * Calcula estado de cada segmento LED de um VU Meter vertical (índice 0 = base -60 dB, topo = 0 dB).
+ */
+export function computeVuSegmentStates(
+  levelPct: number,
+  peakHoldPct: number,
+  segmentCount = 20
+): VuSegmentState[] {
+  const count = Math.max(8, Math.min(32, Math.round(segmentCount)));
+  const clampedLevel = Math.min(100, Math.max(0, Number(levelPct) || 0));
+  const clampedHold = Math.min(100, Math.max(0, Number(peakHoldPct) || 0));
+  const litCount = Math.round((clampedLevel / 100) * count);
+  const holdIdx =
+    clampedHold > 2 ? Math.min(count - 1, Math.max(0, Math.ceil((clampedHold / 100) * count) - 1)) : -1;
+
+  const segments: VuSegmentState[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const ratio = (i + 1) / count;
+    const zone: 'nominal' | 'warn' | 'clip' =
+      ratio > 0.88 ? 'clip' : ratio > 0.68 ? 'warn' : 'nominal';
+    segments.push({
+      index: i,
+      zone,
+      lit: i < litCount,
+      isPeakHold: i === holdIdx && holdIdx >= litCount,
+    });
+  }
+  return segments;
+}
+
+/**
+ * Atualiza o marcador Peak Hold com decaimento suave a cada tick do medidor.
+ */
+export function updatePeakHold(
+  currentHoldPct: number,
+  incomingPeakPct: number,
+  decayPerTick = 3.5
+): number {
+  const cur = Math.min(100, Math.max(0, Number(currentHoldPct) || 0));
+  const next = Math.min(100, Math.max(0, Number(incomingPeakPct) || 0));
+  if (next >= cur) return next;
+  return Math.max(0, Math.round((cur - Math.max(0.5, decayPerTick)) * 10) / 10);
+}
+

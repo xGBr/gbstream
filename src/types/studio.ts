@@ -309,11 +309,16 @@ export interface AudioLimiterConfig {
 
 export interface AudioMeterLevels {
   hdmiPeakPct: number;
+  hdmiRmsPct: number;
   hdmiDb: number;
   hdmiClipping: boolean;
   micPeakPct: number;
+  micRmsPct: number;
   micDb: number;
   micClipping: boolean;
+  masterPeakPct: number;
+  masterDb: number;
+  masterClipping: boolean;
   limiterReductionDb: number;
   active: boolean;
 }

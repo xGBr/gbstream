@@ -1970,6 +1970,10 @@ export default function App() {
                 }))
               }
               onOpenFullAudioSettings={() => setActiveTab('audio')}
+              micConfig={micConfig}
+              onUpdateMicConfig={(patch) =>
+                setMicConfig((prev) => ({ ...prev, ...patch }))
+              }
               audioQuality={audioQuality}
               audioCapabilities={audioCapabilities}
               recordingFormat={recordingConfig.format}

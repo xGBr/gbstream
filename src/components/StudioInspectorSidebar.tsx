@@ -13,6 +13,8 @@ import {
   Headphones,
   Keyboard,
   Layers,
+  Mic,
+  MicOff,
   Monitor,
   PanelRightClose,
   Plus,
@@ -42,6 +44,7 @@ import type {
   HotkeyBindings,
   ImageAdjustmentConfig,
   ImagePresetId,
+  MicInputConfig,
   RecordingFormat,
   ShareAudioConfig,
   ShareAudioMode,
@@ -65,6 +68,7 @@ import {
   findHotkeyConflict,
   formatHotkeyFromEvent,
   formatMemoryGb,
+  gainPercentToDbLabel,
 } from '../utils/studioLogic';
 
 interface StudioInspectorSidebarProps {
@@ -101,6 +105,8 @@ interface StudioInspectorSidebarProps {
   onToggleShareEnabled: () => void;
   onChangeShareMode: (mode: ShareAudioMode) => void;
   onOpenFullAudioSettings: () => void;
+  micConfig: MicInputConfig;
+  onUpdateMicConfig: (patch: Partial<MicInputConfig>) => void;
   audioQuality: AudioQualityConfig;
   audioCapabilities: AudioHardwareCapabilities;
   recordingFormat: RecordingFormat;
@@ -265,6 +271,8 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   onToggleShareEnabled,
   onChangeShareMode,
   onOpenFullAudioSettings,
+  micConfig,
+  onUpdateMicConfig,
   audioQuality,
   audioCapabilities,
   recordingFormat,
@@ -1295,10 +1303,10 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
         {/* ================= ABA: ÁUDIO ================= */}
         {activeTab === 'audio' && (
           <div className="space-y-4" data-testid="inspector-panel-audio">
-            {/* Medidor de Áudio (VU Meter) + Compressor/Limiter */}
+            {/* Mixer Rápido de Fontes com VU Meters em Tempo Real + Limiter */}
             <div
               data-testid="audio-vu-limiter-section"
-              className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 space-y-2.5"
+              className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 space-y-3"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
@@ -1306,7 +1314,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                     className="w-3.5 h-3.5 text-emerald-400"
                     aria-hidden="true"
                   />
-                  VU Meter &amp; Limiter
+                  Mixer de Fontes &amp; VU
                 </span>
                 <button
                   type="button"
@@ -1315,23 +1323,54 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
                 >
                   <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
-                  <span>Redefinir</span>
+                  <span>Redefinir Limiter</span>
                 </button>
               </div>
 
-              {/* Barra VU HDMI */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[10px] font-mono">
-                  <span className="text-zinc-300">HDMI / Placa</span>
-                  <span className={audioMeterLevels.hdmiClipping ? 'text-rose-400 font-bold' : 'text-zinc-400'}>
-                    {audioMeterLevels.hdmiClipping ? 'CLIP · ' : ''}
-                    {audioMeterLevels.hdmiDb.toFixed(1)} dB
+              {/* Canal 1: Áudio do Jogo (HDMI / Placa) */}
+              <div
+                data-testid="inspector-mixer-hdmi"
+                className="space-y-1.5 pb-2.5 border-b border-white/[0.06]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-100">
+                    <Headphones
+                      className="w-3.5 h-3.5 text-emerald-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>Jogo (HDMI)</span>
                   </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-mono tabular-nums text-zinc-400">
+                      {audioMeterLevels.hdmiClipping && !hdmiMuted ? 'CLIP · ' : ''}
+                      {(hdmiMuted ? -60 : audioMeterLevels.hdmiDb).toFixed(1)} dB
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="inspector-hdmi-mute-btn"
+                      aria-pressed={hdmiMuted}
+                      onClick={onToggleHdmiMute}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums cursor-pointer ${
+                        hdmiMuted
+                          ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                          : 'bg-[#0B0D10] border-white/[0.08] text-zinc-200 hover:text-white'
+                      }`}
+                    >
+                      {hdmiMuted ? (
+                        <VolumeX className="w-3 h-3" aria-hidden="true" />
+                      ) : (
+                        <Volume2 className="w-3 h-3" aria-hidden="true" />
+                      )}
+                      <span>{hdmiMuted ? 'Mudo' : `${hdmiGain}%`}</span>
+                    </button>
+                  </div>
                 </div>
-                <div className="h-2 rounded-full bg-zinc-900 border border-white/[0.06] overflow-hidden">
+
+                {/* VU Meter HDMI */}
+                <div className="h-2 rounded bg-zinc-950 border border-white/[0.06] overflow-hidden">
                   <div
                     data-testid="vu-meter-hdmi-bar"
-                    style={{ width: `${audioMeterLevels.hdmiPeakPct}%` }}
+                    style={{ width: `${hdmiMuted ? 0 : audioMeterLevels.hdmiPeakPct}%` }}
                     className={`h-full transition-[width] duration-75 ${
                       audioMeterLevels.hdmiClipping
                         ? 'bg-rose-500'
@@ -1341,21 +1380,104 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                     }`}
                   />
                 </div>
-              </div>
 
-              {/* Barra VU Mic */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[10px] font-mono">
-                  <span className="text-zinc-300">Microfone</span>
-                  <span className={audioMeterLevels.micClipping ? 'text-rose-400 font-bold' : 'text-zinc-400'}>
-                    {audioMeterLevels.micClipping ? 'CLIP · ' : ''}
-                    {audioMeterLevels.micDb.toFixed(1)} dB
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    data-testid="inspector-hdmi-volume-slider"
+                    aria-label="Volume do áudio do jogo HDMI"
+                    min={0}
+                    max={120}
+                    value={hdmiMuted ? 0 : hdmiGain}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (hdmiMuted && val > 0) onToggleHdmiMute();
+                      onChangeHdmiGain(val);
+                    }}
+                    className="flex-1 accent-emerald-400 cursor-pointer"
+                  />
+                  <span className="text-[10px] font-mono tabular-nums text-emerald-300 w-12 text-right">
+                    {gainPercentToDbLabel(hdmiGain, hdmiMuted)}
                   </span>
                 </div>
-                <div className="h-2 rounded-full bg-zinc-900 border border-white/[0.06] overflow-hidden">
+
+                <ToggleRow
+                  title="Monitorar no Fone (Saída 1)"
+                  description="Reproduz o áudio capturado diretamente no seu fone ou caixa principal."
+                  checked={hdmiMonitor}
+                  onChange={onToggleHdmiMonitor}
+                />
+              </div>
+
+              {/* Canal 2: Microfone */}
+              <div
+                data-testid="inspector-mixer-mic"
+                className="space-y-1.5 pb-2.5 border-b border-white/[0.06]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-100">
+                    {micConfig.enabled && !micConfig.muted ? (
+                      <Mic className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <MicOff className="w-3.5 h-3.5 text-zinc-500 shrink-0" aria-hidden="true" />
+                    )}
+                    <span>Microfone</span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-mono tabular-nums text-zinc-400">
+                      {audioMeterLevels.micClipping && micConfig.enabled && !micConfig.muted
+                        ? 'CLIP · '
+                        : ''}
+                      {(micConfig.enabled && !micConfig.muted
+                        ? audioMeterLevels.micDb
+                        : -60
+                      ).toFixed(1)}{' '}
+                      dB
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="inspector-mic-mute-btn"
+                      aria-pressed={!micConfig.enabled || micConfig.muted}
+                      onClick={() => {
+                        if (!micConfig.enabled) {
+                          onUpdateMicConfig({ enabled: true, muted: false });
+                        } else {
+                          onUpdateMicConfig({ muted: !micConfig.muted });
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums cursor-pointer ${
+                        !micConfig.enabled || micConfig.muted
+                          ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                          : 'bg-[#0B0D10] border-white/[0.08] text-zinc-200 hover:text-white'
+                      }`}
+                    >
+                      {!micConfig.enabled || micConfig.muted ? (
+                        <MicOff className="w-3 h-3" aria-hidden="true" />
+                      ) : (
+                        <Mic className="w-3 h-3" aria-hidden="true" />
+                      )}
+                      <span>
+                        {!micConfig.enabled
+                          ? 'Off'
+                          : micConfig.muted
+                          ? 'Mudo'
+                          : `${micConfig.gain}%`}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* VU Meter Mic */}
+                <div className="h-2 rounded bg-zinc-950 border border-white/[0.06] overflow-hidden">
                   <div
                     data-testid="vu-meter-mic-bar"
-                    style={{ width: `${audioMeterLevels.micPeakPct}%` }}
+                    style={{
+                      width: `${
+                        micConfig.enabled && !micConfig.muted
+                          ? audioMeterLevels.micPeakPct
+                          : 0
+                      }%`,
+                    }}
                     className={`h-full transition-[width] duration-75 ${
                       audioMeterLevels.micClipping
                         ? 'bg-rose-500'
@@ -1363,9 +1485,35 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                     }`}
                   />
                 </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    data-testid="inspector-mic-volume-slider"
+                    aria-label="Volume do microfone"
+                    min={0}
+                    max={150}
+                    value={micConfig.muted ? 0 : micConfig.gain}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      onUpdateMicConfig({
+                        enabled: true,
+                        muted: val === 0,
+                        gain: val,
+                      });
+                    }}
+                    className="flex-1 accent-sky-400 cursor-pointer"
+                  />
+                  <span className="text-[10px] font-mono tabular-nums text-sky-300 w-12 text-right">
+                    {gainPercentToDbLabel(
+                      micConfig.gain,
+                      !micConfig.enabled || micConfig.muted
+                    )}
+                  </span>
+                </div>
               </div>
 
-              <div className="pt-1 border-t border-white/[0.06] space-y-2">
+              <div className="space-y-2">
                 <ToggleRow
                   title="Compressor / Limiter Suave"
                   description="Evita estouro de áudio em explosões ou gritos durante a live e gravação."
@@ -1381,7 +1529,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                     <label className="block space-y-1">
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-zinc-400">Limite (Threshold)</span>
-                        <span className="font-mono text-amber-300">
+                        <span className="font-mono tabular-nums text-amber-300">
                           {audioLimiterConfig.thresholdDb} dB
                           {audioMeterLevels.limiterReductionDb > 0.2
                             ? ` (GR -${audioMeterLevels.limiterReductionDb} dB)`
@@ -1418,55 +1566,6 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                   </>
                 )}
               </div>
-            </div>
-
-            <div className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
-                  <Headphones
-                    className="w-3.5 h-3.5 text-emerald-400"
-                    aria-hidden="true"
-                  />
-                  Áudio da Captura (HDMI/USB)
-                </span>
-                <button
-                  type="button"
-                  onClick={onToggleHdmiMute}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
-                    hdmiMuted
-                      ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
-                      : 'bg-[#0B0D10] border-white/[0.08] text-zinc-300 hover:text-white'
-                  }`}
-                >
-                  {hdmiMuted ? (
-                    <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
-                  ) : (
-                    <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  )}
-                  <span>{hdmiMuted ? 'Mudo' : `${hdmiGain}%`}</span>
-                </button>
-              </div>
-
-              <input
-                type="range"
-                aria-label="Volume do áudio da captura"
-                min={0}
-                max={120}
-                value={hdmiMuted ? 0 : hdmiGain}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (hdmiMuted && val > 0) onToggleHdmiMute();
-                  onChangeHdmiGain(val);
-                }}
-                className="w-full accent-sky-400 cursor-pointer"
-              />
-
-              <ToggleRow
-                title="Monitorar no Fone (Saída 1)"
-                description="Reproduz o áudio capturado diretamente no seu fone ou caixa principal."
-                checked={hdmiMonitor}
-                onChange={onToggleHdmiMonitor}
-              />
             </div>
 
             {/* Sincronia Áudio / Vídeo */}
