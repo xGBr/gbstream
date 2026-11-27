@@ -10,6 +10,7 @@ import {
   RefreshCw,
   RotateCcw,
   Share2,
+  ShieldCheck,
   Sliders,
   Speaker,
   Volume2,
@@ -36,6 +37,8 @@ import {
   evaluateAudioCapturePlan,
   formatAudioSampleRate,
   formatChannelLayoutLabel,
+  isLoopbackAudioInput,
+  isSameAudioOutputDevice,
 } from '../utils/studioLogic';
 import { AudioMixerConsole } from './AudioMixerConsole';
 
@@ -205,14 +208,17 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
   const hasVirtualCable = audioOutputs.some((d) => d.isVirtualCable);
   const sameOutputSelected =
     shareConfig.enabled &&
-    Boolean(shareConfig.outputId) &&
-    shareConfig.outputId === selectedAudioOutputId;
+    isSameAudioOutputDevice(shareConfig.outputId, selectedAudioOutputId);
   const activeShareLabel =
     audioOutputs.find((d) => d.deviceId === shareConfig.outputId)?.label ??
     'Padrão do Sistema';
+  const selectedHdmiInput = audioInputs.find((d) => d.deviceId === selectedAudioInputId);
+  const selectedInputIsLoopback = Boolean(
+    selectedHdmiInput &&
+      isLoopbackAudioInput(selectedHdmiInput.label, selectedHdmiInput.deviceId)
+  );
   const activeHdmiInputLabel =
-    audioInputs.find((d) => d.deviceId === selectedAudioInputId)?.label ??
-    'Entrada HDMI/USB Automática';
+    selectedHdmiInput?.label ?? 'Automático (Placa de Captura)';
   const activeMicInputLabel =
     audioInputs.find((d) => d.deviceId === micConfig.deviceId)?.label ??
     'Microfone Padrão do Sistema';
@@ -351,17 +357,44 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                 onChange={(e) => onSelectAudioInput(e.target.value)}
                 className="w-full bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
               >
-                {audioInputs.length === 0 ? (
-                  <option value="">Entrada HDMI/USB Automática</option>
-                ) : (
-                  audioInputs.map((dev) => (
+                <option value="">Automático (somente placa de captura)</option>
+                {audioInputs.map((dev) => {
+                  const isLoopback = isLoopbackAudioInput(dev.label, dev.deviceId);
+                  return (
                     <option key={dev.deviceId} value={dev.deviceId}>
-                      {dev.isElgato ? `★ ${dev.label}` : dev.label}
+                      {dev.isElgato
+                        ? `★ ${dev.label}`
+                        : isLoopback
+                        ? `${dev.label} (mixagem do PC — evite)`
+                        : dev.label}
                     </option>
-                  ))
-                )}
+                  );
+                })}
               </select>
             </label>
+
+            {selectedInputIsLoopback ? (
+              <div
+                role="alert"
+                data-testid="loopback-warning-banner"
+                className="flex items-start gap-2 rounded-lg bg-amber-500/10 border border-amber-400/35 px-3 py-2 text-[11px] text-amber-200 leading-relaxed"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  Entrada de mixagem/padrão do PC bloqueada automaticamente para evitar eco e duplicação com YouTube ou lives. Escolha sua placa de captura na lista.
+                </span>
+              </div>
+            ) : (
+              <div
+                data-testid="anti-loopback-status-note"
+                className="flex items-start gap-2 rounded-lg bg-emerald-500/[0.06] border border-emerald-500/20 px-3 py-2 text-[11px] text-zinc-300 leading-relaxed"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  Proteção anti-retorno ativa: ao abrir o app o retorno inicia desligado e entradas de mixagem do PC nunca são capturadas automaticamente.
+                </span>
+              </div>
+            )}
 
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between text-xs">
@@ -738,7 +771,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
               }`}
             >
               {sameOutputSelected
-                ? 'Mesma saída do fone — escolha um Cabo Virtual (VB-Cable / Wave Link).'
+                ? 'Mesma saída do fone — Saída 2 silenciada automaticamente para evitar áudio duplicado. Escolha um Cabo Virtual (VB-Cable / Wave Link).'
                 : shareConfig.enabled
                 ? shareConfig.mode === 'stream'
                   ? `Live / OBS (${shareConfig.gain}%) → ${activeShareLabel}`

@@ -77,6 +77,7 @@ import {
   getRequestedChannelCount,
   isAppInStandby,
   isElgatoAudioDevice,
+  isLoopbackAudioInput,
   isVirtualAudioCableDevice,
   matchHotkeyEvent,
   normalizeAudioCapabilities,
@@ -152,13 +153,16 @@ export default function App() {
   const directoryHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
 
   // Mixer de Áudio, Entradas USB, Microfone & Saídas disponíveis
+  // Retorno no fone inicia desligado para evitar retorno/duplicação com YouTube ou lives abertas no PC
   const [hdmiGain, setHdmiGain] = useState(90);
   const [hdmiMuted, setHdmiMuted] = useState(false);
-  const [hdmiMonitor, setHdmiMonitor] = useState(true);
+  const [hdmiMonitor, setHdmiMonitor] = useState(false);
   const [audioInputs, setAudioInputs] = useState<AudioInputDevice[]>([]);
-  const [selectedAudioInputId, setSelectedAudioInputId] = useState<string>(() =>
-    loadSaved<string>(STORAGE_KEYS.audioInput, '')
-  );
+  const [selectedAudioInputId, setSelectedAudioInputId] = useState<string>(() => {
+    const saved = loadSaved<string>(STORAGE_KEYS.audioInput, '');
+    if (saved === 'default' || saved === 'communications') return '';
+    return saved;
+  });
   const [audioInputStatus, setAudioInputStatus] = useState<string | null>(null);
   const [micConfig, setMicConfig] = useState<MicInputConfig>(() =>
     loadSaved<MicInputConfig>(STORAGE_KEYS.micConfig, DEFAULT_MIC_CONFIG)
@@ -805,8 +809,17 @@ export default function App() {
       if (collectedInputs.length > 0) {
         const elgatoInput = collectedInputs.find((d) => d.isElgato);
         setSelectedAudioInputId((prev) => {
-          if (prev && collectedInputs.some((d) => d.deviceId === prev)) return prev;
-          return (elgatoInput ?? collectedInputs[0]).deviceId;
+          if (prev) {
+            const matchedPrev = collectedInputs.find((d) => d.deviceId === prev);
+            if (
+              matchedPrev &&
+              !isLoopbackAudioInput(matchedPrev.label, matchedPrev.deviceId)
+            ) {
+              return prev;
+            }
+          }
+          // Seleciona automaticamente apenas placa de captura real — nunca o dispositivo padrão/Mixagem do PC
+          return elgatoInput?.deviceId ?? '';
         });
       }
 
@@ -1885,6 +1898,7 @@ export default function App() {
               }
               onChangeHdmiGain={setHdmiGain}
               onToggleHdmiMute={() => setHdmiMuted((v) => !v)}
+              onToggleHdmiMonitor={() => setHdmiMonitor((v) => !v)}
               onToggleOverlaysHidden={handleToggleOverlays}
               onHideSingleOverlay={handleHideSingleOverlay}
               onMoveOverlay={handleMoveOverlay}
@@ -2237,9 +2251,8 @@ export default function App() {
             onResetCaptureAudio={() => {
               setHdmiGain(90);
               setHdmiMuted(false);
-              setHdmiMonitor(true);
-              const preferredIn =
-                audioInputs.find((d) => d.isElgato) ?? audioInputs[0];
+              setHdmiMonitor(false);
+              const preferredIn = audioInputs.find((d) => d.isElgato);
               setSelectedAudioInputId(preferredIn?.deviceId ?? '');
             }}
             onResetMicConfig={() => setMicConfig({ ...DEFAULT_MIC_CONFIG })}
@@ -2256,9 +2269,8 @@ export default function App() {
             onResetAllAudio={() => {
               setHdmiGain(90);
               setHdmiMuted(false);
-              setHdmiMonitor(true);
-              const preferredIn =
-                audioInputs.find((d) => d.isElgato) ?? audioInputs[0];
+              setHdmiMonitor(false);
+              const preferredIn = audioInputs.find((d) => d.isElgato);
               setSelectedAudioInputId(preferredIn?.deviceId ?? '');
               setMicConfig({ ...DEFAULT_MIC_CONFIG });
               setSelectedAudioOutputId('default');

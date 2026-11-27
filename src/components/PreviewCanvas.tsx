@@ -8,6 +8,7 @@ import {
   Download,
   Expand,
   HardDrive,
+  Headphones,
   History,
   Maximize2,
   Minimize2,
@@ -61,12 +62,14 @@ import {
   formatChannelLayoutLabel,
   formatMemoryGb,
   getRequestedChannelCount,
-  isElgatoAudioDevice,
+  isCaptureVideoDevice,
+  isSameAudioOutputDevice,
   mapPointerToCanvasPercent,
   normalizeAudioCapabilities,
   resolveCanvasDimensions,
   resolveOverlayTokens,
   resolvePreferredCaptureDeviceId,
+  resolveSafeCaptureAudioInput,
 } from '../utils/studioLogic';
 
 interface PreviewCanvasProps {
@@ -103,6 +106,7 @@ interface PreviewCanvasProps {
   onUpdateEnhancements: (patch: Partial<StudioEnhancementsConfig>) => void;
   onChangeHdmiGain: (val: number) => void;
   onToggleHdmiMute: () => void;
+  onToggleHdmiMonitor?: () => void;
   onToggleOverlaysHidden: () => void;
   onHideSingleOverlay: (id: string) => void;
   onMoveOverlay: (id: string, xPercent: number, yPercent: number) => void;
@@ -167,6 +171,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   onUpdateEnhancements,
   onChangeHdmiGain,
   onToggleHdmiMute,
+  onToggleHdmiMonitor,
   onToggleOverlaysHidden,
   onHideSingleOverlay,
   onMoveOverlay,
@@ -384,14 +389,19 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     []
   );
 
-  // Atualiza ganho, mudo, sincronia e saídas (Principal + TeamSpeak/Cabo Virtual) em tempo real
+  // Atualiza ganho, mudo, sincronia e saídas (Principal + Saída 2) em tempo real sem duplicar som
   useEffect(() => {
     const shouldPlayMonitor = hdmiMonitor && !hdmiMuted && hasSignal;
     const targetMonitorGain = shouldPlayMonitor
       ? Math.min(1.5, Math.max(0, hdmiGain / 100))
       : 0;
 
-    const shouldPlayShare = shareEnabled && hasSignal;
+    // Bloqueia reprodução simultânea na Saída 2 se ela apontar para o mesmo fone/caixa da Saída 1
+    const shareBlockedBySameOutput =
+      shareEnabled &&
+      shouldPlayMonitor &&
+      isSameAudioOutputDevice(audioOutputId, shareOutputId);
+    const shouldPlayShare = shareEnabled && hasSignal && !shareBlockedBySameOutput;
     const targetShareGain = shouldPlayShare
       ? Math.min(1.5, Math.max(0, shareGain / 100))
       : 0;
@@ -761,6 +771,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           };
         });
 
+        devicesRef.current = videoInputs;
         setDevices(videoInputs);
         onVideoDevicesDetected?.(videoInputs);
         if (videoInputs.length > 0) {
@@ -794,22 +805,44 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     };
   }, [scanCaptureDevices]);
 
-  // Captura dedicada da faixa de áudio UAC 48kHz sem filtros de voz
+  // Captura dedicada da faixa de áudio UAC 48kHz apenas da placa de captura (bloqueia loopback do PC)
   const startUsbAudioCapture = useCallback(
-    async (explicitAudioId?: string) => {
+    async (explicitAudioId?: string, videoGroupId?: string) => {
       stopAudioPipeline();
       if (!navigator.mediaDevices?.getUserMedia) return;
 
-      let targetAudioId = explicitAudioId || selectedAudioInputId;
+      let targetAudioId: string | null = null;
+      let matchReason: string = 'none';
       try {
-        if (!targetAudioId && navigator.mediaDevices.enumerateDevices) {
+        if (navigator.mediaDevices.enumerateDevices) {
           const allDevs = await navigator.mediaDevices.enumerateDevices();
-          const audioIns = allDevs.filter((d) => d.kind === 'audioinput');
-          const elgatoIn = audioIns.find((d) => isElgatoAudioDevice(d.label));
-          if (elgatoIn) targetAudioId = elgatoIn.deviceId;
+          const audioIns = allDevs
+            .filter((d) => d.kind === 'audioinput')
+            .map((d) => ({
+              deviceId: d.deviceId,
+              label: d.label || '',
+              groupId: d.groupId || '',
+            }));
+          const safeMatch = resolveSafeCaptureAudioInput(audioIns, {
+            explicitDeviceId: explicitAudioId ?? selectedAudioInputId,
+            videoGroupId,
+          });
+          targetAudioId = safeMatch.deviceId;
+          matchReason = safeMatch.reason;
         }
       } catch {
-        // Segue sem target específico
+        targetAudioId = null;
+        matchReason = 'none';
+      }
+
+      // Nunca cai para o dispositivo padrão / Mixagem Estéreo do PC para não duplicar YouTube ou lives
+      if (!targetAudioId) {
+        onAudioCaptureStatus(
+          matchReason === 'blocked_loopback'
+            ? 'Proteção anti-retorno: entrada de mixagem/padrão do PC bloqueada para evitar áudio duplicado. Selecione a placa de captura em Configurações de Som.'
+            : 'Nenhuma entrada de áudio da placa de captura detectada — áudio do PC não capturado para evitar eco ou duplicação.'
+        );
+        return;
       }
 
       const requestedCh = getRequestedChannelCount(
@@ -837,27 +870,16 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       try {
         aStream = await navigator.mediaDevices.getUserMedia({
           video: false,
-          audio: targetAudioId
-            ? { ...rawAudioOpts, deviceId: { exact: targetAudioId } }
-            : rawAudioOpts,
+          audio: { ...rawAudioOpts, deviceId: { exact: targetAudioId } },
         });
       } catch {
         try {
           aStream = await navigator.mediaDevices.getUserMedia({
             video: false,
-            audio: targetAudioId
-              ? { ...safeStereoFallbackOpts, deviceId: { exact: targetAudioId } }
-              : safeStereoFallbackOpts,
+            audio: { ...safeStereoFallbackOpts, deviceId: { exact: targetAudioId } },
           });
         } catch {
-          try {
-            aStream = await navigator.mediaDevices.getUserMedia({
-              video: false,
-              audio: safeStereoFallbackOpts,
-            });
-          } catch {
-            aStream = null;
-          }
+          aStream = null;
         }
       }
 
@@ -970,7 +992,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         }
 
         const shouldPlayMonitor = hdmiMonitor && !hdmiMuted;
-        const shouldPlayShare = shareEnabled;
+        const shareBlockedBySameOutput =
+          shareEnabled &&
+          shouldPlayMonitor &&
+          isSameAudioOutputDevice(audioOutputId, shareOutputId);
+        const shouldPlayShare = shareEnabled && !shareBlockedBySameOutput;
         delay.delayTime.value = Math.min(0.5, Math.max(0, audioDelayMs) / 1000);
         gain.gain.value = shouldPlayMonitor ? Math.min(1.5, Math.max(0, hdmiGain / 100)) : 0;
         shareGainNode.gain.value = shouldPlayShare
@@ -1003,31 +1029,45 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           monitorAudioRef.current.muted = !shouldPlayMonitor;
           monitorAudioRef.current.volume = 1;
           await applyAudioElementSink(monitorAudioRef.current, audioOutputId);
-          await monitorAudioRef.current.play().catch(() => undefined);
+          if (shouldPlayMonitor) {
+            await monitorAudioRef.current.play().catch(() => undefined);
+          }
         }
         if (shareAudioRef.current) {
           shareAudioRef.current.srcObject = shareDest.stream;
           shareAudioRef.current.muted = !shouldPlayShare;
           shareAudioRef.current.volume = 1;
           await applyAudioElementSink(shareAudioRef.current, shareOutputId);
-          await shareAudioRef.current.play().catch(() => undefined);
+          if (shouldPlayShare) {
+            await shareAudioRef.current.play().catch(() => undefined);
+          }
         }
       } catch {
+        const shouldPlayMonitor = hdmiMonitor && !hdmiMuted;
+        const shareBlockedBySameOutput =
+          shareEnabled &&
+          shouldPlayMonitor &&
+          isSameAudioOutputDevice(audioOutputId, shareOutputId);
+        const shouldPlayShare = shareEnabled && !shareBlockedBySameOutput;
         destAudioStreamRef.current = aStream;
         shareDestStreamRef.current = aStream;
         if (monitorAudioRef.current) {
           monitorAudioRef.current.srcObject = aStream;
-          monitorAudioRef.current.muted = !(hdmiMonitor && !hdmiMuted);
+          monitorAudioRef.current.muted = !shouldPlayMonitor;
           monitorAudioRef.current.volume = Math.min(1, Math.max(0, hdmiGain / 100));
           await applyAudioElementSink(monitorAudioRef.current, audioOutputId);
-          await monitorAudioRef.current.play().catch(() => undefined);
+          if (shouldPlayMonitor) {
+            await monitorAudioRef.current.play().catch(() => undefined);
+          }
         }
         if (shareAudioRef.current) {
           shareAudioRef.current.srcObject = aStream;
-          shareAudioRef.current.muted = !shareEnabled;
+          shareAudioRef.current.muted = !shouldPlayShare;
           shareAudioRef.current.volume = Math.min(1, Math.max(0, shareGain / 100));
           await applyAudioElementSink(shareAudioRef.current, shareOutputId);
-          await shareAudioRef.current.play().catch(() => undefined);
+          if (shouldPlayShare) {
+            await shareAudioRef.current.play().catch(() => undefined);
+          }
         }
       }
     },
@@ -1309,6 +1349,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           : '';
         const actualDeviceId =
           primaryVideoTrack?.getSettings?.().deviceId || deviceId || '';
+        const videoGroupId = primaryVideoTrack?.getSettings?.().groupId || '';
 
         if (primaryVideoTrack) {
           primaryVideoTrack.onended = () => {
@@ -1347,7 +1388,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           unlockLabels: false,
           preferredLabel: trackLabel || undefined,
         });
-        await startUsbAudioCapture(selectedAudioInputId || undefined);
+        await startUsbAudioCapture(
+          selectedAudioInputId || undefined,
+          videoGroupId || undefined
+        );
         return { connected: true, label: trackLabel || 'Placa de captura' };
       } catch {
         setHasSignal(false);
@@ -1396,13 +1440,17 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     }
   }, [isReconnecting, showToast, stopPhysicalStream, scanCaptureDevices, startPhysicalCapture]);
 
-  // Inicia automaticamente em Captura da Placa ao abrir o app
+  // Conecta automaticamente ao abrir o app apenas se houver placa de captura real detectada
   const initializedRef = useRef(false);
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
     scanCaptureDevices({ unlockLabels: false }).then((preferredId) => {
-      startPhysicalCapture(preferredId || undefined);
+      if (!preferredId) return;
+      const matched = devicesRef.current.find((d) => d.deviceId === preferredId);
+      if (matched && isCaptureVideoDevice(matched.label)) {
+        startPhysicalCapture(preferredId);
+      }
     });
     return () => {
       stopPhysicalStream();
@@ -2581,13 +2629,39 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           );
         })()}
 
-        {/* Controle discreto de volume no canto inferior direito */}
+        {/* Controle discreto de retorno no fone e volume no canto inferior direito */}
         <div
           data-testid="fullscreen-volume-control"
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
-          className="group absolute bottom-4 right-4 z-20 flex items-center gap-0 hover:gap-2.5 focus-within:gap-2.5 px-2.5 py-2 rounded-lg bg-zinc-950/65 hover:bg-zinc-950/90 focus-within:bg-zinc-950/90 backdrop-blur-md border border-white/10 opacity-60 hover:opacity-100 focus-within:opacity-100 transition-all duration-200"
+          className="group absolute bottom-4 right-4 z-20 flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-zinc-950/75 hover:bg-zinc-950/95 focus-within:bg-zinc-950/95 backdrop-blur-md border border-white/10 opacity-80 hover:opacity-100 focus-within:opacity-100 transition-all duration-200"
         >
+          {onToggleHdmiMonitor && (
+            <button
+              type="button"
+              data-testid="canvas-monitor-toggle"
+              aria-pressed={hdmiMonitor}
+              onClick={onToggleHdmiMonitor}
+              aria-label={
+                hdmiMonitor
+                  ? 'Desativar retorno do som da placa no fone'
+                  : 'Ouvir retorno do som da placa no fone'
+              }
+              title={
+                hdmiMonitor
+                  ? 'Retorno no fone ativo (clique para silenciar e evitar eco)'
+                  : 'Retorno no fone desligado ao iniciar para evitar eco com YouTube/lives (clique para ouvir a placa)'
+              }
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
+                hdmiMonitor
+                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                  : 'bg-zinc-900/90 border-white/10 text-zinc-400 hover:text-zinc-100'
+              }`}
+            >
+              <Headphones className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{hdmiMonitor ? 'Retorno On' : 'Retorno Off'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleHdmiMute}

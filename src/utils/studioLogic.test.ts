@@ -30,7 +30,10 @@ import {
   formatUptime,
   gainPercentToDbLabel,
   isAppInStandby,
+  isCaptureVideoDevice,
   isElgatoAudioDevice,
+  isLoopbackAudioInput,
+  isSameAudioOutputDevice,
   isVirtualAudioCableDevice,
   mapPointerToCanvasPercent,
   maskStreamKey,
@@ -42,6 +45,7 @@ import {
   resolveCanvasDimensions,
   resolveOverlayTokens,
   resolvePreferredCaptureDeviceId,
+  resolveSafeCaptureAudioInput,
   snapRefreshRateHz,
   updatePeakHold,
   upsertStreamerOverlayLayer,
@@ -759,5 +763,60 @@ test('mixer helpers compute dB labels, master mix bus, segmented VU LEDs, and pe
   assert.equal(updatePeakHold(75, 30, 4), 71);
   assert.equal(updatePeakHold(2, 0, 5), 0);
 });
+
+test('anti-loopback audio helpers block Stereo Mix/default/virtual inputs and same-output duplication', () => {
+  assert.equal(isLoopbackAudioInput('Mixagem Estéreo (Realtek Audio)', 'dev-1'), true);
+  assert.equal(isLoopbackAudioInput('CABLE Output (VB-Audio Virtual Cable)', 'dev-2'), true);
+  assert.equal(isLoopbackAudioInput('VoiceMeeter Out B1', 'dev-3'), true);
+  assert.equal(isLoopbackAudioInput('Qualquer Mic', 'default'), true);
+  assert.equal(isLoopbackAudioInput('Digital Audio Interface (Game Capture HD60 S+)', 'cap-aud-1'), false);
+
+  assert.equal(isCaptureVideoDevice('Game Capture HD60 S+'), true);
+  assert.equal(isCaptureVideoDevice('OBS Virtual Camera'), false);
+  assert.equal(isCaptureVideoDevice('Integrated Webcam'), false);
+
+  assert.equal(isSameAudioOutputDevice('default', ''), true);
+  assert.equal(isSameAudioOutputDevice('spk-1', 'spk-1'), true);
+  assert.equal(isSameAudioOutputDevice('default', 'cable-in-1'), false);
+
+  // Nunca auto-seleciona Stereo Mix, default ou microfone comum quando não há placa de captura
+  const pcOnlyInputs = [
+    { deviceId: 'default', label: 'Padrão - Mixagem Estéreo (Realtek)' },
+    { deviceId: 'mix-1', label: 'Stereo Mix (Realtek High Definition Audio)' },
+    { deviceId: 'mic-1', label: 'HyperX QuadCast Microphone' },
+    { deviceId: 'vb-1', label: 'CABLE Output (VB-Audio Virtual Cable)' },
+  ];
+  const noCardResult = resolveSafeCaptureAudioInput(pcOnlyInputs);
+  assert.equal(noCardResult.deviceId, null);
+  assert.equal(noCardResult.reason, 'none');
+
+  // Rejeita explicitDeviceId legado salvo como 'default' ou Stereo Mix
+  const blockedStale = resolveSafeCaptureAudioInput(pcOnlyInputs, {
+    explicitDeviceId: 'mix-1',
+  });
+  assert.equal(blockedStale.deviceId, null);
+  assert.equal(blockedStale.reason, 'blocked_loopback');
+
+  // Seleciona automaticamente a placa pelo mesmo groupId físico do vídeo
+  const withCaptureCard = [
+    ...pcOnlyInputs,
+    {
+      deviceId: 'cap-uac',
+      label: 'Digital Audio Interface (USB3.0 Capture)',
+      groupId: 'usb-group-42',
+    },
+  ];
+  const groupMatch = resolveSafeCaptureAudioInput(withCaptureCard, {
+    videoGroupId: 'usb-group-42',
+  });
+  assert.equal(groupMatch.deviceId, 'cap-uac');
+  assert.equal(groupMatch.reason, 'group_match');
+
+  // Também seleciona por marca de placa sem groupId
+  const brandMatch = resolveSafeCaptureAudioInput(withCaptureCard);
+  assert.equal(brandMatch.deviceId, 'cap-uac');
+  assert.equal(brandMatch.reason, 'capture_match');
+});
+
 
 

@@ -215,10 +215,33 @@ export function snapRefreshRateHz(measuredHz: number): number {
   return minDiff <= 6 ? best : Math.round(measuredHz);
 }
 
+const LOOPBACK_AUDIO_INPUT_RE =
+  /stereo\s*mix|mixagem\s*est[eé]reo|what\s*u\s*hear|loopback|monitor\s+of|cable\s*output|vb-audio\s*virtual|voicemeeter\s*(out|aux|vaio)|wave\s*link|sonar\s*-\s*(gaming|chat|media|aux|stream)|broadcast\s*stream\s*mix|stream\s*mix|desktop\s*audio|[aá]udio\s+do\s+desktop|virtual\s*audio\s*cable|blackhole|soundflower|virtual\s*cable/i;
+
+const CAPTURE_CARD_VIDEO_RE =
+  /elgato|hd60|4k60|4k\s*x|game\s*capture|cam\s*link|avermedia|live\s*gamer|razer\s*ripsaw|magewell|blackmagic|decklink|evga\s*xr1|nzxt\s*signal|genki|shadowcast|ugreen|macrosilicon|ms2109|ms2130|usb3\.0\s*(capture|video)|hdmi\s*capture|capture\s*card|345f:|0fd9:/i;
+
+const VIRTUAL_OR_WEBCAM_VIDEO_RE =
+  /obs\s*virtual|virtual\s*camera|snap\s*camera|droidcam|iriun|manycam|nvidia\s*broadcast/i;
+
+export function isLoopbackAudioInput(label: string, deviceId?: string): boolean {
+  const id = (deviceId ?? '').trim().toLowerCase();
+  if (id === 'default' || id === 'communications') {
+    return true;
+  }
+  return LOOPBACK_AUDIO_INPUT_RE.test(label ?? '');
+}
+
 export function isElgatoAudioDevice(label: string): boolean {
-  return /elgato|hd60|game capture|cam link|hdmi|usb3\.0 audio|345f:|0fd9:|avermedia|digital audio interface|interface de áudio digital/i.test(
+  if (!label || LOOPBACK_AUDIO_INPUT_RE.test(label)) return false;
+  return /elgato|hd60|4k60|4k\s*x|game\s*capture|cam\s*link|hdmi|usb3\.0\s*audio|345f:|0fd9:|avermedia|live\s*gamer|razer\s*ripsaw|evga\s*xr1|nzxt\s*signal|genki|shadowcast|macrosilicon|digital\s*audio\s*interface|interface\s*de\s*[aá]udio\s*digital/i.test(
     label
   );
+}
+
+export function isCaptureVideoDevice(label: string): boolean {
+  if (!label || VIRTUAL_OR_WEBCAM_VIDEO_RE.test(label)) return false;
+  return CAPTURE_CARD_VIDEO_RE.test(label);
 }
 
 export function isVirtualAudioCableDevice(label: string): boolean {
@@ -231,6 +254,98 @@ export function pickPreferredVirtualOutput<T extends { deviceId: string; label: 
   outputs: T[]
 ): T | undefined {
   return outputs.find((dev) => isVirtualAudioCableDevice(dev.label));
+}
+
+export function isSameAudioOutputDevice(
+  outputIdA?: string | null,
+  outputIdB?: string | null
+): boolean {
+  const norm = (v?: string | null) => {
+    const clean = (v ?? '').trim().toLowerCase();
+    return clean === '' || clean === 'default' ? 'default' : clean;
+  };
+  return norm(outputIdA) === norm(outputIdB);
+}
+
+export interface SafeCaptureAudioResult {
+  deviceId: string | null;
+  label: string | null;
+  reason: 'explicit' | 'group_match' | 'capture_match' | 'blocked_loopback' | 'none';
+}
+
+/**
+ * Seleciona com segurança a entrada de áudio da placa de captura sem nunca
+ * capturar "Stereo Mix", cabos virtuais de desktop ou o microfone padrão por engano
+ * (o que duplicaria o áudio de YouTube, lives e navegador no PC).
+ */
+export function resolveSafeCaptureAudioInput(
+  audioInputs: Array<{ deviceId: string; label: string; groupId?: string }>,
+  options?: {
+    explicitDeviceId?: string;
+    videoGroupId?: string;
+    allowExplicitLoopback?: boolean;
+  }
+): SafeCaptureAudioResult {
+  const explicitId = (options?.explicitDeviceId ?? '').trim();
+  if (explicitId) {
+    const matched = audioInputs.find((d) => d.deviceId === explicitId);
+    if (matched) {
+      if (
+        !options?.allowExplicitLoopback &&
+        isLoopbackAudioInput(matched.label, matched.deviceId)
+      ) {
+        return {
+          deviceId: null,
+          label: matched.label,
+          reason: 'blocked_loopback',
+        };
+      }
+      return {
+        deviceId: matched.deviceId,
+        label: matched.label,
+        reason: 'explicit',
+      };
+    }
+    // Se um ID salvo não for 'default'/'communications' mas ainda não constar na lista (ex: sem rótulos), não cai em loopback
+    if (
+      explicitId.toLowerCase() === 'default' ||
+      explicitId.toLowerCase() === 'communications'
+    ) {
+      return { deviceId: null, label: null, reason: 'blocked_loopback' };
+    }
+  }
+
+  const safeInputs = audioInputs.filter(
+    (d) => !isLoopbackAudioInput(d.label, d.deviceId)
+  );
+
+  // 1. Mesmo groupId físico da placa de captura USB/HDMI conectada
+  const targetGroupId = (options?.videoGroupId ?? '').trim();
+  if (targetGroupId) {
+    const byGroup = safeInputs.find(
+      (d) => d.groupId && d.groupId === targetGroupId
+    );
+    if (byGroup) {
+      return {
+        deviceId: byGroup.deviceId,
+        label: byGroup.label,
+        reason: 'group_match',
+      };
+    }
+  }
+
+  // 2. Correspondência explícita de placa de captura (Elgato, AVerMedia, HDMI UAC, etc.)
+  const byCaptureBrand = safeInputs.find((d) => isElgatoAudioDevice(d.label));
+  if (byCaptureBrand) {
+    return {
+      deviceId: byCaptureBrand.deviceId,
+      label: byCaptureBrand.label,
+      reason: 'capture_match',
+    };
+  }
+
+  // 3. Nunca captura microfone comum ou Stereo Mix automaticamente
+  return { deviceId: null, label: null, reason: 'none' };
 }
 
 export function formatBrl(value: number): string {
