@@ -391,7 +391,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
-                  Proteção anti-retorno ativa: ao abrir o app o retorno inicia desligado e entradas de mixagem do PC nunca são capturadas automaticamente.
+                  Proteção anti-retorno ativa: a captura só inicia ao clicar em Conectar Placa e entradas de mixagem/padrão do PC nunca são capturadas automaticamente.
                 </span>
               </div>
             )}

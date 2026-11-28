@@ -153,10 +153,10 @@ export default function App() {
   const directoryHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
 
   // Mixer de Áudio, Entradas USB, Microfone & Saídas disponíveis
-  // Retorno no fone inicia desligado para evitar retorno/duplicação com YouTube ou lives abertas no PC
+  // A captura só inicia após clicar em "Conectar Placa", mantendo o app silencioso ao abrir
   const [hdmiGain, setHdmiGain] = useState(90);
   const [hdmiMuted, setHdmiMuted] = useState(false);
-  const [hdmiMonitor, setHdmiMonitor] = useState(false);
+  const [hdmiMonitor, setHdmiMonitor] = useState(true);
   const [audioInputs, setAudioInputs] = useState<AudioInputDevice[]>([]);
   const [selectedAudioInputId, setSelectedAudioInputId] = useState<string>(() => {
     const saved = loadSaved<string>(STORAGE_KEYS.audioInput, '');
@@ -1898,7 +1898,6 @@ export default function App() {
               }
               onChangeHdmiGain={setHdmiGain}
               onToggleHdmiMute={() => setHdmiMuted((v) => !v)}
-              onToggleHdmiMonitor={() => setHdmiMonitor((v) => !v)}
               onToggleOverlaysHidden={handleToggleOverlays}
               onHideSingleOverlay={handleHideSingleOverlay}
               onMoveOverlay={handleMoveOverlay}
@@ -2251,7 +2250,7 @@ export default function App() {
             onResetCaptureAudio={() => {
               setHdmiGain(90);
               setHdmiMuted(false);
-              setHdmiMonitor(false);
+              setHdmiMonitor(true);
               const preferredIn = audioInputs.find((d) => d.isElgato);
               setSelectedAudioInputId(preferredIn?.deviceId ?? '');
             }}
@@ -2269,7 +2268,7 @@ export default function App() {
             onResetAllAudio={() => {
               setHdmiGain(90);
               setHdmiMuted(false);
-              setHdmiMonitor(false);
+              setHdmiMonitor(true);
               const preferredIn = audioInputs.find((d) => d.isElgato);
               setSelectedAudioInputId(preferredIn?.deviceId ?? '');
               setMicConfig({ ...DEFAULT_MIC_CONFIG });

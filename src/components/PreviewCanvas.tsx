@@ -8,7 +8,6 @@ import {
   Download,
   Expand,
   HardDrive,
-  Headphones,
   History,
   Maximize2,
   Minimize2,
@@ -105,7 +104,6 @@ interface PreviewCanvasProps {
   onUpdateEnhancements: (patch: Partial<StudioEnhancementsConfig>) => void;
   onChangeHdmiGain: (val: number) => void;
   onToggleHdmiMute: () => void;
-  onToggleHdmiMonitor?: () => void;
   onToggleOverlaysHidden: () => void;
   onHideSingleOverlay: (id: string) => void;
   onMoveOverlay: (id: string, xPercent: number, yPercent: number) => void;
@@ -170,7 +168,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   onUpdateEnhancements,
   onChangeHdmiGain,
   onToggleHdmiMute,
-  onToggleHdmiMonitor,
   onToggleOverlaysHidden,
   onHideSingleOverlay,
   onMoveOverlay,
@@ -2636,39 +2633,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           );
         })()}
 
-        {/* Controle discreto de retorno no fone e volume no canto inferior direito */}
+        {/* Controle discreto de volume no canto inferior direito */}
         <div
           data-testid="fullscreen-volume-control"
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
-          className="group absolute bottom-4 right-4 z-20 flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-zinc-950/75 hover:bg-zinc-950/95 focus-within:bg-zinc-950/95 backdrop-blur-md border border-white/10 opacity-80 hover:opacity-100 focus-within:opacity-100 transition-all duration-200"
+          className="group absolute bottom-4 right-4 z-20 flex items-center gap-0 hover:gap-2.5 focus-within:gap-2.5 px-2.5 py-2 rounded-lg bg-zinc-950/65 hover:bg-zinc-950/90 focus-within:bg-zinc-950/90 backdrop-blur-md border border-white/10 opacity-60 hover:opacity-100 focus-within:opacity-100 transition-all duration-200"
         >
-          {onToggleHdmiMonitor && (
-            <button
-              type="button"
-              data-testid="canvas-monitor-toggle"
-              aria-pressed={hdmiMonitor}
-              onClick={onToggleHdmiMonitor}
-              aria-label={
-                hdmiMonitor
-                  ? 'Desativar retorno do som da placa no fone'
-                  : 'Ouvir retorno do som da placa no fone'
-              }
-              title={
-                hdmiMonitor
-                  ? 'Retorno no fone ativo (clique para silenciar e evitar eco)'
-                  : 'Retorno no fone desligado ao iniciar para evitar eco com YouTube/lives (clique para ouvir a placa)'
-              }
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
-                hdmiMonitor
-                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-                  : 'bg-zinc-900/90 border-white/10 text-zinc-400 hover:text-zinc-100'
-              }`}
-            >
-              <Headphones className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{hdmiMonitor ? 'Retorno On' : 'Retorno Off'}</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={onToggleHdmiMute}
