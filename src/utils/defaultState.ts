@@ -392,6 +392,7 @@ export const DEFAULT_AUDIO_QUALITY_CONFIG: AudioQualityConfig = {
   recordingBitrateKbps: 320,
   directLpcmPassthrough: true,
   headphoneDownmixStereo: true,
+  zeroLatencyMode: false,
 };
 
 export const DEFAULT_AUDIO_CAPABILITIES: AudioHardwareCapabilities = {

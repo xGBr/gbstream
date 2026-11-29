@@ -1301,3 +1301,84 @@ export function updatePeakHold(
   return Math.max(0, Math.round((cur - Math.max(0.5, decayPerTick)) * 10) / 10);
 }
 
+export interface AudioLatencyPlan {
+  enabled: boolean;
+  isActive: boolean;
+  status: 'active' | 'armed' | 'off';
+  statusLabel: string;
+  bypassDelayBuffer: boolean;
+  bypassDynamicsLimiter: boolean;
+  forceDirectLpcm: boolean;
+  effectiveDelayMs: number;
+  standardLatencyMs: number;
+  estimatedLatencyMs: number;
+  savedLatencyMs: number;
+  targetCaptureLatencySec: number;
+  bypassedStages: string[];
+}
+
+/**
+ * Avalia o plano do Modo Latência Zero para o pipeline de áudio da placa de captura.
+ * Quando ativado e com a placa conectada, desativa buffers extras (DelayNode, lookahead
+ * do compressor/limiter e DSP de voz do navegador) para reduzir o atraso console → PC.
+ */
+export function evaluateZeroLatencyPlan(params: {
+  enabled: boolean;
+  hasCaptureSignal: boolean;
+  audioDelayMs: number;
+  limiterEnabled: boolean;
+  directLpcmPassthrough: boolean;
+  sampleRateHz: number;
+}): AudioLatencyPlan {
+  const safeDelayMs = Math.max(0, Math.round(Number(params.audioDelayMs) || 0));
+  const quantumMs = (params.sampleRateHz || 48000) >= 96000 ? 4 : 6;
+  const dspOverheadMs = params.directLpcmPassthrough ? 0 : 12;
+  const limiterLookaheadMs = params.limiterEnabled ? 6 : 0;
+  const standardBufferMs = 14 + quantumMs;
+  const standardLatencyMs = standardBufferMs + safeDelayMs + limiterLookaheadMs + dspOverheadMs;
+
+  if (!params.enabled) {
+    return {
+      enabled: false,
+      isActive: false,
+      status: 'off',
+      statusLabel: 'Desativado',
+      bypassDelayBuffer: false,
+      bypassDynamicsLimiter: false,
+      forceDirectLpcm: false,
+      effectiveDelayMs: safeDelayMs,
+      standardLatencyMs,
+      estimatedLatencyMs: standardLatencyMs,
+      savedLatencyMs: 0,
+      targetCaptureLatencySec: 0.02,
+      bypassedStages: [],
+    };
+  }
+
+  const isActive = Boolean(params.hasCaptureSignal);
+  const directLatencyMs = quantumMs + 2;
+  const savedLatencyMs = Math.max(0, standardLatencyMs - directLatencyMs);
+
+  const bypassedStages: string[] = [
+    'Buffer de sincronia (DelayNode)',
+    'Lookahead do Limiter/Compressor',
+    'Filtros DSP (AEC / AGC / NS)',
+    'Quantum mínimo de áudio (WASAPI/WebAudio)',
+  ];
+
+  return {
+    enabled: true,
+    isActive,
+    status: isActive ? 'active' : 'armed',
+    statusLabel: isActive ? 'Ativo · Bypass Direto' : 'Armado · Aguardando Placa',
+    bypassDelayBuffer: isActive,
+    bypassDynamicsLimiter: isActive,
+    forceDirectLpcm: true,
+    effectiveDelayMs: isActive ? 0 : safeDelayMs,
+    standardLatencyMs,
+    estimatedLatencyMs: isActive ? directLatencyMs : standardLatencyMs,
+    savedLatencyMs,
+    targetCaptureLatencySec: 0.004,
+    bypassedStages,
+  };
+}

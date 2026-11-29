@@ -16,6 +16,7 @@ import {
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import type {
   AudioBitDepth,
@@ -35,6 +36,7 @@ import type {
 } from '../types/studio';
 import {
   evaluateAudioCapturePlan,
+  evaluateZeroLatencyPlan,
   formatAudioSampleRate,
   formatChannelLayoutLabel,
   isLoopbackAudioInput,
@@ -43,6 +45,7 @@ import {
 import { AudioMixerConsole } from './AudioMixerConsole';
 
 interface AudioSettingsViewProps {
+  hasCaptureSignal: boolean;
   hdmiGain: number;
   hdmiMuted: boolean;
   hdmiMonitor: boolean;
@@ -89,6 +92,7 @@ interface AudioSettingsViewProps {
 }
 
 export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
+  hasCaptureSignal,
   hdmiGain,
   hdmiMuted,
   hdmiMonitor,
@@ -140,6 +144,26 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
   const audioPlan = useMemo(
     () => evaluateAudioCapturePlan(audioQuality, audioCapabilities, recordingFormat),
     [audioQuality, audioCapabilities, recordingFormat]
+  );
+
+  const zeroLatencyPlan = useMemo(
+    () =>
+      evaluateZeroLatencyPlan({
+        enabled: audioQuality.zeroLatencyMode,
+        hasCaptureSignal,
+        audioDelayMs,
+        limiterEnabled: audioLimiterConfig.enabled,
+        directLpcmPassthrough: audioQuality.directLpcmPassthrough,
+        sampleRateHz: audioQuality.sampleRateHz,
+      }),
+    [
+      audioQuality.zeroLatencyMode,
+      audioQuality.directLpcmPassthrough,
+      audioQuality.sampleRateHz,
+      hasCaptureSignal,
+      audioDelayMs,
+      audioLimiterConfig.enabled,
+    ]
   );
 
   useEffect(() => {
@@ -288,6 +312,126 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
           onUpdateAudioLimiter={onUpdateAudioLimiter}
           onResetAudioLimiter={onResetAudioLimiter}
         />
+
+        {/* Card Destaque: Modo Latência Zero (Console → PC) */}
+        <section
+          aria-label="Modo Latência Zero de Áudio"
+          data-testid="zero-latency-card"
+          className={`rounded-xl border p-5 flex flex-col gap-3.5 transition-colors ${
+            zeroLatencyPlan.isActive
+              ? 'bg-emerald-950/20 border-emerald-500/40'
+              : zeroLatencyPlan.enabled
+              ? 'bg-amber-950/15 border-amber-400/35'
+              : 'bg-[#10151E] border-white/[0.08]'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0 flex-1">
+              <div
+                className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 ${
+                  zeroLatencyPlan.isActive
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                    : zeroLatencyPlan.enabled
+                    ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                    : 'bg-zinc-900 border-white/[0.08] text-zinc-400'
+                }`}
+              >
+                <Zap className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-semibold text-zinc-100">
+                    Modo Latência Zero (Console → PC)
+                  </h2>
+                  <span
+                    data-testid="zero-latency-status-badge"
+                    className={`inline-flex items-center gap-1.5 text-[10.5px] font-mono font-semibold px-2 py-0.5 rounded border ${
+                      zeroLatencyPlan.isActive
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                        : zeroLatencyPlan.enabled
+                        ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                        : 'bg-zinc-900 border-white/[0.08] text-zinc-400'
+                    }`}
+                  >
+                    {zeroLatencyPlan.isActive && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+                    )}
+                    <span>{zeroLatencyPlan.statusLabel}</span>
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Desativa buffers extras de processamento (DelayNode, lookahead do compressor e DSP do navegador) automaticamente quando a placa de captura estiver conectada, reduzindo o atraso de som entre o console e o PC.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-4 shrink-0">
+              <div
+                data-testid="zero-latency-estimate"
+                className="text-right font-mono tabular-nums"
+              >
+                <div className="text-xs font-semibold text-zinc-100">
+                  ~{zeroLatencyPlan.estimatedLatencyMs} ms
+                </div>
+                <div
+                  className={`text-[10.5px] ${
+                    zeroLatencyPlan.enabled ? 'text-emerald-300' : 'text-zinc-500'
+                  }`}
+                >
+                  {zeroLatencyPlan.enabled
+                    ? `-${zeroLatencyPlan.savedLatencyMs} ms ao conectar`
+                    : 'Pipeline padrão'}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                data-testid="zero-latency-toggle"
+                aria-checked={audioQuality.zeroLatencyMode}
+                aria-label="Ativar Modo Latência Zero no áudio da placa de captura"
+                onClick={() =>
+                  onUpdateAudioQuality({
+                    zeroLatencyMode: !audioQuality.zeroLatencyMode,
+                  })
+                }
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  audioQuality.zeroLatencyMode
+                    ? 'bg-emerald-500 border-emerald-400'
+                    : 'bg-zinc-800 border-white/[0.12]'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                    audioQuality.zeroLatencyMode ? 'translate-x-5' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+
+          {zeroLatencyPlan.enabled && (
+            <div
+              data-testid="zero-latency-bypass-list"
+              className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-white/[0.07]"
+            >
+              <span className="text-[11px] font-medium text-zinc-400 mr-1">
+                {zeroLatencyPlan.isActive
+                  ? 'Buffers desativados agora:'
+                  : 'Buffers que serão desativados ao conectar a placa:'}
+              </span>
+              {zeroLatencyPlan.bypassedStages.map((stage) => (
+                <span
+                  key={stage}
+                  className="text-[10.5px] font-mono px-2 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-zinc-200"
+                >
+                  {stage}
+                </span>
+              ))}
+            </div>
+          )}
+        </section>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Card 1: Entrada de Som da Placa de Captura */}
@@ -791,17 +935,22 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                 <div className="flex items-center gap-2">
                   <span
                     data-testid="audio-delay-value"
-                    className="font-mono tabular-nums text-zinc-300"
+                    className={`font-mono tabular-nums ${
+                      zeroLatencyPlan.bypassDelayBuffer ? 'text-emerald-300' : 'text-zinc-300'
+                    }`}
                   >
-                    {audioDelayMs > 0 ? `+${audioDelayMs}` : audioDelayMs} ms
+                    {zeroLatencyPlan.bypassDelayBuffer
+                      ? 'Bypass (0 ms)'
+                      : `${audioDelayMs > 0 ? `+${audioDelayMs}` : audioDelayMs} ms`}
                   </span>
                   <button
                     type="button"
                     data-testid="reset-audio-delay-btn"
+                    disabled={zeroLatencyPlan.bypassDelayBuffer}
                     onClick={() => onChangeAudioDelay(0)}
                     title="Redefinir atraso de sincronia para 0 ms"
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border text-[11px] transition-colors cursor-pointer ${
-                      audioDelayMs !== 0
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border text-[11px] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      audioDelayMs !== 0 && !zeroLatencyPlan.bypassDelayBuffer
                         ? 'border-sky-400/40 text-sky-300 hover:bg-sky-500/15'
                         : 'border-white/[0.08] text-zinc-400 hover:text-white'
                     }`}
@@ -815,13 +964,21 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                 type="range"
                 aria-label="Sincronia de áudio em milissegundos"
                 data-testid="audio-delay-slider"
+                disabled={zeroLatencyPlan.bypassDelayBuffer}
                 min={-100}
                 max={250}
                 step={5}
-                value={audioDelayMs}
+                value={zeroLatencyPlan.bypassDelayBuffer ? 0 : audioDelayMs}
                 onChange={(e) => onChangeAudioDelay(Number(e.target.value))}
-                className="w-full accent-sky-400 cursor-pointer"
+                className="w-full accent-sky-400 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               />
+              {zeroLatencyPlan.enabled && (
+                <p className="text-[10.5px] text-emerald-300/85">
+                  {zeroLatencyPlan.bypassDelayBuffer
+                    ? 'Buffer de sincronia em bypass direto pelo Modo Latência Zero.'
+                    : 'Modo Latência Zero armado: este buffer será ignorado automaticamente ao conectar a placa.'}
+                </p>
+              )}
             </div>
           </section>
         </div>

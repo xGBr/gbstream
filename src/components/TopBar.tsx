@@ -1,5 +1,5 @@
 import React from 'react';
-import { Circle, Square } from 'lucide-react';
+import { Square } from 'lucide-react';
 import type { NavTab, RecordingFormat } from '../types/studio';
 import { formatUptime } from '../utils/studioLogic';
 import { CapybaraStandbyHeader } from './CapybaraStandbyHeader';
@@ -121,25 +121,40 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           type="button"
+          data-testid="topbar-record-btn"
           onClick={onToggleRecording}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#070A0F] ${
+          title={
             isRecording
-              ? 'bg-rose-600/20 hover:bg-rose-600/30 text-rose-100 border border-rose-500/45 focus-visible:ring-rose-400'
-              : 'bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 focus-visible:ring-amber-400'
+              ? 'Parar gravação local'
+              : `Iniciar gravação local em ${recordingFormat.toUpperCase()}`
+          }
+          className={`group inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[11px] font-semibold tracking-wide transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-offset-[#070A0F] ${
+            isRecording
+              ? 'bg-rose-500/18 hover:bg-rose-500/28 text-rose-100 border border-rose-500/50 shadow-[0_0_12px_rgba(244,63,94,0.18)] focus-visible:ring-rose-400'
+              : 'bg-[#111622] hover:bg-[#171E2E] text-zinc-100 border border-white/[0.12] hover:border-rose-500/45 shadow-sm focus-visible:ring-amber-400'
           }`}
         >
           {isRecording ? (
             <>
-              <Square className="w-3.5 h-3.5 fill-current text-rose-500" aria-hidden="true" />
-              <span>Parar Gravação</span>
-              <span className="font-mono tabular-nums text-rose-200">
-                · {formatUptime(recordingDurationSec)}
+              <Square className="w-2.5 h-2.5 fill-rose-400 text-rose-400 shrink-0" aria-hidden="true" />
+              <span>Parar</span>
+              <span className="font-mono text-[10px] tabular-nums text-rose-200/95 pl-1 border-l border-rose-400/25">
+                {formatUptime(recordingDurationSec)}
               </span>
             </>
           ) : (
             <>
-              <Circle className="w-3 h-3 fill-red-600 text-red-600" aria-hidden="true" />
-              <span>Gravar {recordingFormat.toUpperCase()}</span>
+              <span
+                aria-hidden="true"
+                className="relative flex h-2 w-2 shrink-0 items-center justify-center"
+              >
+                <span className="absolute inline-flex h-full w-full rounded-full bg-rose-500/40 group-hover:scale-125 transition-transform" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-rose-500" />
+              </span>
+              <span>Gravar</span>
+              <span className="font-mono text-[9.5px] font-bold tracking-wider px-1 py-0.5 rounded bg-amber-400/10 border border-amber-400/25 text-amber-300 leading-none">
+                {recordingFormat.toUpperCase()}
+              </span>
             </>
           )}
         </button>

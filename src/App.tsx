@@ -2191,6 +2191,7 @@ export default function App() {
 
         {activeTab === 'audio' && (
           <AudioSettingsView
+            hasCaptureSignal={hasCaptureSignal}
             hdmiGain={hdmiGain}
             hdmiMuted={hdmiMuted}
             hdmiMonitor={hdmiMonitor}

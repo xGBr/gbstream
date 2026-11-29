@@ -128,6 +128,7 @@ export interface AudioQualityConfig {
   recordingBitrateKbps: 192 | 320 | 512 | 768;
   directLpcmPassthrough: boolean;
   headphoneDownmixStereo: boolean;
+  zeroLatencyMode: boolean;
 }
 
 export interface AudioHardwareCapabilities {

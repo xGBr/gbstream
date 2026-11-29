@@ -1568,6 +1568,27 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
               </div>
             </div>
 
+            {/* Modo Latência Zero (Console → PC) */}
+            <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-1.5">
+              <ToggleRow
+                title="Modo Latência Zero"
+                description={
+                  audioQuality.zeroLatencyMode
+                    ? hasCaptureSignal
+                      ? 'Ativo · buffers extras (Delay e Limiter) em bypass direto.'
+                      : 'Armado · desativa buffers extras assim que a placa conectar.'
+                    : 'Desativa buffers extras de processamento para menor atraso entre console e PC.'
+                }
+                checked={audioQuality.zeroLatencyMode}
+                onChange={() =>
+                  onUpdateAudioQuality({
+                    zeroLatencyMode: !audioQuality.zeroLatencyMode,
+                  })
+                }
+                testId="inspector-zero-latency-toggle"
+              />
+            </div>
+
             {/* Sincronia Áudio / Vídeo */}
             <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -1576,15 +1597,17 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 </span>
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-mono tabular-nums text-zinc-200">
-                    {audioDelayMs} ms
+                    {audioQuality.zeroLatencyMode && hasCaptureSignal
+                      ? 'Bypass (0 ms)'
+                      : `${audioDelayMs} ms`}
                   </span>
                   <button
                     type="button"
                     data-testid="inspector-reset-audio-delay"
                     onClick={() => onChangeAudioDelay(0)}
-                    disabled={audioDelayMs === 0}
+                    disabled={audioDelayMs === 0 || (audioQuality.zeroLatencyMode && hasCaptureSignal)}
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] ${
-                      audioDelayMs === 0
+                      audioDelayMs === 0 || (audioQuality.zeroLatencyMode && hasCaptureSignal)
                         ? 'bg-[#090C11] border-white/[0.05] text-zinc-600 cursor-not-allowed'
                         : 'bg-[#090C11] border-white/[0.1] text-zinc-300 hover:text-white cursor-pointer'
                     }`}
@@ -1597,15 +1620,18 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
               <input
                 type="range"
                 aria-label="Atraso de sincronia de áudio em milissegundos"
+                disabled={audioQuality.zeroLatencyMode && hasCaptureSignal}
                 min={0}
                 max={250}
                 step={5}
-                value={audioDelayMs}
+                value={audioQuality.zeroLatencyMode && hasCaptureSignal ? 0 : audioDelayMs}
                 onChange={(e) => onChangeAudioDelay(Number(e.target.value))}
-                className="w-full accent-sky-400 cursor-pointer"
+                className="w-full accent-sky-400 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               />
               <p className="text-[11px] text-zinc-400">
-                Use se o som da placa chegar antes da imagem (ou ao ativar Frame Gen).
+                {audioQuality.zeroLatencyMode && hasCaptureSignal
+                  ? 'Em bypass direto pelo Modo Latência Zero.'
+                  : 'Use se o som da placa chegar antes da imagem (ou ao ativar Frame Gen).'}
               </p>
             </div>
 

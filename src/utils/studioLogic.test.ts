@@ -20,6 +20,7 @@ import {
   estimateRecordingSizeMb,
   evaluateAudioCapturePlan,
   evaluateFrameGenPlan,
+  evaluateZeroLatencyPlan,
   findHotkeyConflict,
   formatAudioSampleRate,
   formatCaptureDeviceLabel,
@@ -496,6 +497,7 @@ test('evaluateAudioCapturePlan handles Surround 5.1/7.1, Hi-Res, lossless PCM/FL
       recordingBitrateKbps: 512,
       directLpcmPassthrough: true,
       headphoneDownmixStereo: true,
+      zeroLatencyMode: false,
     },
     highEndCard,
     'mkv'
@@ -518,6 +520,7 @@ test('evaluateAudioCapturePlan handles Surround 5.1/7.1, Hi-Res, lossless PCM/FL
       recordingBitrateKbps: 512,
       directLpcmPassthrough: true,
       headphoneDownmixStereo: true,
+      zeroLatencyMode: false,
     },
     stereoCard,
     'mp4'
@@ -818,5 +821,51 @@ test('anti-loopback audio helpers block Stereo Mix/default/virtual inputs and sa
   assert.equal(brandMatch.reason, 'capture_match');
 });
 
+test('evaluateZeroLatencyPlan bypasses extra audio buffers when capture card is connected', () => {
+  const offPlan = evaluateZeroLatencyPlan({
+    enabled: false,
+    hasCaptureSignal: true,
+    audioDelayMs: 35,
+    limiterEnabled: true,
+    directLpcmPassthrough: true,
+    sampleRateHz: 48000,
+  });
+  assert.equal(offPlan.status, 'off');
+  assert.equal(offPlan.isActive, false);
+  assert.equal(offPlan.bypassDelayBuffer, false);
+  assert.equal(offPlan.bypassDynamicsLimiter, false);
+  assert.equal(offPlan.effectiveDelayMs, 35);
+  assert.equal(offPlan.savedLatencyMs, 0);
 
+  const armedPlan = evaluateZeroLatencyPlan({
+    enabled: true,
+    hasCaptureSignal: false,
+    audioDelayMs: 20,
+    limiterEnabled: true,
+    directLpcmPassthrough: false,
+    sampleRateHz: 48000,
+  });
+  assert.equal(armedPlan.status, 'armed');
+  assert.equal(armedPlan.isActive, false);
+  assert.equal(armedPlan.forceDirectLpcm, true);
+  assert.equal(armedPlan.bypassDelayBuffer, false);
+  assert.ok(armedPlan.savedLatencyMs > 20);
 
+  const activePlan = evaluateZeroLatencyPlan({
+    enabled: true,
+    hasCaptureSignal: true,
+    audioDelayMs: 20,
+    limiterEnabled: true,
+    directLpcmPassthrough: false,
+    sampleRateHz: 96000,
+  });
+  assert.equal(activePlan.status, 'active');
+  assert.equal(activePlan.isActive, true);
+  assert.equal(activePlan.bypassDelayBuffer, true);
+  assert.equal(activePlan.bypassDynamicsLimiter, true);
+  assert.equal(activePlan.effectiveDelayMs, 0);
+  assert.ok(activePlan.estimatedLatencyMs <= 10);
+  assert.ok(activePlan.estimatedLatencyMs < activePlan.standardLatencyMs);
+  assert.equal(activePlan.targetCaptureLatencySec, 0.004);
+  assert.ok(activePlan.bypassedStages.length >= 3);
+});

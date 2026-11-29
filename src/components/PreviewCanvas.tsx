@@ -841,26 +841,30 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         return;
       }
 
+      const zeroLatencyActive = Boolean(audioQuality.zeroLatencyMode);
+      const bypassBrowserDsp = zeroLatencyActive || audioQuality.directLpcmPassthrough;
       const requestedCh = getRequestedChannelCount(
         audioQuality.channelLayout,
         audioCapabilities.probed ? audioCapabilities.maxChannels : 8
       );
-      const rawAudioOpts: MediaTrackConstraints = {
-        echoCancellation: !audioQuality.directLpcmPassthrough,
-        noiseSuppression: !audioQuality.directLpcmPassthrough,
-        autoGainControl: !audioQuality.directLpcmPassthrough,
+      const rawAudioOpts = {
+        echoCancellation: !bypassBrowserDsp,
+        noiseSuppression: !bypassBrowserDsp,
+        autoGainControl: !bypassBrowserDsp,
         channelCount: { ideal: requestedCh },
         sampleRate: { ideal: audioQuality.sampleRateHz },
         sampleSize: { ideal: audioQuality.bitDepth },
-      };
+        latency: { ideal: zeroLatencyActive ? 0.004 : 0.02 },
+      } as MediaTrackConstraints;
 
-      const safeStereoFallbackOpts: MediaTrackConstraints = {
+      const safeStereoFallbackOpts = {
         echoCancellation: false,
         noiseSuppression: false,
         autoGainControl: false,
         channelCount: { ideal: 2 },
         sampleRate: { ideal: 48000 },
-      };
+        latency: { ideal: zeroLatencyActive ? 0.004 : 0.02 },
+      } as MediaTrackConstraints;
 
       let aStream: MediaStream | null = null;
       try {
@@ -914,7 +918,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       onAudioCapabilitiesDetected?.(detectedCaps);
 
       onAudioCaptureStatus(
-        `Capturando: ${trackLabel} (${formatChannelLayoutLabel(detectedCaps.activeChannels)} · ${formatAudioSampleRate(detectedCaps.activeSampleRateHz)})`
+        `Capturando: ${trackLabel} (${formatChannelLayoutLabel(detectedCaps.activeChannels)} · ${formatAudioSampleRate(detectedCaps.activeSampleRateHz)})${zeroLatencyActive ? ' · Latência Zero (Bypass Direto)' : ''}`
       );
 
       try {
@@ -927,31 +931,24 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         );
         let ctx: AudioContext;
         try {
-          ctx = new AudioCtx({ sampleRate: targetCtxRate, latencyHint: 'interactive' });
+          ctx = new AudioCtx({
+            sampleRate: targetCtxRate,
+            latencyHint: zeroLatencyActive ? 0 : 'interactive',
+          });
         } catch {
-          ctx = new AudioCtx({ sampleRate: 48000, latencyHint: 'interactive' });
+          try {
+            ctx = new AudioCtx({ sampleRate: targetCtxRate, latencyHint: 'interactive' });
+          } catch {
+            ctx = new AudioCtx({ sampleRate: 48000, latencyHint: 'interactive' });
+          }
         }
         if (ctx.state === 'suspended') {
           await ctx.resume();
         }
         const source = ctx.createMediaStreamSource(aStream);
-        const delay = ctx.createDelay(1.0);
-        const limiter = ctx.createDynamicsCompressor();
-        const limCfg = audioLimiterConfigRef.current;
-        if (limCfg.enabled) {
-          limiter.threshold.value = limCfg.thresholdDb;
-          limiter.knee.value = 6;
-          limiter.ratio.value = 12;
-          limiter.attack.value = 0.003;
-          limiter.release.value = 0.15;
-        } else {
-          limiter.threshold.value = 0;
-          limiter.knee.value = 0;
-          limiter.ratio.value = 1;
-        }
         const hdmiAnalyser = ctx.createAnalyser();
         hdmiAnalyser.fftSize = 256;
-        hdmiAnalyser.smoothingTimeConstant = 0.65;
+        hdmiAnalyser.smoothingTimeConstant = zeroLatencyActive ? 0.5 : 0.65;
 
         const gain = ctx.createGain();
         const shareGainNode = ctx.createGain();
@@ -967,9 +964,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           Math.max(2, detectedCaps.activeChannels)
         );
         if (activeMultich > 2) {
-          delay.channelCount = activeMultich;
-          delay.channelCountMode = 'explicit';
-          delay.channelInterpretation = 'discrete';
           captureBroadcastGain.channelCount = activeMultich;
           captureBroadcastGain.channelCountMode = 'explicit';
           captureBroadcastGain.channelInterpretation = 'discrete';
@@ -993,21 +987,56 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           shouldPlayMonitor &&
           isSameAudioOutputDevice(audioOutputId, shareOutputId);
         const shouldPlayShare = shareEnabled && !shareBlockedBySameOutput;
-        delay.delayTime.value = Math.min(0.5, Math.max(0, audioDelayMs) / 1000);
         gain.gain.value = shouldPlayMonitor ? Math.min(1.5, Math.max(0, hdmiGain / 100)) : 0;
         shareGainNode.gain.value = shouldPlayShare
           ? Math.min(1.5, Math.max(0, shareGain / 100))
           : 0;
 
-        source.connect(delay);
-        delay.connect(limiter);
-        limiter.connect(hdmiAnalyser);
-        limiter.connect(gain);
-        gain.connect(dest);
-        limiter.connect(shareGainNode);
-        shareGainNode.connect(shareDest);
-        limiter.connect(captureBroadcastGain);
-        captureBroadcastGain.connect(broadcastDest);
+        let delay: DelayNode | null = null;
+        let limiter: DynamicsCompressorNode | null = null;
+
+        if (zeroLatencyActive) {
+          // Modo Latência Zero: bypass total de DelayNode e lookahead do DynamicsCompressorNode
+          source.connect(hdmiAnalyser);
+          source.connect(gain);
+          gain.connect(dest);
+          source.connect(shareGainNode);
+          shareGainNode.connect(shareDest);
+          source.connect(captureBroadcastGain);
+          captureBroadcastGain.connect(broadcastDest);
+        } else {
+          delay = ctx.createDelay(1.0);
+          if (activeMultich > 2) {
+            delay.channelCount = activeMultich;
+            delay.channelCountMode = 'explicit';
+            delay.channelInterpretation = 'discrete';
+          }
+          delay.delayTime.value = Math.min(0.5, Math.max(0, audioDelayMs) / 1000);
+
+          limiter = ctx.createDynamicsCompressor();
+          const limCfg = audioLimiterConfigRef.current;
+          if (limCfg.enabled) {
+            limiter.threshold.value = limCfg.thresholdDb;
+            limiter.knee.value = 6;
+            limiter.ratio.value = 12;
+            limiter.attack.value = 0.003;
+            limiter.release.value = 0.15;
+          } else {
+            limiter.threshold.value = 0;
+            limiter.knee.value = 0;
+            limiter.ratio.value = 1;
+          }
+
+          source.connect(delay);
+          delay.connect(limiter);
+          limiter.connect(hdmiAnalyser);
+          limiter.connect(gain);
+          gain.connect(dest);
+          limiter.connect(shareGainNode);
+          shareGainNode.connect(shareDest);
+          limiter.connect(captureBroadcastGain);
+          captureBroadcastGain.connect(broadcastDest);
+        }
 
         audioCtxRef.current = ctx;
         gainNodeRef.current = gain;
@@ -1075,6 +1104,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       audioQuality.bitDepth,
       audioQuality.directLpcmPassthrough,
       audioQuality.headphoneDownmixStereo,
+      audioQuality.zeroLatencyMode,
       audioCapabilities.probed,
       audioCapabilities.maxChannels,
       hdmiMonitor,
@@ -1453,9 +1483,23 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     if (prevAudioInputRef.current === selectedAudioInputId) return;
     prevAudioInputRef.current = selectedAudioInputId;
     if (hasSignal) {
-      startUsbAudioCapture(selectedAudioInputId || undefined);
+      const videoGroupId =
+        videoStreamRef.current?.getVideoTracks?.()[0]?.getSettings?.().groupId || '';
+      startUsbAudioCapture(selectedAudioInputId || undefined, videoGroupId || undefined);
     }
   }, [selectedAudioInputId, hasSignal, startUsbAudioCapture]);
+
+  // Reconfigura o pipeline de áudio ao vivo ao alternar Modo Latência Zero com placa conectada
+  const prevZeroLatencyRef = useRef(audioQuality.zeroLatencyMode);
+  useEffect(() => {
+    if (prevZeroLatencyRef.current === audioQuality.zeroLatencyMode) return;
+    prevZeroLatencyRef.current = audioQuality.zeroLatencyMode;
+    if (hasSignal) {
+      const videoGroupId =
+        videoStreamRef.current?.getVideoTracks?.()[0]?.getSettings?.().groupId || '';
+      startUsbAudioCapture(selectedAudioInputId || undefined, videoGroupId || undefined);
+    }
+  }, [audioQuality.zeroLatencyMode, hasSignal, selectedAudioInputId, startUsbAudioCapture]);
 
   // Loop de renderização da captura USB + sobreposições opcionais + HDR P3
   useEffect(() => {
@@ -2468,11 +2512,12 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
           <button
             type="button"
+            data-testid="studio-fullscreen-btn"
             onClick={toggleFullscreen}
             title="Jogar em Tela Cheia (Atalho: F ou F11)"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-slate-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium bg-amber-400/12 hover:bg-amber-400/22 border border-amber-400/35 hover:border-amber-300/55 text-amber-200 hover:text-amber-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <Maximize2 className="w-3 h-3" aria-hidden="true" />
             <span className="hidden sm:inline">Tela Cheia</span>
           </button>
 
