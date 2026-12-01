@@ -1113,16 +1113,28 @@ export function computeAudioMeterLevel(samples: Float32Array | number[]): {
 
 export interface KeyEventLike {
   key: string;
+  code?: string;
   ctrlKey?: boolean;
   altKey?: boolean;
   shiftKey?: boolean;
   metaKey?: boolean;
 }
 
-const MODIFIER_ONLY_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'Dead', 'Unidentified']);
+const MODIFIER_ONLY_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'Unidentified']);
 
-export function normalizeHotkeyKeyName(rawKey: string): string {
-  if (!rawKey) return '';
+export function normalizeHotkeyKeyName(rawKey: string, code?: string): string {
+  if (code) {
+    if (/^Key([A-Z])$/.test(code) && (!rawKey || rawKey === 'Dead' || (rawKey.length === 1 && !/^[a-z0-9]$/i.test(rawKey)))) {
+      return code.slice(3).toUpperCase();
+    }
+    if (/^Digit([0-9])$/.test(code) && (!rawKey || rawKey === 'Dead' || (rawKey.length === 1 && !/^[0-9]$/.test(rawKey)))) {
+      return code.slice(5);
+    }
+    if (/^F([1-9]|1[0-2])$/.test(code)) {
+      return code.toUpperCase();
+    }
+  }
+  if (!rawKey || rawKey === 'Dead') return '';
   if (rawKey === ' ') return 'Space';
   if (rawKey.length === 1) return rawKey.toUpperCase();
   if (/^F\d{1,2}$/i.test(rawKey)) return rawKey.toUpperCase();
@@ -1136,7 +1148,7 @@ export function formatHotkeyFromEvent(evt: KeyEventLike): string | null {
   if (evt.altKey) parts.push('Alt');
   if (evt.shiftKey) parts.push('Shift');
   if (evt.metaKey) parts.push('Meta');
-  const mainKey = normalizeHotkeyKeyName(evt.key);
+  const mainKey = normalizeHotkeyKeyName(evt.key, evt.code);
   if (!mainKey) return null;
   // Exige modificador para teclas comuns (letras/números), liberando F1-F12 diretas
   const isFunctionKey = /^F([1-9]|1[0-2])$/.test(mainKey);
@@ -1166,6 +1178,22 @@ export function findHotkeyConflict(
     }
   }
   return null;
+}
+
+export function detectActiveHotkeyPreset<T extends string>(
+  bindings: HotkeyBindings,
+  presets: ReadonlyArray<{ id: T; bindings: HotkeyBindings }>
+): T | 'custom' {
+  const keys = Object.keys(bindings) as HotkeyActionId[];
+  for (const preset of presets) {
+    const matchesAll = keys.every(
+      (action) =>
+        (bindings[action] ?? '').trim().toLowerCase() ===
+        (preset.bindings[action] ?? '').trim().toLowerCase()
+    );
+    if (matchesAll) return preset.id;
+  }
+  return 'custom';
 }
 
 export function renameGalleryFileName(

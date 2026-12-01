@@ -161,6 +161,7 @@ interface StudioInspectorSidebarProps {
   hotkeyBindings: HotkeyBindings;
   onUpdateHotkey: (action: HotkeyActionId, binding: string) => void;
   onResetHotkeys: () => void;
+  onOpenShortcutsModal?: () => void;
 }
 
 const INSPECTOR_TABS: Array<{ id: StudioInspectorTab; label: string }> = [
@@ -315,6 +316,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   hotkeyBindings,
   onUpdateHotkey,
   onResetHotkeys,
+  onOpenShortcutsModal,
 }) => {
   const [newProfileName, setNewProfileName] = useState('');
   const [recordingHotkeyAction, setRecordingHotkeyAction] = useState<HotkeyActionId | null>(null);
@@ -1797,7 +1799,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
               />
 
               <ToggleRow
-                title="Exibir Sobreposições (Atalho: O)"
+                title={`Exibir Sobreposições (${hotkeyBindings.toggleOverlays})`}
                 description="Mostra textos, metas de doação e alertas do Modo Streamer sobre o vídeo."
                 checked={!overlaysHidden}
                 onChange={onToggleOverlaysHidden}
@@ -2005,23 +2007,25 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                   <Keyboard className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
                   Atalhos de Teclado
                 </span>
-                <button
-                  type="button"
-                  data-testid="reset-hotkeys-btn"
-                  onClick={() => {
-                    setRecordingHotkeyAction(null);
-                    setHotkeyNotice(null);
-                    onResetHotkeys();
-                  }}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
-                >
-                  <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
-                  <span>Redefinir</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="reset-hotkeys-btn"
+                    onClick={() => {
+                      setRecordingHotkeyAction(null);
+                      setHotkeyNotice(null);
+                      onResetHotkeys();
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                    <span>Redefinir</span>
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-1.5">
-                {HOTKEY_ACTION_LABELS.map((item) => {
+                {HOTKEY_ACTION_LABELS.filter((item) => item.featuredInSidebar).map((item) => {
                   const isListening = recordingHotkeyAction === item.id;
                   return (
                     <div
@@ -2055,6 +2059,18 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 <p className="text-[10px] text-amber-300 leading-snug">
                   {hotkeyNotice}
                 </p>
+              )}
+
+              {onOpenShortcutsModal && (
+                <button
+                  type="button"
+                  data-testid="sidebar-open-shortcuts-modal-btn"
+                  onClick={onOpenShortcutsModal}
+                  className="w-full py-1.5 px-2.5 rounded-lg bg-[#090C11] hover:bg-[#111827] border border-white/[0.1] hover:border-amber-400/40 text-[11px] font-medium text-amber-200 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Ver todos ({HOTKEY_ACTION_LABELS.length}) & Perfis de Mercado</span>
+                </button>
               )}
             </div>
 

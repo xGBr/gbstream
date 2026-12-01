@@ -1,5 +1,5 @@
 import React from 'react';
-import { Square } from 'lucide-react';
+import { Keyboard, Square } from 'lucide-react';
 import type { NavTab, RecordingFormat } from '../types/studio';
 import { formatUptime } from '../utils/studioLogic';
 import { CapybaraStandbyHeader } from './CapybaraStandbyHeader';
@@ -11,6 +11,8 @@ interface TopBarProps {
   recordingDurationSec: number;
   recordingFormat: RecordingFormat;
   onToggleRecording: () => void;
+  onOpenShortcuts?: () => void;
+  recordHotkey?: string;
   isStreamingLive?: boolean;
   streamDurationSec?: number;
   livePlatformCount?: number;
@@ -34,6 +36,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   recordingDurationSec,
   recordingFormat,
   onToggleRecording,
+  onOpenShortcuts,
+  recordHotkey = 'F9',
   isStreamingLive = false,
   streamDurationSec = 0,
   livePlatformCount = 0,
@@ -119,14 +123,27 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         )}
 
+        {onOpenShortcuts && (
+          <button
+            type="button"
+            data-testid="topbar-shortcuts-btn"
+            onClick={onOpenShortcuts}
+            aria-label="Atalhos de Teclado"
+            title="Atalhos de Teclado (F1 ou Shift+?)"
+            className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-[#111622] hover:bg-[#171E2E] text-zinc-400 hover:text-amber-200 border border-white/[0.1] hover:border-amber-400/35 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        )}
+
         <button
           type="button"
           data-testid="topbar-record-btn"
           onClick={onToggleRecording}
           title={
             isRecording
-              ? 'Parar gravação local'
-              : `Iniciar gravação local em ${recordingFormat.toUpperCase()}`
+              ? `Parar gravação local (${recordHotkey})`
+              : `Iniciar gravação local em ${recordingFormat.toUpperCase()} (${recordHotkey})`
           }
           className={`group inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[11px] font-semibold tracking-wide transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-offset-[#070A0F] ${
             isRecording

@@ -11,6 +11,8 @@ import type {
   FrameGenConfig,
   HotkeyActionId,
   HotkeyBindings,
+  HotkeyCategory,
+  HotkeyPresetId,
   ImageAdjustmentConfig,
   ImagePresetId,
   MicInputConfig,
@@ -450,54 +452,195 @@ export const INITIAL_AUDIO_METER_LEVELS: AudioMeterLevels = {
 };
 
 export const DEFAULT_HOTKEY_BINDINGS: HotkeyBindings = {
-  toggleRecording: 'Alt+R',
-  saveReplayClip: 'Alt+C',
+  toggleCaptureConnection: 'Alt+V',
+  forceReconnect: 'Alt+Shift+R',
+  toggleRecording: 'F9',
+  saveReplayClip: 'F10',
   takeScreenshot: 'Alt+S',
+  toggleInstantReplay: 'Alt+Shift+C',
   toggleHdmiMute: 'Alt+M',
   toggleMicMute: 'Alt+Shift+M',
-  forceReconnect: 'Alt+K',
-  toggleFullscreen: 'Alt+F',
+  toggleZeroLatency: 'Alt+Z',
+  toggleFullscreen: 'F11',
+  toggleFitMode: 'Alt+A',
+  toggleOverlays: 'Alt+O',
+  toggleInspectorSidebar: 'Alt+B',
+  toggleFrameGen: 'Alt+G',
+  toggleLiveStream: 'Alt+L',
 };
+
+export const HOTKEY_PRESETS: Array<{
+  id: HotkeyPresetId;
+  name: string;
+  subtitle: string;
+  bindings: HotkeyBindings;
+}> = [
+  {
+    id: 'capiview_obs',
+    name: 'Padrão CapiView (OBS)',
+    subtitle: 'F9 Gravar · F10 Replay · F11 Tela Cheia · Alt+S Print · Alt+V Placa',
+    bindings: { ...DEFAULT_HOTKEY_BINDINGS },
+  },
+  {
+    id: 'shadowplay',
+    name: 'NVIDIA ShadowPlay',
+    subtitle: 'Alt+F9 Gravar · Alt+F10 Replay · Alt+F1 Print · Alt+F8 Live',
+    bindings: {
+      toggleCaptureConnection: 'Alt+V',
+      forceReconnect: 'Alt+Shift+R',
+      toggleRecording: 'Alt+F9',
+      saveReplayClip: 'Alt+F10',
+      takeScreenshot: 'Alt+F1',
+      toggleInstantReplay: 'Alt+Shift+F10',
+      toggleHdmiMute: 'Alt+M',
+      toggleMicMute: 'Alt+Shift+M',
+      toggleZeroLatency: 'Alt+Z',
+      toggleFullscreen: 'F11',
+      toggleFitMode: 'Alt+A',
+      toggleOverlays: 'Alt+O',
+      toggleInspectorSidebar: 'Alt+B',
+      toggleFrameGen: 'Alt+G',
+      toggleLiveStream: 'Alt+F8',
+    },
+  },
+  {
+    id: 'function_keys',
+    name: 'Teclas F2–F11 (1 Mão)',
+    subtitle: 'Toque único sem modificadores para usar jogando no controle',
+    bindings: {
+      toggleCaptureConnection: 'F2',
+      forceReconnect: 'F4',
+      toggleRecording: 'F9',
+      saveReplayClip: 'F10',
+      takeScreenshot: 'F8',
+      toggleInstantReplay: 'Shift+F10',
+      toggleHdmiMute: 'F6',
+      toggleMicMute: 'F7',
+      toggleZeroLatency: 'F3',
+      toggleFullscreen: 'F11',
+      toggleFitMode: 'Alt+A',
+      toggleOverlays: 'Alt+O',
+      toggleInspectorSidebar: 'Alt+B',
+      toggleFrameGen: 'Alt+G',
+      toggleLiveStream: 'Shift+F9',
+    },
+  },
+];
+
+export const HOTKEY_CATEGORY_LABELS: Array<{
+  id: HotkeyCategory;
+  label: string;
+}> = [
+  { id: 'capture', label: 'Placa de Captura & Hardware' },
+  { id: 'recording', label: 'Gravação, Screenshot & Replay' },
+  { id: 'audio', label: 'Áudio & Latência' },
+  { id: 'studio', label: 'Tela Cheia, Live & Studio' },
+];
 
 export const HOTKEY_ACTION_LABELS: Array<{
   id: HotkeyActionId;
+  category: HotkeyCategory;
   label: string;
   description: string;
+  featuredInSidebar?: boolean;
 }> = [
   {
-    id: 'toggleRecording',
-    label: 'Iniciar / Parar Gravação',
-    description: 'Alterna a gravação local MKV/MP4.',
-  },
-  {
-    id: 'saveReplayClip',
-    label: 'Salvar Clipe (Replay)',
-    description: 'Salva o buffer do Replay Instantâneo na Galeria.',
-  },
-  {
-    id: 'takeScreenshot',
-    label: 'Capturar Screenshot (PNG)',
-    description: 'Tira uma foto instantânea do vídeo e envia à Galeria.',
-  },
-  {
-    id: 'toggleHdmiMute',
-    label: 'Mutar / Desmutar Captura',
-    description: 'Silencia ou ativa o som HDMI no seu fone.',
-  },
-  {
-    id: 'toggleMicMute',
-    label: 'Mutar / Desmutar Microfone',
-    description: 'Silencia rapidamente o microfone na live/gravação.',
+    id: 'toggleCaptureConnection',
+    category: 'capture',
+    label: 'Conectar / Desconectar Placa',
+    description: 'Liga ou desliga a captura USB/HDMI voltando ao logo CapiView.',
+    featuredInSidebar: true,
   },
   {
     id: 'forceReconnect',
+    category: 'capture',
     label: 'Forçar Reconexão da Placa',
-    description: 'Reinicia o sinal USB/HDMI caso a imagem caia.',
+    description: 'Reinicia o sinal USB/HDMI caso a imagem congele ou caia.',
+    featuredInSidebar: true,
+  },
+  {
+    id: 'toggleFrameGen',
+    category: 'capture',
+    label: 'Ativar / Desativar Frame Gen',
+    description: 'Liga ou desliga a geração de quadros (interpolação) em tempo real.',
+  },
+  {
+    id: 'toggleRecording',
+    category: 'recording',
+    label: 'Iniciar / Parar Gravação',
+    description: 'Alterna a gravação local MKV/MP4 (padrão OBS / Captura).',
+    featuredInSidebar: true,
+  },
+  {
+    id: 'takeScreenshot',
+    category: 'recording',
+    label: 'Capturar Screenshot (PNG)',
+    description: 'Tira uma foto instantânea do vídeo e envia para a Galeria.',
+    featuredInSidebar: true,
+  },
+  {
+    id: 'saveReplayClip',
+    category: 'recording',
+    label: 'Salvar Clipe (Replay)',
+    description: 'Salva o buffer do Replay Instantâneo na Galeria.',
+    featuredInSidebar: true,
+  },
+  {
+    id: 'toggleInstantReplay',
+    category: 'recording',
+    label: 'Ativar / Pausar Replay Instantâneo',
+    description: 'Liga ou desliga o buffer circular de clipe instantâneo.',
+  },
+  {
+    id: 'toggleHdmiMute',
+    category: 'audio',
+    label: 'Mutar / Desmutar Som da Captura',
+    description: 'Silencia ou ativa o áudio HDMI do jogo no fone.',
+    featuredInSidebar: true,
+  },
+  {
+    id: 'toggleMicMute',
+    category: 'audio',
+    label: 'Mutar / Desmutar Microfone',
+    description: 'Silencia rapidamente o microfone na live ou gravação (padrão Discord).',
+    featuredInSidebar: true,
+  },
+  {
+    id: 'toggleZeroLatency',
+    category: 'audio',
+    label: 'Alternar Modo Latência Zero',
+    description: 'Desativa buffers extras de áudio quando a placa está conectada.',
   },
   {
     id: 'toggleFullscreen',
+    category: 'studio',
     label: 'Alternar Tela Cheia',
-    description: 'Entra ou sai do modo tela cheia do Studio.',
+    description: 'Entra ou sai do modo tela cheia do Studio (padrão F11).',
+    featuredInSidebar: true,
+  },
+  {
+    id: 'toggleFitMode',
+    category: 'studio',
+    label: 'Ajuste de Tela (Cover / Contain)',
+    description: 'Alterna entre preencher a tela inteira ou exibir sem cortes.',
+  },
+  {
+    id: 'toggleOverlays',
+    category: 'studio',
+    label: 'Ocultar / Exibir Sobreposições',
+    description: 'Mostra ou esconde textos, metas e alertas sobre o vídeo.',
+  },
+  {
+    id: 'toggleInspectorSidebar',
+    category: 'studio',
+    label: 'Abrir / Ocultar Painel Lateral',
+    description: 'Expande ou recolhe o inspetor lateral do Studio (padrão IDE).',
+  },
+  {
+    id: 'toggleLiveStream',
+    category: 'studio',
+    label: 'Iniciar / Parar Transmissão ao Vivo',
+    description: 'Inicia ou encerra o broadcast configurado no Modo Streamer.',
   },
 ];
 

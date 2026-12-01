@@ -4,6 +4,7 @@ import { MediaGalleryView } from './components/MediaGalleryView';
 import { OverlaysView } from './components/OverlaysView';
 import { PreviewCanvas } from './components/PreviewCanvas';
 import { RecordingView } from './components/RecordingView';
+import { ShortcutsModal } from './components/ShortcutsModal';
 import { StreamerModeView } from './components/StreamerModeView';
 import { StudioInspectorSidebar } from './components/StudioInspectorSidebar';
 import { TopBar } from './components/TopBar';
@@ -25,6 +26,7 @@ import type {
   GalleryMediaItem,
   HotkeyActionId,
   HotkeyBindings,
+  HotkeyPresetId,
   ImageAdjustmentConfig,
   MicInputConfig,
   NavTab,
@@ -64,6 +66,7 @@ import {
   DEFAULT_STREAM_PLATFORMS,
   DEFAULT_STUDIO_ENHANCEMENTS,
   DEFAULT_VIDEO_CROP_CONFIG,
+  HOTKEY_PRESETS,
   INITIAL_AUDIO_METER_LEVELS,
 } from './utils/defaultState';
 import {
@@ -115,7 +118,7 @@ const STORAGE_KEYS = {
   cropConfig: 'capiview.cropConfig.v1',
   facecamConfig: 'capiview.facecamConfig.v1',
   audioLimiter: 'capiview.audioLimiter.v1',
-  hotkeyBindings: 'capiview.hotkeyBindings.v1',
+  hotkeyBindings: 'capiview.hotkeyBindings.v2',
 };
 
 function loadSaved<T>(key: string, fallback: T): T {
@@ -316,6 +319,7 @@ export default function App() {
     ...loadSaved<Partial<HotkeyBindings>>(STORAGE_KEYS.hotkeyBindings, {}),
   }));
   const [galleryItems, setGalleryItems] = useState<GalleryMediaItem[]>([]);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [hotkeyNotice, setHotkeyNotice] = useState<string | null>(null);
   const studioActionsRef = useRef<StudioQuickActions | null>(null);
   const hotkeyNoticeTimerRef = useRef<number | null>(null);
@@ -330,6 +334,16 @@ export default function App() {
       hotkeyNoticeTimerRef.current = null;
     }, 2400);
   }, []);
+
+  const handleApplyHotkeyPreset = useCallback(
+    (presetId: HotkeyPresetId) => {
+      const preset = HOTKEY_PRESETS.find((item) => item.id === presetId);
+      if (!preset) return;
+      setHotkeyBindings({ ...preset.bindings });
+      showHotkeyNotice(`Perfil de atalhos aplicado: ${preset.name}`);
+    },
+    [showHotkeyNotice]
+  );
 
   // Mede a taxa de atualização real do monitor (60 / 120 / 144 / 165Hz) via rAF
   useEffect(() => {
@@ -1733,7 +1747,7 @@ export default function App() {
   // Atalhos Globais de Teclado (Hotkeys)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat) return;
+      if (e.repeat || shortcutsModalOpen) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -1746,6 +1760,18 @@ export default function App() {
         return;
       }
 
+      // Guia de Atalhos (F1 ou Shift+?)
+      if (
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        ((e.key === 'F1' && !e.shiftKey) || e.key === '?')
+      ) {
+        e.preventDefault();
+        setShortcutsModalOpen(true);
+        return;
+      }
+
       const actions = Object.keys(hotkeyBindings) as HotkeyActionId[];
       const matched = actions.find((actionId) =>
         matchHotkeyEvent(hotkeyBindings[actionId], e)
@@ -1754,6 +1780,18 @@ export default function App() {
 
       e.preventDefault();
       switch (matched) {
+        case 'toggleCaptureConnection':
+          studioActionsRef.current?.toggleCaptureConnection();
+          showHotkeyNotice(
+            hasCaptureSignal
+              ? 'Atalho: Desconectando placa de captura...'
+              : 'Atalho: Conectando placa de captura...'
+          );
+          break;
+        case 'forceReconnect':
+          studioActionsRef.current?.forceReconnect();
+          showHotkeyNotice('Atalho: Reconectando placa de captura...');
+          break;
         case 'toggleRecording':
           handleToggleRecording();
           showHotkeyNotice(
@@ -1767,6 +1805,17 @@ export default function App() {
         case 'takeScreenshot':
           studioActionsRef.current?.takeScreenshot();
           showHotkeyNotice('Atalho: Screenshot capturado na Galeria');
+          break;
+        case 'toggleInstantReplay':
+          setStudioEnhancements((prev) => {
+            const next = !prev.instantReplayEnabled;
+            showHotkeyNotice(
+              next
+                ? `Atalho: Replay Instantâneo (${prev.instantReplaySec}s) ativado`
+                : 'Atalho: Replay Instantâneo pausado'
+            );
+            return { ...prev, instantReplayEnabled: next };
+          });
           break;
         case 'toggleHdmiMute':
           setHdmiMuted((prev) => {
@@ -1784,19 +1833,83 @@ export default function App() {
             return { ...prev, muted: !prev.muted };
           });
           break;
-        case 'forceReconnect':
-          studioActionsRef.current?.forceReconnect();
-          showHotkeyNotice('Atalho: Reconectando placa de captura...');
+        case 'toggleZeroLatency':
+          setAudioQuality((prev) => {
+            const next = !prev.zeroLatencyMode;
+            showHotkeyNotice(
+              next
+                ? 'Atalho: Modo Latência Zero ativado'
+                : 'Atalho: Modo Latência Zero desativado'
+            );
+            return { ...prev, zeroLatencyMode: next };
+          });
           break;
         case 'toggleFullscreen':
           studioActionsRef.current?.toggleFullscreen();
+          break;
+        case 'toggleFitMode':
+          setFitMode((prev) => {
+            const next = prev === 'cover' ? 'contain' : 'cover';
+            showHotkeyNotice(
+              next === 'cover'
+                ? 'Atalho: Tela em modo Preencher (Cover)'
+                : 'Atalho: Tela em modo Ajustar (Contain)'
+            );
+            return next;
+          });
+          break;
+        case 'toggleOverlays':
+          handleToggleOverlays();
+          showHotkeyNotice(
+            overlaysHidden
+              ? 'Atalho: Sobreposições visíveis'
+              : 'Atalho: Sobreposições ocultadas'
+          );
+          break;
+        case 'toggleInspectorSidebar':
+          setTelemetrySidebarOpen((prev) => {
+            showHotkeyNotice(
+              prev ? 'Atalho: Painel lateral ocultado' : 'Atalho: Painel lateral exibido'
+            );
+            return !prev;
+          });
+          break;
+        case 'toggleFrameGen':
+          setFrameGenConfig((prev) => {
+            const next = !prev.enabled;
+            showHotkeyNotice(
+              next
+                ? `Atalho: Frame Gen (${prev.multiplier}X) ativado`
+                : 'Atalho: Frame Gen desativado'
+            );
+            return { ...prev, enabled: next };
+          });
+          break;
+        case 'toggleLiveStream':
+          void handleToggleLiveStream();
+          showHotkeyNotice(
+            isStreamingLive
+              ? 'Atalho: Encerrando transmissão ao vivo...'
+              : 'Atalho: Iniciando transmissão ao vivo...'
+          );
           break;
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hotkeyBindings, handleToggleRecording, isRecording, showHotkeyNotice]);
+  }, [
+    shortcutsModalOpen,
+    hotkeyBindings,
+    hasCaptureSignal,
+    handleToggleRecording,
+    handleToggleOverlays,
+    handleToggleLiveStream,
+    overlaysHidden,
+    isRecording,
+    isStreamingLive,
+    showHotkeyNotice,
+  ]);
 
   return (
     <div
@@ -1814,6 +1927,8 @@ export default function App() {
         recordingDurationSec={recordingDurationSec}
         recordingFormat={recordingConfig.format}
         onToggleRecording={handleToggleRecording}
+        onOpenShortcuts={() => setShortcutsModalOpen(true)}
+        recordHotkey={hotkeyBindings.toggleRecording}
         isStreamingLive={isStreamingLive}
         streamDurationSec={streamDurationSec}
         livePlatformCount={streamPlatforms.filter((p) => p.enabled).length}
@@ -1919,6 +2034,7 @@ export default function App() {
               onFacecamStatus={setFacecamStatus}
               onGalleryItemCaptured={handleAddGalleryItem}
               studioActionsRef={studioActionsRef}
+              hotkeyBindings={hotkeyBindings}
             />
           </div>
 
@@ -2051,6 +2167,7 @@ export default function App() {
               onResetHotkeys={() =>
                 setHotkeyBindings({ ...DEFAULT_HOTKEY_BINDINGS })
               }
+              onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
             />
           )}
         </div>
@@ -2308,6 +2425,20 @@ export default function App() {
           />
         )}
       </main>
+
+      <ShortcutsModal
+        open={shortcutsModalOpen}
+        onClose={() => setShortcutsModalOpen(false)}
+        hotkeyBindings={hotkeyBindings}
+        onUpdateHotkey={(action, binding) =>
+          setHotkeyBindings((prev) => ({ ...prev, [action]: binding }))
+        }
+        onApplyPreset={handleApplyHotkeyPreset}
+        onResetHotkeys={() => {
+          setHotkeyBindings({ ...DEFAULT_HOTKEY_BINDINGS });
+          showHotkeyNotice('Atalhos redefinidos para o padrão CapiView (OBS)');
+        }}
+      />
     </div>
   );
 }

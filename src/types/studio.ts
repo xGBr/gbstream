@@ -337,14 +337,30 @@ export interface ConsoleGameProfile {
   hdrEnabled: boolean;
 }
 
+export type HotkeyCategory =
+  | 'capture'
+  | 'recording'
+  | 'audio'
+  | 'studio';
+
+export type HotkeyPresetId = 'capiview_obs' | 'shadowplay' | 'function_keys';
+
 export type HotkeyActionId =
+  | 'toggleCaptureConnection'
+  | 'forceReconnect'
   | 'toggleRecording'
   | 'saveReplayClip'
   | 'takeScreenshot'
+  | 'toggleInstantReplay'
   | 'toggleHdmiMute'
   | 'toggleMicMute'
-  | 'forceReconnect'
-  | 'toggleFullscreen';
+  | 'toggleZeroLatency'
+  | 'toggleFullscreen'
+  | 'toggleFitMode'
+  | 'toggleOverlays'
+  | 'toggleInspectorSidebar'
+  | 'toggleFrameGen'
+  | 'toggleLiveStream';
 
 export type HotkeyBindings = Record<HotkeyActionId, string>;
 
@@ -367,6 +383,7 @@ export interface GalleryMediaItem {
 }
 
 export interface StudioQuickActions {
+  toggleCaptureConnection: () => void;
   takeScreenshot: () => void;
   saveReplayClip: () => void;
   forceReconnect: () => void;

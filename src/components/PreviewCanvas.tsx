@@ -30,6 +30,7 @@ import type {
   FacecamConfig,
   FrameGenConfig,
   GalleryMediaItem,
+  HotkeyBindings,
   ImageAdjustmentConfig,
   ImagePresetId,
   MicInputConfig,
@@ -42,7 +43,11 @@ import type {
   VideoCropConfig,
   VideoFitMode,
 } from '../types/studio';
-import { IMAGE_PRESET_OPTIONS, INITIAL_AUDIO_METER_LEVELS } from '../utils/defaultState';
+import {
+  DEFAULT_HOTKEY_BINDINGS,
+  IMAGE_PRESET_OPTIONS,
+  INITIAL_AUDIO_METER_LEVELS,
+} from '../utils/defaultState';
 import {
   buildCanvasFilterString,
   buildRecordingFileName,
@@ -131,6 +136,7 @@ interface PreviewCanvasProps {
   onFacecamStatus?: (status: string | null) => void;
   onGalleryItemCaptured?: (item: GalleryMediaItem) => void;
   studioActionsRef?: React.MutableRefObject<StudioQuickActions | null>;
+  hotkeyBindings?: HotkeyBindings;
 }
 
 interface DeviceOption {
@@ -195,6 +201,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   onFacecamStatus,
   onGalleryItemCaptured,
   studioActionsRef,
+  hotkeyBindings = DEFAULT_HOTKEY_BINDINGS,
 }) => {
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -599,16 +606,26 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (!isStudioTabActive && !isFullscreen) return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const isTyping =
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        Boolean(target?.isContentEditable) ||
+        Boolean(target?.closest('[data-hotkey-capture="true"]'));
       if (e.key === 'Escape' && isFullscreen && !document.fullscreenElement) {
         setIsFullscreen(false);
-      } else if (e.key === 'F11' || (!isTyping && (e.key === 'f' || e.key === 'F'))) {
+      } else if (
+        !isTyping &&
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        (e.key === 'f' || e.key === 'F')
+      ) {
         e.preventDefault();
         toggleFullscreen();
-      } else if (!isTyping && (e.key === 'o' || e.key === 'O')) {
-        e.preventDefault();
-        onToggleOverlaysHidden();
       }
     };
     document.addEventListener('fullscreenchange', onFsChange);
@@ -618,7 +635,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
     };
-  }, [isFullscreen, isStudioTabActive, toggleFullscreen, wakeFullscreenHud, onToggleOverlaysHidden]);
+  }, [isFullscreen, isStudioTabActive, toggleFullscreen, wakeFullscreenHud]);
 
   useEffect(() => {
     if (!broadcastStreamGetterRef) return;
@@ -2173,6 +2190,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   useEffect(() => {
     if (!studioActionsRef) return;
     studioActionsRef.current = {
+      toggleCaptureConnection: () => {
+        if (hasSignal) {
+          stopPhysicalStream();
+        } else {
+          void startPhysicalCapture(selectedDeviceId || undefined);
+        }
+      },
       takeScreenshot: handleTakeScreenshot,
       saveReplayClip: handleSaveInstantReplay,
       forceReconnect: () => {
@@ -2185,6 +2209,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     };
   }, [
     studioActionsRef,
+    hasSignal,
+    stopPhysicalStream,
+    startPhysicalCapture,
+    selectedDeviceId,
     handleTakeScreenshot,
     handleSaveInstantReplay,
     forceReconnectCapture,
@@ -2290,8 +2318,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             disabled={isReconnecting}
             title={
               hasSignal
-                ? 'Parar captura e voltar para a tela inicial do CapiView'
-                : 'Iniciar captura de vídeo e áudio da placa selecionada'
+                ? `Parar captura e voltar para a tela inicial (${hotkeyBindings.toggleCaptureConnection})`
+                : `Iniciar captura de vídeo e áudio da placa selecionada (${hotkeyBindings.toggleCaptureConnection})`
             }
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
               hasSignal
@@ -2308,7 +2336,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             data-testid="force-reconnect-btn"
             onClick={forceReconnectCapture}
             disabled={isReconnecting}
-            title="Reinicia o sinal USB/HDMI da placa de captura caso a imagem caia ou trave"
+            title={`Reinicia o sinal USB/HDMI da placa de captura (${hotkeyBindings.forceReconnect})`}
             className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#090C11] border border-amber-500/30 text-xs font-medium text-amber-200 hover:bg-amber-500/12 hover:border-amber-400/55 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
           >
             <RotateCcw
@@ -2395,7 +2423,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             type="button"
             data-testid="studio-screenshot-btn"
             onClick={handleTakeScreenshot}
-            title="Capturar imagem instantânea (PNG)"
+            title={`Capturar imagem instantânea em PNG (${hotkeyBindings.takeScreenshot})`}
             className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#090C11] border border-white/[0.08] text-xs font-medium text-zinc-200 hover:text-white hover:border-sky-400/35 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Camera className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
@@ -2419,7 +2447,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               role="switch"
               aria-checked={enhancements.instantReplayEnabled}
               aria-label={`Ativar Replay Instantâneo (${enhancements.instantReplaySec}s)`}
-              title={`Replay Instantâneo (${enhancements.instantReplaySec}s)`}
+              title={`Replay Instantâneo (${enhancements.instantReplaySec}s) · ${hotkeyBindings.toggleInstantReplay}`}
               data-testid="studio-instant-replay-toggle"
               onClick={() =>
                 onUpdateEnhancements({
@@ -2444,7 +2472,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 type="button"
                 data-testid="save-replay-clip-btn"
                 onClick={handleSaveInstantReplay}
-                title={`Salvar últimos ${enhancements.instantReplaySec}s`}
+                title={`Salvar últimos ${enhancements.instantReplaySec}s (${hotkeyBindings.saveReplayClip})`}
                 className="inline-flex items-center gap-1 ml-0.5 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25 cursor-pointer"
               >
                 <Save className="w-3 h-3" aria-hidden="true" />
@@ -2487,8 +2515,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             }
             title={
               fitMode === 'cover'
-                ? 'Preencher (Cover) ativo — clique para Ajustar (Contain)'
-                : 'Ajustar (Contain) ativo — clique para Preencher (Cover)'
+                ? `Preencher (Cover) ativo — clique para Ajustar (${hotkeyBindings.toggleFitMode})`
+                : `Ajustar (Contain) ativo — clique para Preencher (${hotkeyBindings.toggleFitMode})`
             }
             className="p-1.5 rounded-md bg-[#090C11] border border-white/[0.08] text-zinc-200 hover:bg-zinc-800 hover:text-white transition-colors shrink-0 cursor-pointer"
           >
@@ -2514,7 +2542,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             type="button"
             data-testid="studio-fullscreen-btn"
             onClick={toggleFullscreen}
-            title="Jogar em Tela Cheia (Atalho: F ou F11)"
+            title={`Jogar em Tela Cheia (${hotkeyBindings.toggleFullscreen} ou F)`}
             className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium bg-amber-400/12 hover:bg-amber-400/22 border border-amber-400/35 hover:border-amber-300/55 text-amber-200 hover:text-amber-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Maximize2 className="w-3 h-3" aria-hidden="true" />
@@ -2529,8 +2557,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               onClick={onToggleTelemetrySidebar}
               title={
                 telemetrySidebarOpen
-                  ? 'Ocultar painel lateral do Studio'
-                  : 'Exibir painel lateral do Studio'
+                  ? `Ocultar painel lateral do Studio (${hotkeyBindings.toggleInspectorSidebar})`
+                  : `Exibir painel lateral do Studio (${hotkeyBindings.toggleInspectorSidebar})`
               }
               className={`p-1.5 rounded-md border transition-colors shrink-0 cursor-pointer ${
                 telemetrySidebarOpen

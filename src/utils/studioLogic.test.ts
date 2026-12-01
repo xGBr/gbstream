@@ -15,6 +15,7 @@ import {
   computeFacecamRect,
   computeMasterMixLevel,
   computeVuSegmentStates,
+  detectActiveHotkeyPreset,
   detectHdrCompatibility,
   detectNativeDisplayResolution,
   estimateRecordingSizeMb,
@@ -54,6 +55,7 @@ import {
   validateRecordingConfig,
   validateStreamPlatform,
 } from './studioLogic';
+import { DEFAULT_HOTKEY_BINDINGS, HOTKEY_PRESETS } from './defaultState';
 import type { RecordingConfig, StreamBroadcastConfig, StreamPlatformConfig, TextOverlay } from '../types/studio';
 
 test('formatUptime formats seconds into HH:MM:SS', () => {
@@ -681,28 +683,42 @@ test('computeAudioMeterLevel calculates silence, nominal level, and clipping acc
   assert.ok(hot.db > -1);
 });
 
-test('hotkey formatting, matching, and conflict detection work cleanly', () => {
+test('hotkey formatting, matching, presets, and conflict detection work cleanly', () => {
   assert.equal(formatHotkeyFromEvent({ key: 'r', altKey: true }), 'Alt+R');
   assert.equal(formatHotkeyFromEvent({ key: 'm', altKey: true, shiftKey: true }), 'Alt+Shift+M');
   assert.equal(formatHotkeyFromEvent({ key: 'F9' }), 'F9');
+  assert.equal(formatHotkeyFromEvent({ key: 'F11' }), 'F11');
+  // macOS/international Alt+Key fallback via event.code
+  assert.equal(formatHotkeyFromEvent({ key: 'ß', code: 'KeyS', altKey: true }), 'Alt+S');
+  assert.equal(formatHotkeyFromEvent({ key: '√', code: 'KeyV', altKey: true }), 'Alt+V');
   assert.equal(formatHotkeyFromEvent({ key: 'a' }), null); // Requires modifier for letters
   assert.equal(matchHotkeyEvent('Alt+R', { key: 'R', altKey: true }), true);
+  assert.equal(matchHotkeyEvent('Alt+S', { key: 'ß', code: 'KeyS', altKey: true }), true);
   assert.equal(matchHotkeyEvent('Alt+R', { key: 'r', ctrlKey: true }), false);
 
   const conflict = findHotkeyConflict(
-    {
-      toggleRecording: 'Alt+R',
-      saveReplayClip: 'Alt+C',
-      takeScreenshot: 'Alt+S',
-      toggleHdmiMute: 'Alt+M',
-      toggleMicMute: 'Alt+Shift+M',
-      forceReconnect: 'Alt+K',
-      toggleFullscreen: 'Alt+F',
-    },
+    DEFAULT_HOTKEY_BINDINGS,
     'takeScreenshot',
-    'Alt+R'
+    'F9'
   );
   assert.equal(conflict, 'toggleRecording');
+
+  // Every market preset must have 15 unique conflict-free bindings and be detected accurately
+  for (const preset of HOTKEY_PRESETS) {
+    const entries = Object.entries(preset.bindings);
+    assert.equal(entries.length, 15, `Preset ${preset.id} should define all 15 actions`);
+    const uniqueBindings = new Set(entries.map(([, v]) => v.toLowerCase()));
+    assert.equal(uniqueBindings.size, 15, `Preset ${preset.id} must have zero duplicate hotkeys`);
+    assert.equal(detectActiveHotkeyPreset(preset.bindings, HOTKEY_PRESETS), preset.id);
+  }
+
+  assert.equal(
+    detectActiveHotkeyPreset(
+      { ...DEFAULT_HOTKEY_BINDINGS, takeScreenshot: 'Alt+P' },
+      HOTKEY_PRESETS
+    ),
+    'custom'
+  );
 });
 
 test('renameGalleryFileName preserves extension and clampTrimRange enforces safe clip bounds', () => {
