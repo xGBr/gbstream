@@ -42,8 +42,38 @@ export interface FrameGenConfig {
   motionQuality: 'low' | 'medium' | 'high';
 }
 
+export type DlssFilterPresetId =
+  | 'dlss5_on'
+  | 'dlss5_off_60fps'
+  | 'vanilla'
+  | 'dlss_lvl2'
+  | 'dlss_lvl2_aa';
+
+export type AntiAliasingLevel = 'off' | 'subtle' | 'smart' | 'strong';
+
+export interface DlssFilterPresetOption {
+  id: DlssFilterPresetId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  badge: string;
+  sharpness: number;
+  antiAliasing: AntiAliasingLevel;
+  clarityBoost: number;
+  lowLatencyMode: boolean;
+  frameGenEnabled: boolean;
+  frameGenMultiplier: FrameGenMultiplier;
+  frameGenPerformanceMode: boolean;
+  frameGenAutoHudLock: boolean;
+  frameGenEdgeProtection: boolean;
+  imagePreset: Exclude<ImagePresetId, 'custom'>;
+}
+
 export interface StudioEnhancementsConfig {
   sharpness: number;
+  dlssPreset: DlssFilterPresetId;
+  antiAliasing: AntiAliasingLevel;
+  clarityBoost: number;
   lowLatencyMode: boolean;
   instantReplayEnabled: boolean;
   instantReplaySec: 15 | 30 | 60;

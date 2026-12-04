@@ -1,19 +1,24 @@
 import type {
+  AntiAliasingLevel,
   AudioChannelLayout,
   AudioHardwareCapabilities,
   AudioQualityConfig,
   AudioRecordingCodec,
   CaptureTelemetry,
+  DlssFilterPresetId,
+  DlssFilterPresetOption,
   DonationGoalConfig,
   FacecamConfig,
   FrameGenConfig,
   HotkeyActionId,
   HotkeyBindings,
+  ImageAdjustmentConfig,
   RecordingConfig,
   RecordingFormat,
   StreamBroadcastConfig,
   StreamerAlertEvent,
   StreamPlatformConfig,
+  StudioEnhancementsConfig,
   SystemLoadLevel,
   TextOverlay,
   VideoCropConfig,
@@ -727,6 +732,111 @@ export function buildSharpenKernel(sharpness: number): string {
   const center = Number((1 + 4 * amount).toFixed(3));
   const edge = Number((-amount).toFixed(3));
   return `0 ${edge} 0 ${edge} ${center} ${edge} 0 ${edge} 0`;
+}
+
+export interface DlssFilterPipelineSpec {
+  useSvgFilter: boolean;
+  blurStdDeviation: number;
+  sharpenKernel: string;
+  clarityContrastDeltaPct: number;
+  claritySaturateDeltaPct: number;
+  aaLabel: string;
+}
+
+export function buildDlssFilterPipeline(params: {
+  sharpness: number;
+  antiAliasing: AntiAliasingLevel;
+  clarityBoost: number;
+}): DlssFilterPipelineSpec {
+  const clampedSharp = Math.min(100, Math.max(0, Number(params.sharpness) || 0));
+  const clampedClarity = Math.min(100, Math.max(0, Number(params.clarityBoost) || 0));
+  const blurStdDeviation =
+    params.antiAliasing === 'strong'
+      ? 0.65
+      : params.antiAliasing === 'smart'
+      ? 0.35
+      : params.antiAliasing === 'subtle'
+      ? 0.2
+      : 0;
+
+  // Quando antiserrilhado está ativo, compensamos levemente o ganho de borda para manter contornos definidos sem serrilhado
+  const effectiveSharpness =
+    blurStdDeviation > 0
+      ? Math.min(100, Math.round(clampedSharp + blurStdDeviation * 22))
+      : clampedSharp;
+
+  const sharpenKernel = buildSharpenKernel(effectiveSharpness);
+  const useSvgFilter = blurStdDeviation > 0 || clampedSharp > 0;
+  const clarityContrastDeltaPct = Math.round((clampedClarity / 100) * 14);
+  const claritySaturateDeltaPct = Math.round((clampedClarity / 100) * 8);
+
+  const aaLabel =
+    params.antiAliasing === 'strong'
+      ? 'FXAA Forte'
+      : params.antiAliasing === 'smart'
+      ? 'AA Adaptativo'
+      : params.antiAliasing === 'subtle'
+      ? 'AA Suave'
+      : 'Desativado';
+
+  return {
+    useSvgFilter,
+    blurStdDeviation,
+    sharpenKernel,
+    clarityContrastDeltaPct,
+    claritySaturateDeltaPct,
+    aaLabel,
+  };
+}
+
+export function resolveDlssPresetPatch(
+  presetId: DlssFilterPresetId,
+  presets: ReadonlyArray<DlssFilterPresetOption>,
+  imagePresets: ReadonlyArray<{
+    id: string;
+    brightness: number;
+    contrast: number;
+    saturate: number;
+  }>
+): {
+  preset: DlssFilterPresetOption;
+  enhancementsPatch: Partial<StudioEnhancementsConfig>;
+  frameGenPatch: Partial<FrameGenConfig>;
+  imageConfigPatch: ImageAdjustmentConfig;
+} | null {
+  const preset = presets.find((p) => p.id === presetId);
+  if (!preset) return null;
+  const imgPreset =
+    imagePresets.find((p) => p.id === preset.imagePreset) ?? {
+      id: 'original',
+      brightness: 100,
+      contrast: 100,
+      saturate: 100,
+    };
+
+  return {
+    preset,
+    enhancementsPatch: {
+      dlssPreset: preset.id,
+      sharpness: preset.sharpness,
+      antiAliasing: preset.antiAliasing,
+      clarityBoost: preset.clarityBoost,
+      lowLatencyMode: preset.lowLatencyMode,
+    },
+    frameGenPatch: {
+      enabled: preset.frameGenEnabled,
+      multiplier: preset.frameGenMultiplier,
+      performanceMode: preset.frameGenPerformanceMode,
+      autoHudLock: preset.frameGenAutoHudLock,
+      edgeProtection: preset.frameGenEdgeProtection,
+    },
+    imageConfigPatch: {
+      preset: preset.imagePreset,
+      brightness: imgPreset.brightness,
+      contrast: imgPreset.contrast,
+      saturate: imgPreset.saturate,
+    },
+  };
 }
 
 export interface FrameGenPlan {

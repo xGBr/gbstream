@@ -3,14 +3,12 @@ import {
   AlertTriangle,
   Camera,
   Check,
-  Circle,
   Cpu,
   Download,
   Expand,
   HardDrive,
   History,
   Maximize2,
-  Minimize2,
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
@@ -20,6 +18,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { FullscreenOsdDock } from './FullscreenOsdDock';
 import type {
   AudioHardwareCapabilities,
   AudioLimiterConfig,
@@ -27,6 +26,8 @@ import type {
   AudioQualityConfig,
   CaptureProfile,
   CaptureTelemetry,
+  ConsoleGameProfile,
+  DlssFilterPresetId,
   FacecamConfig,
   FrameGenConfig,
   GalleryMediaItem,
@@ -45,13 +46,14 @@ import type {
 } from '../types/studio';
 import {
   DEFAULT_HOTKEY_BINDINGS,
+  DLSS_FILTER_PRESETS,
   IMAGE_PRESET_OPTIONS,
   INITIAL_AUDIO_METER_LEVELS,
 } from '../utils/defaultState';
 import {
   buildCanvasFilterString,
+  buildDlssFilterPipeline,
   buildRecordingFileName,
-  buildSharpenKernel,
   clampOverlayPosition,
   classifyPerformanceLoad,
   computeAudioMeterLevel,
@@ -137,6 +139,11 @@ interface PreviewCanvasProps {
   onGalleryItemCaptured?: (item: GalleryMediaItem) => void;
   studioActionsRef?: React.MutableRefObject<StudioQuickActions | null>;
   hotkeyBindings?: HotkeyBindings;
+  consoleProfiles?: ConsoleGameProfile[];
+  activeConsoleProfileId?: string | null;
+  onApplyDlssPreset?: (presetId: DlssFilterPresetId) => void;
+  onApplyConsoleProfile?: (profileId: string) => void;
+  onOpenProPresetManager?: () => void;
 }
 
 interface DeviceOption {
@@ -202,6 +209,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   onGalleryItemCaptured,
   studioActionsRef,
   hotkeyBindings = DEFAULT_HOTKEY_BINDINGS,
+  consoleProfiles = [],
+  activeConsoleProfileId = null,
+  onApplyDlssPreset,
+  onApplyConsoleProfile,
+  onOpenProPresetManager,
 }) => {
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -357,10 +369,22 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     [frameGenConfig, effectiveFps, monitorFps]
   );
 
-  const sharpenKernel = useMemo(
-    () => buildSharpenKernel(enhancements.sharpness),
-    [enhancements.sharpness]
+  const [fullscreenPresetsOpen, setFullscreenPresetsOpen] = useState(false);
+
+  const dlssPipeline = useMemo(
+    () =>
+      buildDlssFilterPipeline({
+        sharpness: enhancements.sharpness,
+        antiAliasing: enhancements.antiAliasing,
+        clarityBoost: enhancements.clarityBoost,
+      }),
+    [enhancements.sharpness, enhancements.antiAliasing, enhancements.clarityBoost]
   );
+
+  const activeCaptureDeviceLabel = useMemo(() => {
+    const selected = devices.find((d) => d.deviceId === selectedDeviceId);
+    return selected?.label || devices[0]?.label || 'Placa de Captura USB';
+  }, [devices, selectedDeviceId]);
 
   const showToast = useCallback((msg: string) => {
     setStageToast(msg);
@@ -540,17 +564,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     [onChangeImageConfig]
   );
 
-  const cycleImagePreset = useCallback(() => {
-    const idx = IMAGE_PRESET_OPTIONS.findIndex((p) => p.id === imageConfig.preset);
-    const next = IMAGE_PRESET_OPTIONS[(idx + 1) % IMAGE_PRESET_OPTIONS.length];
-    applyImagePreset(next.id);
-  }, [imageConfig.preset, applyImagePreset]);
-
-  const activePresetMeta = useMemo(
-    () => IMAGE_PRESET_OPTIONS.find((p) => p.id === imageConfig.preset) ?? null,
-    [imageConfig.preset]
-  );
-
   const wakeFullscreenHud = useCallback(() => {
     setShowFullscreenHud(true);
     if (hudTimerRef.current) {
@@ -558,11 +571,12 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     }
     hudTimerRef.current = window.setTimeout(() => {
       setShowFullscreenHud(false);
-    }, 2800);
+    }, 3200);
   }, []);
 
   const enterFullscreen = useCallback(async () => {
     setIsFullscreen(true);
+    setFullscreenPresetsOpen(false);
     wakeFullscreenHud();
     const el = stageContainerRef.current;
     if (el && el.requestFullscreen && !document.fullscreenElement) {
@@ -576,6 +590,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   const exitFullscreen = useCallback(async () => {
     setIsFullscreen(false);
+    setFullscreenPresetsOpen(false);
     if (hudTimerRef.current) {
       window.clearTimeout(hudTimerRef.current);
     }
@@ -1566,8 +1581,17 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
 
-        const baseFilter = buildCanvasFilterString(imageConfigRef.current);
-        const sharpFilter = enh.sharpness > 0 ? 'url(#capiview-sharpen)' : '';
+        const pipeline = buildDlssFilterPipeline({
+          sharpness: enh.sharpness,
+          antiAliasing: enh.antiAliasing,
+          clarityBoost: enh.clarityBoost,
+        });
+        const baseFilter = buildCanvasFilterString({
+          brightness: imageConfigRef.current.brightness,
+          contrast: imageConfigRef.current.contrast + pipeline.clarityContrastDeltaPct,
+          saturate: imageConfigRef.current.saturate + pipeline.claritySaturateDeltaPct,
+        });
+        const sharpFilter = pipeline.useSvgFilter ? 'url(#capiview-sharpen)' : '';
         const combinedFilter =
           baseFilter === 'none'
             ? sharpFilter || 'none'
@@ -1785,10 +1809,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         const activePresetLabel =
           IMAGE_PRESET_OPTIONS.find((p) => p.id === imageConfigRef.current.preset)?.label ??
           'Personalizado';
+        const activeDlssLabel =
+          DLSS_FILTER_PRESETS.find((p) => p.id === enhancementsRef.current.dlssPreset)?.label ??
+          'VANILLA';
         ctx.fillStyle = 'rgba(34, 211, 238, 0.88)';
         ctx.font = '500 12px "JetBrains Mono", monospace';
         ctx.fillText(
-          `Cor: ${activePresetLabel} · B ${imageConfigRef.current.brightness}% · C ${imageConfigRef.current.contrast}% · S ${imageConfigRef.current.saturate}%`,
+          `Filtro: ${activeDlssLabel} · Cor: ${activePresetLabel} · Nitidez ${enhancementsRef.current.sharpness}%`,
           lw / 2,
           lh / 2 + 92
         );
@@ -2288,15 +2315,31 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       aria-label="Monitor da Placa de Captura"
       className="flex-1 min-h-0 flex flex-col bg-black"
     >
-      {/* Filtro SVG GPU para Nitidez em Tempo Real */}
+      {/* Filtro SVG GPU para Antiserrilhado (FXAA-style) + Nitidez Adaptativa DLSS 5 */}
       <svg className="sr-only" aria-hidden="true">
         <defs>
           <filter id="capiview-sharpen">
-            <feConvolveMatrix
-              order="3"
-              kernelMatrix={sharpenKernel}
-              preserveAlpha="true"
-            />
+            {dlssPipeline.blurStdDeviation > 0 ? (
+              <>
+                <feGaussianBlur
+                  in="SourceGraphic"
+                  stdDeviation={dlssPipeline.blurStdDeviation}
+                  result="aaSmooth"
+                />
+                <feConvolveMatrix
+                  in="aaSmooth"
+                  order="3"
+                  kernelMatrix={dlssPipeline.sharpenKernel}
+                  preserveAlpha="true"
+                />
+              </>
+            ) : (
+              <feConvolveMatrix
+                order="3"
+                kernelMatrix={dlssPipeline.sharpenKernel}
+                preserveAlpha="true"
+              />
+            )}
           </filter>
         </defs>
       </svg>
@@ -2706,127 +2749,130 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           );
         })()}
 
-        {/* Controle discreto de volume no canto inferior direito */}
-        <div
-          data-testid="fullscreen-volume-control"
-          onClick={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => e.stopPropagation()}
-          className="group absolute bottom-4 right-4 z-20 flex items-center gap-0 hover:gap-2.5 focus-within:gap-2.5 px-2.5 py-2 rounded-lg bg-zinc-950/65 hover:bg-zinc-950/90 focus-within:bg-zinc-950/90 backdrop-blur-md border border-white/10 opacity-60 hover:opacity-100 focus-within:opacity-100 transition-all duration-200"
-        >
-          <button
-            type="button"
-            onClick={onToggleHdmiMute}
-            aria-label={hdmiMuted ? 'Ativar som da captura' : 'Silenciar som da captura'}
-            title="Volume da captura (passe o mouse para ajustar)"
-            className={`p-0.5 rounded transition-colors cursor-pointer ${
-              hdmiMuted ? 'text-rose-400' : 'text-zinc-200 hover:text-white'
-            }`}
-          >
-            {hdmiMuted || hdmiGain === 0 ? (
-              <VolumeX className="w-4 h-4" aria-hidden="true" />
-            ) : (
-              <Volume2 className="w-4 h-4" aria-hidden="true" />
-            )}
-          </button>
-          <div className="w-0 overflow-hidden opacity-0 group-hover:w-32 group-hover:opacity-100 group-focus-within:w-32 group-focus-within:opacity-100 transition-all duration-200 flex items-center gap-2 shrink-0">
-            <input
-              type="range"
-              aria-label="Volume rápido da captura"
-              min={0}
-              max={100}
-              value={hdmiMuted ? 0 : hdmiGain}
-              onChange={(e) => {
-                const next = Number(e.target.value);
-                if (hdmiMuted && next > 0) onToggleHdmiMute();
-                onChangeHdmiGain(next);
-              }}
-              className="w-24 accent-sky-400 cursor-pointer"
-            />
-            <span className="text-[11px] font-mono tabular-nums text-zinc-300 w-7 text-right">
-              {hdmiMuted ? '0%' : `${hdmiGain}%`}
-            </span>
-          </div>
-        </div>
-
-        {/* Barra flutuante auto-ocultável em Tela Cheia */}
-        {isFullscreen && (
+        {/* Controle discreto de volume no canto inferior direito (modo janela) */}
+        {!isFullscreen && (
           <div
-            onMouseEnter={() => {
+            data-testid="fullscreen-volume-control"
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            className="group absolute bottom-4 right-4 z-20 flex items-center gap-0 hover:gap-2.5 focus-within:gap-2.5 px-2.5 py-2 rounded-lg bg-zinc-950/65 hover:bg-zinc-950/90 focus-within:bg-zinc-950/90 backdrop-blur-md border border-white/10 opacity-60 hover:opacity-100 focus-within:opacity-100 transition-all duration-200"
+          >
+            <button
+              type="button"
+              onClick={onToggleHdmiMute}
+              aria-label={hdmiMuted ? 'Ativar som da captura' : 'Silenciar som da captura'}
+              title="Volume da captura (passe o mouse para ajustar)"
+              className={`p-0.5 rounded transition-colors cursor-pointer ${
+                hdmiMuted ? 'text-rose-400' : 'text-zinc-200 hover:text-white'
+              }`}
+            >
+              {hdmiMuted || hdmiGain === 0 ? (
+                <VolumeX className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <Volume2 className="w-4 h-4" aria-hidden="true" />
+              )}
+            </button>
+            <div className="w-0 overflow-hidden opacity-0 group-hover:w-32 group-hover:opacity-100 group-focus-within:w-32 group-focus-within:opacity-100 transition-all duration-200 flex items-center gap-2 shrink-0">
+              <input
+                type="range"
+                aria-label="Volume rápido da captura"
+                min={0}
+                max={100}
+                value={hdmiMuted ? 0 : hdmiGain}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  if (hdmiMuted && next > 0) onToggleHdmiMute();
+                  onChangeHdmiGain(next);
+                }}
+                className="w-24 accent-sky-400 cursor-pointer"
+              />
+              <span className="text-[11px] font-mono tabular-nums text-zinc-300 w-7 text-right">
+                {hdmiMuted ? '0%' : `${hdmiGain}%`}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Barra flutuante estilo player + menu Predefinições DLSS 5 em Tela Cheia */}
+        {isFullscreen && (
+          <FullscreenOsdDock
+            visible={showFullscreenHud}
+            presetsMenuOpen={fullscreenPresetsOpen}
+            onTogglePresetsMenu={() => {
+              setFullscreenPresetsOpen((open) => {
+                const next = !open;
+                if (next) {
+                  if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
+                  setShowFullscreenHud(true);
+                } else {
+                  wakeFullscreenHud();
+                }
+                return next;
+              });
+            }}
+            onClosePresetsMenu={() => {
+              setFullscreenPresetsOpen(false);
+              wakeFullscreenHud();
+            }}
+            onKeepAwake={() => {
               if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
               setShowFullscreenHud(true);
             }}
-            onMouseLeave={wakeFullscreenHud}
-            className={`absolute top-4 left-1/2 -translate-x-1/2 z-10 w-max max-w-[94vw] overflow-x-auto flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-zinc-950/90 backdrop-blur-md border border-white/15 text-xs text-zinc-100 whitespace-nowrap transition-opacity duration-300 ${
-              showFullscreenHud ? 'opacity-100' : 'opacity-0 pointer-events-none'
-            }`}
-          >
-            <span className="font-mono text-emerald-300 shrink-0">
-              {nativeDisplay.label} · {effectiveFps} fps
-            </span>
-            <span aria-hidden="true" className="text-zinc-600 shrink-0">|</span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onChangeFitMode(fitMode === 'contain' ? 'cover' : 'contain');
-              }}
-              className="px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {fitMode === 'contain' ? 'Contain' : 'Cover'}
-            </button>
-            <button
-              type="button"
-              data-testid="fullscreen-preset-cycle"
-              onClick={(e) => {
-                e.stopPropagation();
-                cycleImagePreset();
-              }}
-              title="Alternar preset de cor e preto em tempo real"
-              className="px-2.5 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-200 font-medium whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Cor: {activePresetMeta ? activePresetMeta.label.split('(')[0].trim() : 'Personalizado'}
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleOverlaysHidden();
-              }}
-              className={`px-2.5 py-1 rounded-md font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-                overlaysHidden
-                  ? 'bg-zinc-800 text-zinc-300'
-                  : 'bg-emerald-500/20 text-emerald-200'
-              }`}
-            >
-              {overlaysHidden ? 'Overlays Off' : 'Ocultar Overlays'}
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleRecording();
-              }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-                isRecording
-                  ? 'bg-rose-500/25 text-rose-200'
-                  : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'
-              }`}
-            >
-              <Circle className="w-2.5 h-2.5 fill-rose-500 text-rose-500" aria-hidden="true" />
-              <span>{isRecording ? 'Parar Gravação' : 'Gravar'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                exitFullscreen();
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-100 hover:bg-white text-zinc-950 font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Sair (ESC)</span>
-            </button>
-          </div>
+            onAllowAutoHide={wakeFullscreenHud}
+            deviceLabel={activeCaptureDeviceLabel}
+            resolutionText={`${canvasDims.width}×${canvasDims.height}`}
+            effectiveFps={effectiveFps}
+            uptimeSec={telemetry.uptimeSec}
+            hasSignal={hasSignal}
+            isReconnecting={isReconnecting}
+            isRecording={isRecording}
+            fitMode={fitMode}
+            overlaysHidden={overlaysHidden}
+            hdmiGain={hdmiGain}
+            hdmiMuted={hdmiMuted}
+            activeDlssPreset={enhancements.dlssPreset}
+            consoleProfiles={consoleProfiles}
+            activeConsoleProfileId={activeConsoleProfileId}
+            hotkeyBindings={hotkeyBindings}
+            onSelectDlssPreset={(presetId) => {
+              if (onApplyDlssPreset) {
+                onApplyDlssPreset(presetId);
+              } else {
+                onUpdateEnhancements({ dlssPreset: presetId });
+                const meta = DLSS_FILTER_PRESETS.find((p) => p.id === presetId);
+                if (meta) {
+                  showToast(`Predefinição ativa: ${meta.label}`);
+                }
+              }
+            }}
+            onSelectConsoleProfile={(profileId) => {
+              onApplyConsoleProfile?.(profileId);
+            }}
+            onOpenProPresetManager={() => {
+              void exitFullscreen();
+              onOpenProPresetManager?.();
+            }}
+            onToggleCaptureConnection={() => {
+              if (hasSignal) {
+                stopPhysicalStream();
+              } else {
+                void startPhysicalCapture(selectedDeviceId || undefined);
+              }
+            }}
+            onForceReconnect={() => {
+              void forceReconnectCapture();
+            }}
+            onTakeScreenshot={handleTakeScreenshot}
+            onSaveReplayClip={handleSaveInstantReplay}
+            onToggleRecording={onToggleRecording}
+            onToggleOverlaysHidden={onToggleOverlaysHidden}
+            onChangeFitMode={onChangeFitMode}
+            onToggleHdmiMute={onToggleHdmiMute}
+            onChangeHdmiGain={onChangeHdmiGain}
+            onExitFullscreen={() => {
+              void exitFullscreen();
+            }}
+          />
         )}
       </div>
     </section>

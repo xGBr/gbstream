@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   Camera,
+  Check,
   Cpu,
   Crop,
   Eye,
@@ -27,6 +28,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type {
+  AntiAliasingLevel,
   AudioChannelLayout,
   AudioHardwareCapabilities,
   AudioLimiterConfig,
@@ -35,6 +37,7 @@ import type {
   CapturePixelFormat,
   CaptureProfile,
   ConsoleGameProfile,
+  DlssFilterPresetId,
   FacecamConfig,
   FacecamCorner,
   FrameGenConfig,
@@ -58,6 +61,7 @@ import {
   DEFAULT_FRAME_GEN_CONFIG,
   DEFAULT_IMAGE_CONFIG,
   DEFAULT_STUDIO_ENHANCEMENTS,
+  DLSS_FILTER_PRESETS,
   HOTKEY_ACTION_LABELS,
   IMAGE_PRESET_OPTIONS,
 } from '../utils/defaultState';
@@ -86,6 +90,7 @@ interface StudioInspectorSidebarProps {
   onUpdateCaptureProfile: (patch: Partial<CaptureProfile>) => void;
   enhancements: StudioEnhancementsConfig;
   onUpdateEnhancements: (patch: Partial<StudioEnhancementsConfig>) => void;
+  onApplyDlssPreset: (presetId: DlssFilterPresetId) => void;
   onResetQuality: () => void;
 
   // Color
@@ -257,6 +262,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   onUpdateCaptureProfile,
   enhancements,
   onUpdateEnhancements,
+  onApplyDlssPreset,
   onResetQuality,
   imageConfig,
   onChangeImageConfig,
@@ -891,6 +897,122 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 <RotateCcw className="w-3 h-3" aria-hidden="true" />
                 <span>Redefinir</span>
               </button>
+            </div>
+
+            {/* Predefinições DLSS 5 & Filtros de Escala */}
+            <div
+              data-testid="sidebar-dlss-presets-section"
+              className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Sparkles
+                    className="w-3.5 h-3.5 text-teal-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <h2 className="text-xs font-semibold text-zinc-100">
+                    Filtros DLSS 5 &amp; Escala
+                  </h2>
+                </div>
+                <span className="text-[10px] font-mono text-teal-300">
+                  {DLSS_FILTER_PRESETS.find((p) => p.id === enhancements.dlssPreset)?.badge ?? '60 FPS'}
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                {DLSS_FILTER_PRESETS.map((preset) => {
+                  const active = enhancements.dlssPreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`sidebar-dlss-preset-${preset.id}`}
+                      onClick={() => onApplyDlssPreset(preset.id)}
+                      title={preset.description}
+                      className={`w-full px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-teal-500/12 border-teal-400/45 text-zinc-50'
+                          : 'bg-[#090C11] border-white/[0.06] text-zinc-300 hover:border-white/20 hover:text-white'
+                      }`}
+                    >
+                      <span className="text-xs font-medium truncate">{preset.label}</span>
+                      <span className="inline-flex items-center gap-1.5 shrink-0">
+                        <span className="text-[10px] font-mono text-zinc-400">
+                          {preset.badge}
+                        </span>
+                        {active && (
+                          <Check className="w-3.5 h-3.5 text-teal-300" aria-hidden="true" />
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Antiserrilhado (FXAA-style) */}
+              <div className="space-y-1.5 pt-1 border-t border-white/[0.06]">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-zinc-300 font-medium">Antiserrilhado (FXAA)</span>
+                  <span
+                    data-testid="sidebar-aa-value"
+                    className="font-mono text-teal-300"
+                  >
+                    {enhancements.antiAliasing === 'strong'
+                      ? 'Forte'
+                      : enhancements.antiAliasing === 'smart'
+                      ? 'Adaptativo'
+                      : enhancements.antiAliasing === 'subtle'
+                      ? 'Suave'
+                      : 'Off'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#080A0E] p-1 border border-white/[0.06]">
+                  {(
+                    [
+                      { id: 'off', label: 'Off' },
+                      { id: 'subtle', label: 'Suave' },
+                      { id: 'smart', label: 'Smart' },
+                      { id: 'strong', label: 'Forte' },
+                    ] as Array<{ id: AntiAliasingLevel; label: string }>
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`sidebar-aa-btn-${opt.id}`}
+                      onClick={() => onUpdateEnhancements({ antiAliasing: opt.id })}
+                      className={`py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                        enhancements.antiAliasing === opt.id
+                          ? 'bg-[#1D2432] text-teal-200 border border-teal-400/35'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Clareza / Micro-Contraste */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-zinc-300 font-medium">Clareza / Micro-Contraste</span>
+                  <span className="font-mono tabular-nums text-emerald-300">
+                    {enhancements.clarityBoost}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Clareza e micro-contraste do filtro DLSS"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={enhancements.clarityBoost}
+                  onChange={(e) =>
+                    onUpdateEnhancements({ clarityBoost: Number(e.target.value) })
+                  }
+                  className="w-full accent-teal-400 cursor-pointer"
+                />
+              </div>
             </div>
 
             {/* Nitidez em tempo real */}

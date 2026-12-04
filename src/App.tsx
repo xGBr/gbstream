@@ -20,6 +20,7 @@ import type {
   CaptureTelemetry,
   ChatAlertConfig,
   ConsoleGameProfile,
+  DlssFilterPresetId,
   DonationGoalConfig,
   FacecamConfig,
   FrameGenConfig,
@@ -66,7 +67,9 @@ import {
   DEFAULT_STREAM_PLATFORMS,
   DEFAULT_STUDIO_ENHANCEMENTS,
   DEFAULT_VIDEO_CROP_CONFIG,
+  DLSS_FILTER_PRESETS,
   HOTKEY_PRESETS,
+  IMAGE_PRESET_OPTIONS,
   INITIAL_AUDIO_METER_LEVELS,
 } from './utils/defaultState';
 import {
@@ -85,6 +88,7 @@ import {
   matchHotkeyEvent,
   normalizeAudioCapabilities,
   pickPreferredVirtualOutput,
+  resolveDlssPresetPatch,
   resolveOverlayTokens,
   snapRefreshRateHz,
   upsertStreamerOverlayLayer,
@@ -1667,6 +1671,35 @@ export default function App() {
     [consoleProfiles, hdrSupport.supported, showHotkeyNotice]
   );
 
+  // Predefinições DLSS 5 & Antiserrilhado (sincronizado entre Tela Cheia e Modo Pro)
+  const handleApplyDlssPreset = useCallback(
+    (presetId: DlssFilterPresetId) => {
+      const resolved = resolveDlssPresetPatch(
+        presetId,
+        DLSS_FILTER_PRESETS,
+        IMAGE_PRESET_OPTIONS
+      );
+      if (!resolved) return;
+      setStudioEnhancements((prev) => ({
+        ...prev,
+        ...resolved.enhancementsPatch,
+      }));
+      setFrameGenConfig((prev) => ({
+        ...prev,
+        ...resolved.frameGenPatch,
+      }));
+      setImageConfig(resolved.imageConfigPatch);
+      showHotkeyNotice(`Filtro aplicado: ${resolved.preset.label}`);
+    },
+    [showHotkeyNotice]
+  );
+
+  const handleOpenProPresetManager = useCallback(() => {
+    setActiveTab('studio');
+    setTelemetrySidebarOpen(true);
+    setStudioInspectorTab('quality');
+  }, []);
+
   const handleSaveConsoleProfile = useCallback(
     (name: string) => {
       const cleanName = name.trim();
@@ -2035,6 +2068,11 @@ export default function App() {
               onGalleryItemCaptured={handleAddGalleryItem}
               studioActionsRef={studioActionsRef}
               hotkeyBindings={hotkeyBindings}
+              consoleProfiles={consoleProfiles}
+              activeConsoleProfileId={activeConsoleProfileId}
+              onApplyDlssPreset={handleApplyDlssPreset}
+              onApplyConsoleProfile={handleApplyConsoleProfile}
+              onOpenProPresetManager={handleOpenProPresetManager}
             />
           </div>
 
@@ -2058,10 +2096,14 @@ export default function App() {
               onUpdateEnhancements={(patch) =>
                 setStudioEnhancements((prev) => ({ ...prev, ...patch }))
               }
+              onApplyDlssPreset={handleApplyDlssPreset}
               onResetQuality={() => {
                 setStudioEnhancements((prev) => ({
                   ...prev,
                   sharpness: DEFAULT_STUDIO_ENHANCEMENTS.sharpness,
+                  dlssPreset: DEFAULT_STUDIO_ENHANCEMENTS.dlssPreset,
+                  antiAliasing: DEFAULT_STUDIO_ENHANCEMENTS.antiAliasing,
+                  clarityBoost: DEFAULT_STUDIO_ENHANCEMENTS.clarityBoost,
                   lowLatencyMode: DEFAULT_STUDIO_ENHANCEMENTS.lowLatencyMode,
                   instantReplayEnabled:
                     DEFAULT_STUDIO_ENHANCEMENTS.instantReplayEnabled,
