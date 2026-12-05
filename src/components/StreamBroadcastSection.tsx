@@ -179,7 +179,10 @@ export const StreamBroadcastSection: React.FC<StreamBroadcastSectionProps> = ({
           <button
             type="button"
             data-testid="verify-stream-targets"
-            onClick={onVerifyTargets}
+            onClick={() => {
+              setSavedNotice(null);
+              onVerifyTargets();
+            }}
             disabled={isVerifyingTargets || isStreamingLive}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-900 border border-white/[0.1] text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 transition-colors cursor-pointer"
           >
@@ -192,7 +195,10 @@ export const StreamBroadcastSection: React.FC<StreamBroadcastSectionProps> = ({
           <button
             type="button"
             data-testid="toggle-live-stream"
-            onClick={onToggleLiveStream}
+            onClick={() => {
+              setSavedNotice(null);
+              onToggleLiveStream();
+            }}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               isStreamingLive
                 ? 'bg-zinc-800 hover:bg-zinc-700 border border-rose-500/40 text-zinc-100'

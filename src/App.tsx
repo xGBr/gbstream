@@ -90,6 +90,7 @@ import {
 import {
   buildRecordingFileName,
   buildTauriBroadcastPayload,
+  buildTauriOverlayPayload,
   calculateGoalProgress,
   detectHdrCompatibility,
   estimateRecordingSizeMb,
@@ -103,7 +104,7 @@ import {
   normalizeAudioCapabilities,
   pickPreferredVirtualOutput,
   resolveDlssPresetPatch,
-  resolveOverlayTokens,
+  resolveTauriBroadcastDeviceNames,
   snapRefreshRateHz,
   upsertStreamerOverlayLayer,
   validateBroadcastTargets,
@@ -1063,32 +1064,63 @@ export default function App() {
 
     setIsVerifyingTargets(true);
     try {
-      const res = await fetch('/api/stream/verify-targets', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          targets: enabled.map((t) => ({ id: t.id, rtmpUrl: t.rtmpUrl })),
-        }),
-      });
-      if (!res.ok) throw new Error('Falha HTTP');
-      const data = (await res.json()) as { results?: StreamTargetDiagnostic[] };
+      const targetList = enabled.map((t) => ({ id: t.id, rtmpUrl: t.rtmpUrl.trim() }));
+      const tauriInvoke = (
+        window as unknown as {
+          __TAURI_INTERNALS__?: {
+            invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+          };
+        }
+      ).__TAURI_INTERNALS__?.invoke;
+
+      let diagnostics: StreamTargetDiagnostic[] = [];
+
+      if (tauriInvoke) {
+        diagnostics = await tauriInvoke<StreamTargetDiagnostic[]>(
+          'verify_stream_targets',
+          { targets: targetList }
+        );
+      } else {
+        const res = await fetch('/api/stream/verify-targets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ targets: targetList }),
+        });
+        if (!res.ok) throw new Error('Falha HTTP');
+        const data = (await res.json()) as { results?: StreamTargetDiagnostic[] };
+        diagnostics = data.results ?? [];
+      }
+
       const map: Partial<Record<StreamPlatformId, StreamTargetDiagnostic>> = {};
-      for (const item of data.results ?? []) {
+      for (const item of diagnostics) {
         map[item.id] = item;
       }
       setTargetDiagnostics(map);
-      const allOk = (data.results ?? []).every((r) => r.reachable);
+      const allOk = diagnostics.length > 0 && diagnostics.every((r) => r.reachable);
       if (allOk) {
         setStreamStatusMessage(
           `Chaves preenchidas e ${enabled.length} servidor(es) RTMP/RTMPS respondendo normalmente.`
         );
       } else {
+        const firstDetail = diagnostics.find((r) => !r.reachable)?.detail;
         setStreamError(
-          'Uma ou mais URLs RTMP não responderam ao teste de conexão. Confira a URL do servidor ou firewall.'
+          firstDetail ||
+            'Uma ou mais URLs RTMP não responderam ao teste de conexão. Confira a URL do servidor ou firewall.'
         );
       }
-    } catch {
-      setStreamError('Não foi possível consultar os servidores RTMP no momento.');
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err ?? '');
+      if (detail.toLowerCase().includes('verify_stream_targets')) {
+        setStreamError(
+          'Esta versão do executável Desktop ainda não tem o verificador RTMP nativo. Recompile ou atualize o app Desktop para habilitar o teste.'
+        );
+      } else {
+        setStreamError(
+          detail
+            ? `Não foi possível consultar os servidores RTMP: ${detail}`
+            : 'Não foi possível consultar os servidores RTMP no momento.'
+        );
+      }
     } finally {
       setIsVerifyingTargets(false);
     }
@@ -1149,20 +1181,23 @@ export default function App() {
     if (tauriInvoke) {
       try {
         const activeOverlays = streamBroadcastConfig.includeOverlays
-          ? overlays
-              .filter((o) => o.visible)
-              .map((o) => ({
-                ...o,
-                text: resolveOverlayTokens(o.text, telemetry),
-              }))
+          ? buildTauriOverlayPayload(overlays, telemetry)
           : [];
         await tauriInvoke('sync_overlays', { items: activeOverlays });
+
+        const resolvedDevices = resolveTauriBroadcastDeviceNames({
+          videoDevices: detectedVideoDevices,
+          audioInputs,
+          selectedAudioInputId,
+        });
         const payload = buildTauriBroadcastPayload({
           platforms: streamPlatforms,
           broadcastConfig: streamBroadcastConfig,
           recordingConfig,
           audioDelayMs: captureProfile.audioDelayMs,
           audioQuality,
+          videoDeviceName: resolvedDevices.videoDeviceName,
+          audioDeviceName: resolvedDevices.audioDeviceName,
         });
         await tauriInvoke('start_multistream', { config: payload });
         setStreamDurationSec(0);
@@ -1259,6 +1294,10 @@ export default function App() {
     telemetry,
     recordingConfig,
     captureProfile.audioDelayMs,
+    audioQuality,
+    detectedVideoDevices,
+    audioInputs,
+    selectedAudioInputId,
     ffmpegAvailable,
   ]);
 

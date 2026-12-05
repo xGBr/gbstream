@@ -49,6 +49,13 @@ async fn sync_overlays(
 }
 
 #[tauri::command]
+async fn verify_stream_targets(
+    targets: Vec<stream::VerifyTargetInput>,
+) -> Result<Vec<stream::TargetDiagnostic>, String> {
+    Ok(stream::verify_targets(targets).await)
+}
+
+#[tauri::command]
 async fn connect_twitch_chat(app: AppHandle, channel: String) -> Result<(), String> {
     tokio::spawn(async move {
         if let Err(err) = chat::listen_twitch_irc(app, channel).await {
@@ -73,6 +80,7 @@ fn main() {
             start_multistream,
             stop_multistream,
             sync_overlays,
+            verify_stream_targets,
             connect_twitch_chat
         ])
         .run(tauri::generate_context!())

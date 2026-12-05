@@ -594,6 +594,81 @@ export function buildTauriBroadcastPayload(params: {
   };
 }
 
+export interface TauriTextOverlayPayload {
+  id: string;
+  label: string;
+  text: string;
+  visible: boolean;
+  x_percent: number;
+  y_percent: number;
+  font_size: number;
+  text_color: string;
+  bg_color: string;
+  bg_opacity: number;
+}
+
+/**
+ * Converte camadas de texto do formato camelCase (UI) para o contrato snake_case
+ * esperado pelo comando Rust `sync_overlays` no Tauri.
+ */
+export function buildTauriOverlayPayload(
+  overlays: TextOverlay[],
+  telemetry: CaptureTelemetry
+): TauriTextOverlayPayload[] {
+  return overlays
+    .filter((o) => o.visible)
+    .map((o) => {
+      const clamped = clampOverlayPosition(o.xPercent, o.yPercent);
+      const fontSize = Math.min(96, Math.max(10, Math.round(Number(o.fontSize) || 24)));
+      const bgOpacity = Math.min(1, Math.max(0, Number(o.bgOpacity ?? 0.72)));
+      return {
+        id: String(o.id || ''),
+        label: String(o.label || ''),
+        text: resolveOverlayTokens(o.text, telemetry),
+        visible: Boolean(o.visible),
+        x_percent: Number(clamped.xPercent),
+        y_percent: Number(clamped.yPercent),
+        font_size: fontSize,
+        text_color: String(o.textColor || '#FFFFFF'),
+        bg_color: String(o.bgColor || '#09090B'),
+        bg_opacity: Number(bgOpacity.toFixed(2)),
+      };
+    });
+}
+
+/**
+ * Resolve nomes reais de dispositivos de vídeo e áudio detectados pelo sistema
+ * para enviar ao motor FFmpeg nativo em vez de rótulos genéricos.
+ */
+export function resolveTauriBroadcastDeviceNames(params: {
+  videoDevices: Array<{ deviceId: string; label: string }>;
+  audioInputs: Array<{ deviceId: string; label: string; isElgato?: boolean }>;
+  selectedAudioInputId?: string;
+}): { videoDeviceName?: string; audioDeviceName?: string } {
+  const realVideo =
+    params.videoDevices.find((d) => isCaptureVideoDevice(d.label)) ??
+    params.videoDevices.find((d) => d.label.trim().length > 0);
+
+  const selectedAudio = params.selectedAudioInputId
+    ? params.audioInputs.find(
+        (a) =>
+          a.deviceId === params.selectedAudioInputId &&
+          !isLoopbackAudioInput(a.label, a.deviceId)
+      )
+    : undefined;
+  const fallbackAudio =
+    selectedAudio ??
+    params.audioInputs.find((a) => a.isElgato && !isLoopbackAudioInput(a.label, a.deviceId)) ??
+    params.audioInputs.find(
+      (a) => isElgatoAudioDevice(a.label) && !isLoopbackAudioInput(a.label, a.deviceId)
+    );
+
+  return {
+    videoDeviceName: realVideo?.label.trim() || undefined,
+    audioDeviceName: fallbackAudio?.label.trim() || undefined,
+  };
+}
+
 export function formatMemoryGb(mb: number): string {
   const safeMb = Number.isFinite(mb) ? Math.max(0, mb) : 0;
   return `${(safeMb / 1024).toFixed(1)} GB`;
