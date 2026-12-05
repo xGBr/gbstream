@@ -309,7 +309,7 @@ async function startServer() {
         })
       );
       res.json({ files });
-    } catch (err) {
+    } catch {
       res.status(500).json({ error: 'Falha ao carregar arquivos do projeto Tauri.' });
     }
   });

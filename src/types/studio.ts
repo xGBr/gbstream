@@ -205,13 +205,6 @@ export interface TextOverlay {
   bgOpacity: number;
 }
 
-export interface TauriSourceFile {
-  path: string;
-  language: string;
-  description: string;
-  content: string;
-}
-
 export interface CaptureTelemetry {
   uptimeSec: number;
   fps: number;
@@ -412,11 +405,26 @@ export interface GalleryMediaItem {
   trimEndSec?: number;
 }
 
+export type ScreenShareDisplaySurface = 'monitor' | 'window' | 'browser';
+
+export interface ScreenShareState {
+  active: boolean;
+  displaySurface: ScreenShareDisplaySurface;
+  includeAudio: boolean;
+  sourceLabel: string | null;
+  status: string | null;
+}
+
 export interface StudioQuickActions {
   toggleCaptureConnection: () => void;
   takeScreenshot: () => void;
   saveReplayClip: () => void;
   forceReconnect: () => void;
   toggleFullscreen: () => void;
+  startScreenShare: (options?: {
+    displaySurface?: ScreenShareDisplaySurface;
+    includeAudio?: boolean;
+  }) => Promise<boolean>;
+  stopScreenShare: () => void;
 }
 

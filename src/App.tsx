@@ -1,14 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AudioSettingsView } from './components/AudioSettingsView';
-import { MediaGalleryView } from './components/MediaGalleryView';
-import { OverlaysView } from './components/OverlaysView';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PreviewCanvas } from './components/PreviewCanvas';
-import { RecordingView } from './components/RecordingView';
-import { ShortcutsModal } from './components/ShortcutsModal';
-import { StreamerModeView } from './components/StreamerModeView';
 import { StudioInspectorSidebar } from './components/StudioInspectorSidebar';
 import { TopBar } from './components/TopBar';
 import { useSystemPerformance } from './hooks/useSystemPerformance';
+
+const AudioSettingsView = lazy(() =>
+  import('./components/AudioSettingsView').then((m) => ({ default: m.AudioSettingsView }))
+);
+const MediaGalleryView = lazy(() =>
+  import('./components/MediaGalleryView').then((m) => ({ default: m.MediaGalleryView }))
+);
+const OverlaysView = lazy(() =>
+  import('./components/OverlaysView').then((m) => ({ default: m.OverlaysView }))
+);
+const RecordingView = lazy(() =>
+  import('./components/RecordingView').then((m) => ({ default: m.RecordingView }))
+);
+const ShortcutsModal = lazy(() =>
+  import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
+);
+const StreamerModeView = lazy(() =>
+  import('./components/StreamerModeView').then((m) => ({ default: m.StreamerModeView }))
+);
 import type {
   AudioHardwareCapabilities,
   AudioInputDevice,
@@ -33,6 +46,8 @@ import type {
   NavTab,
   RecordingConfig,
   RecordingSession,
+  ScreenShareDisplaySurface,
+  ScreenShareState,
   ShareAudioConfig,
   StreamBroadcastConfig,
   StreamerAlertEvent,
@@ -80,7 +95,6 @@ import {
   estimateRecordingSizeMb,
   evaluateAudioCapturePlan,
   formatStreamerAlertText,
-  getRequestedChannelCount,
   isAppInStandby,
   isElgatoAudioDevice,
   isLoopbackAudioInput,
@@ -133,6 +147,29 @@ function loadSaved<T>(key: string, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+function usePersistToStorage<T>(key: string, value: T) {
+  const isFirstRender = useRef(true);
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+    try {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Ignora erro de quota
+    }
+  }, [key, value]);
+}
+
+function ViewLoadingFallback() {
+  return (
+    <div className="flex-1 flex items-center justify-center bg-[#070A0F] text-xs font-mono text-zinc-500">
+      Carregando módulo...
+    </div>
+  );
 }
 
 export default function App() {
@@ -311,6 +348,13 @@ export default function App() {
   const [detectedVideoDevices, setDetectedVideoDevices] = useState<
     Array<{ deviceId: string; label: string }>
   >([]);
+  const [screenShareState, setScreenShareState] = useState<ScreenShareState>({
+    active: false,
+    displaySurface: 'window',
+    includeAudio: true,
+    sourceLabel: null,
+    status: null,
+  });
   const [audioLimiterConfig, setAudioLimiterConfig] = useState<AudioLimiterConfig>(() => ({
     ...DEFAULT_AUDIO_LIMITER_CONFIG,
     ...loadSaved<Partial<AudioLimiterConfig>>(STORAGE_KEYS.audioLimiter, {}),
@@ -394,284 +438,53 @@ export default function App() {
     };
   }, []);
 
-  // Contador discreto de tempo da sessão
+  // Contador discreto de tempo da sessão (evita re-renders a 1Hz quando em standby ocioso)
+  const shouldTickSessionRef = useRef(false);
+  useEffect(() => {
+    shouldTickSessionRef.current =
+      hasCaptureSignal ||
+      isRecording ||
+      isStreamingLive ||
+      !overlaysHidden ||
+      activeTab === 'overlays' ||
+      activeTab === 'streamer';
+  }, [hasCaptureSignal, isRecording, isStreamingLive, overlaysHidden, activeTab]);
+
   useEffect(() => {
     const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      if (!shouldTickSessionRef.current && !document.fullscreenElement) return;
       setSessionSec((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.overlays, JSON.stringify(overlays));
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [overlays]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.captureProfile,
-        JSON.stringify(captureProfile)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [captureProfile]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.recording,
-        JSON.stringify(recordingConfig)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [recordingConfig]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.fitMode, JSON.stringify(fitMode));
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [fitMode]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.audioOutput,
-        JSON.stringify(selectedAudioOutputId)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [selectedAudioOutputId]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.audioInput,
-        JSON.stringify(selectedAudioInputId)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [selectedAudioInputId]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.micConfig, JSON.stringify(micConfig));
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [micConfig]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.consoleProfiles,
-        JSON.stringify(consoleProfiles)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [consoleProfiles]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.activeConsoleProfileId,
-        JSON.stringify(activeConsoleProfileId)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [activeConsoleProfileId]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.cropConfig, JSON.stringify(cropConfig));
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [cropConfig]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.facecamConfig,
-        JSON.stringify(facecamConfig)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [facecamConfig]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.audioLimiter,
-        JSON.stringify(audioLimiterConfig)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [audioLimiterConfig]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.hotkeyBindings,
-        JSON.stringify(hotkeyBindings)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [hotkeyBindings]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEYS.hdrEnabled, JSON.stringify(hdrEnabled));
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [hdrEnabled]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.imageConfig,
-        JSON.stringify(imageConfig)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [imageConfig]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.shareConfig,
-        JSON.stringify(shareConfig)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [shareConfig]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.audioQuality,
-        JSON.stringify(audioQuality)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [audioQuality]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.donationGoal,
-        JSON.stringify(donationGoal)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [donationGoal]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.chatAlertConfig,
-        JSON.stringify(chatAlertConfig)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [chatAlertConfig]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.streamerAlerts,
-        JSON.stringify(streamerAlerts)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [streamerAlerts]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.streamPlatforms,
-        JSON.stringify(streamPlatforms)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [streamPlatforms]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.streamBroadcastConfig,
-        JSON.stringify(streamBroadcastConfig)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [streamBroadcastConfig]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.telemetrySidebar,
-        JSON.stringify(telemetrySidebarOpen)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [telemetrySidebarOpen]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.perfOverlay,
-        JSON.stringify(perfOverlayVisible)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [perfOverlayVisible]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.frameGen,
-        JSON.stringify(frameGenConfig)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [frameGenConfig]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.studioEnhancements,
-        JSON.stringify(studioEnhancements)
-      );
-    } catch {
-      // Ignora erro de quota
-    }
-  }, [studioEnhancements]);
+  usePersistToStorage(STORAGE_KEYS.overlays, overlays);
+  usePersistToStorage(STORAGE_KEYS.captureProfile, captureProfile);
+  usePersistToStorage(STORAGE_KEYS.recording, recordingConfig);
+  usePersistToStorage(STORAGE_KEYS.fitMode, fitMode);
+  usePersistToStorage(STORAGE_KEYS.audioOutput, selectedAudioOutputId);
+  usePersistToStorage(STORAGE_KEYS.audioInput, selectedAudioInputId);
+  usePersistToStorage(STORAGE_KEYS.micConfig, micConfig);
+  usePersistToStorage(STORAGE_KEYS.consoleProfiles, consoleProfiles);
+  usePersistToStorage(STORAGE_KEYS.activeConsoleProfileId, activeConsoleProfileId);
+  usePersistToStorage(STORAGE_KEYS.cropConfig, cropConfig);
+  usePersistToStorage(STORAGE_KEYS.facecamConfig, facecamConfig);
+  usePersistToStorage(STORAGE_KEYS.audioLimiter, audioLimiterConfig);
+  usePersistToStorage(STORAGE_KEYS.hotkeyBindings, hotkeyBindings);
+  usePersistToStorage(STORAGE_KEYS.hdrEnabled, hdrEnabled);
+  usePersistToStorage(STORAGE_KEYS.imageConfig, imageConfig);
+  usePersistToStorage(STORAGE_KEYS.shareConfig, shareConfig);
+  usePersistToStorage(STORAGE_KEYS.audioQuality, audioQuality);
+  usePersistToStorage(STORAGE_KEYS.donationGoal, donationGoal);
+  usePersistToStorage(STORAGE_KEYS.chatAlertConfig, chatAlertConfig);
+  usePersistToStorage(STORAGE_KEYS.streamerAlerts, streamerAlerts);
+  usePersistToStorage(STORAGE_KEYS.streamPlatforms, streamPlatforms);
+  usePersistToStorage(STORAGE_KEYS.streamBroadcastConfig, streamBroadcastConfig);
+  usePersistToStorage(STORAGE_KEYS.telemetrySidebar, telemetrySidebarOpen);
+  usePersistToStorage(STORAGE_KEYS.perfOverlay, perfOverlayVisible);
+  usePersistToStorage(STORAGE_KEYS.frameGen, frameGenConfig);
+  usePersistToStorage(STORAGE_KEYS.studioEnhancements, studioEnhancements);
 
   useEffect(() => {
     fetch('/api/stream/capabilities')
@@ -1944,6 +1757,61 @@ export default function App() {
     showHotkeyNotice,
   ]);
 
+  const handleSelectTab = useCallback((tab: NavTab) => {
+    setAppError(null);
+    setActiveTab(tab);
+  }, []);
+
+  const handleOpenShortcutsModal = useCallback(() => {
+    setShortcutsModalOpen(true);
+  }, []);
+
+  const livePlatformCount = useMemo(
+    () => streamPlatforms.filter((p) => p.enabled).length,
+    [streamPlatforms]
+  );
+
+  const handleScreenShareChange = useCallback((patch: Partial<ScreenShareState>) => {
+    setScreenShareState((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleStartScreenShare = useCallback(
+    async (options?: {
+      displaySurface?: ScreenShareDisplaySurface;
+      includeAudio?: boolean;
+    }) => {
+      const surface = options?.displaySurface ?? screenShareState.displaySurface;
+      const includeAudio = options?.includeAudio ?? screenShareState.includeAudio;
+      setScreenShareState((prev) => ({
+        ...prev,
+        displaySurface: surface,
+        includeAudio,
+      }));
+      const started = Boolean(
+        await studioActionsRef.current?.startScreenShare({
+          displaySurface: surface,
+          includeAudio,
+        })
+      );
+      if (started) {
+        setFitMode('contain');
+      }
+      return started;
+    },
+    [screenShareState.displaySurface, screenShareState.includeAudio]
+  );
+
+  const handleStopScreenShare = useCallback(() => {
+    studioActionsRef.current?.stopScreenShare();
+  }, []);
+
+  const isStandby = isAppInStandby({
+    hasCaptureSignal,
+    isRecording,
+    isStreamingLive,
+    screenShareActive: screenShareState.active,
+  });
+
   return (
     <div
       className={`min-h-screen flex flex-col bg-[#070A0F] text-zinc-100 ${
@@ -1952,24 +1820,17 @@ export default function App() {
     >
       <TopBar
         activeTab={activeTab}
-        onSelectTab={(tab) => {
-          setAppError(null);
-          setActiveTab(tab);
-        }}
+        onSelectTab={handleSelectTab}
         isRecording={isRecording}
         recordingDurationSec={recordingDurationSec}
         recordingFormat={recordingConfig.format}
         onToggleRecording={handleToggleRecording}
-        onOpenShortcuts={() => setShortcutsModalOpen(true)}
+        onOpenShortcuts={handleOpenShortcutsModal}
         recordHotkey={hotkeyBindings.toggleRecording}
         isStreamingLive={isStreamingLive}
         streamDurationSec={streamDurationSec}
-        livePlatformCount={streamPlatforms.filter((p) => p.enabled).length}
-        isStandby={isAppInStandby({
-          hasCaptureSignal,
-          isRecording,
-          isStreamingLive,
-        })}
+        livePlatformCount={livePlatformCount}
+        isStandby={isStandby}
         galleryCount={galleryItems.length}
       />
 
@@ -2073,6 +1934,8 @@ export default function App() {
               onApplyDlssPreset={handleApplyDlssPreset}
               onApplyConsoleProfile={handleApplyConsoleProfile}
               onOpenProPresetManager={handleOpenProPresetManager}
+              screenShareState={screenShareState}
+              onScreenShareChange={handleScreenShareChange}
             />
           </div>
 
@@ -2214,7 +2077,9 @@ export default function App() {
           )}
         </div>
 
-        {activeTab === 'streamer' && (
+        {activeTab !== 'studio' && (
+          <Suspense fallback={<ViewLoadingFallback />}>
+            {activeTab === 'streamer' && (
           <StreamerModeView
             overlays={overlays}
             overlaysHidden={overlaysHidden}
@@ -2255,6 +2120,18 @@ export default function App() {
             onVerifyTargets={handleVerifyStreamTargets}
             onToggleLiveStream={handleToggleLiveStream}
             onToggleTwitchChat={handleToggleTwitchChat}
+            hasCaptureSignal={hasCaptureSignal}
+            screenShareState={screenShareState}
+            onUpdateScreenSharePrefs={handleScreenShareChange}
+            onStartScreenShare={handleStartScreenShare}
+            onStopScreenShare={handleStopScreenShare}
+            facecamConfig={facecamConfig}
+            facecamStatus={facecamStatus}
+            videoDevices={detectedVideoDevices}
+            onUpdateFacecam={(patch) =>
+              setFacecamConfig((prev) => ({ ...prev, ...patch }))
+            }
+            onNavigateStudio={() => setActiveTab('studio')}
           />
         )}
 
@@ -2466,21 +2343,27 @@ export default function App() {
             onOpenStudio={() => setActiveTab('studio')}
           />
         )}
+          </Suspense>
+        )}
       </main>
 
-      <ShortcutsModal
-        open={shortcutsModalOpen}
-        onClose={() => setShortcutsModalOpen(false)}
-        hotkeyBindings={hotkeyBindings}
-        onUpdateHotkey={(action, binding) =>
-          setHotkeyBindings((prev) => ({ ...prev, [action]: binding }))
-        }
-        onApplyPreset={handleApplyHotkeyPreset}
-        onResetHotkeys={() => {
-          setHotkeyBindings({ ...DEFAULT_HOTKEY_BINDINGS });
-          showHotkeyNotice('Atalhos redefinidos para o padrão CapiView (OBS)');
-        }}
-      />
+      {shortcutsModalOpen && (
+        <Suspense fallback={null}>
+          <ShortcutsModal
+            open={shortcutsModalOpen}
+            onClose={() => setShortcutsModalOpen(false)}
+            hotkeyBindings={hotkeyBindings}
+            onUpdateHotkey={(action, binding) =>
+              setHotkeyBindings((prev) => ({ ...prev, [action]: binding }))
+            }
+            onApplyPreset={handleApplyHotkeyPreset}
+            onResetHotkeys={() => {
+              setHotkeyBindings({ ...DEFAULT_HOTKEY_BINDINGS });
+              showHotkeyNotice('Atalhos redefinidos para o padrão CapiView (OBS)');
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

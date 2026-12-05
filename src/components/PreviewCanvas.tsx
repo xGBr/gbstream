@@ -9,6 +9,7 @@ import {
   HardDrive,
   History,
   Maximize2,
+  MonitorUp,
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
   Shrink,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { FullscreenOsdDock } from './FullscreenOsdDock';
 import type {
@@ -36,6 +38,8 @@ import type {
   ImagePresetId,
   MicInputConfig,
   RecordingConfig,
+  ScreenShareDisplaySurface,
+  ScreenShareState,
   StreamerAlertType,
   StudioEnhancementsConfig,
   StudioQuickActions,
@@ -54,12 +58,14 @@ import {
   buildCanvasFilterString,
   buildDlssFilterPipeline,
   buildRecordingFileName,
+  buildScreenShareConstraints,
   clampOverlayPosition,
   classifyPerformanceLoad,
   computeAudioMeterLevel,
   computeCroppedSourceRect,
   computeFacecamRect,
   computeMasterMixLevel,
+  computeScreenShareDrawRect,
   detectNativeDisplayResolution,
   evaluateAudioCapturePlan,
   evaluateFrameGenPlan,
@@ -67,6 +73,7 @@ import {
   formatCaptureDeviceLabel,
   formatChannelLayoutLabel,
   formatMemoryGb,
+  formatScreenShareSourceLabel,
   getRequestedChannelCount,
   isSameAudioOutputDevice,
   mapPointerToCanvasPercent,
@@ -144,6 +151,8 @@ interface PreviewCanvasProps {
   onApplyDlssPreset?: (presetId: DlssFilterPresetId) => void;
   onApplyConsoleProfile?: (profileId: string) => void;
   onOpenProPresetManager?: () => void;
+  screenShareState?: ScreenShareState;
+  onScreenShareChange?: (patch: Partial<ScreenShareState>) => void;
 }
 
 interface DeviceOption {
@@ -214,12 +223,19 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   onApplyDlssPreset,
   onApplyConsoleProfile,
   onOpenProPresetManager,
+  screenShareState,
+  onScreenShareChange,
 }) => {
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const screenVideoRef = useRef<HTMLVideoElement | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
+  const screenShareActiveRef = useRef<boolean>(false);
+  const screenAudioSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const facecamVideoRef = useRef<HTMLVideoElement | null>(null);
   const facecamStreamRef = useRef<MediaStream | null>(null);
+  const facecamCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const monitorAudioRef = useRef<HTMLAudioElement | null>(null);
   const shareAudioRef = useRef<HTMLAudioElement | null>(null);
   const videoStreamRef = useRef<MediaStream | null>(null);
@@ -321,7 +337,16 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   useEffect(() => {
     forceStandbyRedrawRef.current = true;
-  }, [deviceStatus, imageConfig, overlays, overlaysHidden, hasSignal, activeBannerAlert]);
+  }, [
+    deviceStatus,
+    imageConfig,
+    enhancements,
+    overlays,
+    overlaysHidden,
+    hasSignal,
+    activeBannerAlert,
+    isStudioTabActive,
+  ]);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showFullscreenHud, setShowFullscreenHud] = useState(true);
@@ -380,6 +405,45 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       }),
     [enhancements.sharpness, enhancements.antiAliasing, enhancements.clarityBoost]
   );
+
+  const combinedCanvasFilter = useMemo(() => {
+    const baseFilter = buildCanvasFilterString({
+      brightness: imageConfig.brightness,
+      contrast: imageConfig.contrast + dlssPipeline.clarityContrastDeltaPct,
+      saturate: imageConfig.saturate + dlssPipeline.claritySaturateDeltaPct,
+    });
+    const sharpFilter = dlssPipeline.useSvgFilter ? 'url(#capiview-sharpen)' : '';
+    if (baseFilter === 'none') return sharpFilter || 'none';
+    return sharpFilter ? `${baseFilter} ${sharpFilter}` : baseFilter;
+  }, [
+    imageConfig.brightness,
+    imageConfig.contrast,
+    imageConfig.saturate,
+    dlssPipeline.clarityContrastDeltaPct,
+    dlssPipeline.claritySaturateDeltaPct,
+    dlssPipeline.useSvgFilter,
+  ]);
+
+  const combinedCanvasFilterRef = useRef<string>(combinedCanvasFilter);
+  const isStudioTabActiveRef = useRef<boolean>(isStudioTabActive);
+  const isRecordingRef = useRef<boolean>(isRecording);
+  const isStreamingLiveRef = useRef<boolean>(isStreamingLive);
+
+  useEffect(() => {
+    combinedCanvasFilterRef.current = combinedCanvasFilter;
+  }, [combinedCanvasFilter]);
+
+  useEffect(() => {
+    isStudioTabActiveRef.current = isStudioTabActive;
+  }, [isStudioTabActive]);
+
+  useEffect(() => {
+    isRecordingRef.current = isRecording;
+  }, [isRecording]);
+
+  useEffect(() => {
+    isStreamingLiveRef.current = isStreamingLive;
+  }, [isStreamingLive]);
 
   const activeCaptureDeviceLabel = useMemo(() => {
     const selected = devices.find((d) => d.deviceId === selectedDeviceId);
@@ -1498,16 +1562,201 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     }
   }, [isReconnecting, showToast, stopPhysicalStream, scanCaptureDevices, startPhysicalCapture]);
 
+  const stopScreenShare = useCallback(
+    (notifyStatus?: string | null) => {
+      if (screenAudioSourceRef.current) {
+        try {
+          screenAudioSourceRef.current.disconnect();
+        } catch {
+          // ignore
+        }
+        screenAudioSourceRef.current = null;
+      }
+      if (screenStreamRef.current) {
+        screenStreamRef.current.getTracks().forEach((t) => {
+          t.onended = null;
+          t.stop();
+        });
+        screenStreamRef.current = null;
+      }
+      if (screenVideoRef.current) {
+        screenVideoRef.current.srcObject = null;
+      }
+      const wasActive = screenShareActiveRef.current;
+      screenShareActiveRef.current = false;
+      forceStandbyRedrawRef.current = true;
+      onScreenShareChange?.({
+        active: false,
+        sourceLabel: null,
+        status: notifyStatus !== undefined ? notifyStatus : null,
+      });
+      if (wasActive && !notifyStatus) {
+        showToast('Compartilhamento de tela encerrado.');
+      }
+    },
+    [onScreenShareChange, showToast]
+  );
+
+  const startScreenShare = useCallback(
+    async (options?: {
+      displaySurface?: ScreenShareDisplaySurface;
+      includeAudio?: boolean;
+    }): Promise<boolean> => {
+      const surface: ScreenShareDisplaySurface =
+        options?.displaySurface ?? screenShareState?.displaySurface ?? 'window';
+      const includeAudio =
+        options?.includeAudio ?? screenShareState?.includeAudio ?? true;
+
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        onScreenShareChange?.({
+          active: false,
+          sourceLabel: null,
+          status:
+            'Compartilhamento de tela não suportado neste navegador. Use Chrome, Edge ou o app Desktop.',
+        });
+        return false;
+      }
+
+      try {
+        const constraints = buildScreenShareConstraints(
+          surface,
+          includeAudio,
+          effectiveFps
+        );
+        const displayStream = await navigator.mediaDevices.getDisplayMedia(constraints);
+
+        // Encerra compartilhamento anterior antes de ativar o novo
+        if (screenAudioSourceRef.current) {
+          try {
+            screenAudioSourceRef.current.disconnect();
+          } catch {
+            // ignore
+          }
+          screenAudioSourceRef.current = null;
+        }
+        if (screenStreamRef.current) {
+          screenStreamRef.current.getTracks().forEach((t) => {
+            t.onended = null;
+            t.stop();
+          });
+        }
+
+        screenStreamRef.current = displayStream;
+        const videoTrack = displayStream.getVideoTracks()[0];
+        const trackSettings = videoTrack?.getSettings?.() as
+          | { displaySurface?: string }
+          | undefined;
+        const resolvedSurface =
+          trackSettings?.displaySurface === 'monitor' ||
+          trackSettings?.displaySurface === 'window' ||
+          trackSettings?.displaySurface === 'browser'
+            ? trackSettings.displaySurface
+            : surface;
+        const sourceLabel = formatScreenShareSourceLabel(
+          resolvedSurface,
+          videoTrack?.label
+        );
+
+        if (videoTrack) {
+          videoTrack.onended = () => {
+            if (screenStreamRef.current === displayStream) {
+              stopScreenShare('Compartilhamento encerrado pelo sistema.');
+            }
+          };
+        }
+
+        if (screenVideoRef.current) {
+          screenVideoRef.current.srcObject = displayStream;
+          screenVideoRef.current.muted = true;
+          await screenVideoRef.current.play().catch(() => undefined);
+        }
+
+        // Roteia áudio da janela/tela para a mixagem de live/gravação quando disponível
+        const audioTrack = displayStream.getAudioTracks()[0];
+        if (audioTrack && audioCtxRef.current && broadcastAudioDestRef.current) {
+          try {
+            const screenAudioOnly = new MediaStream([audioTrack]);
+            const src = audioCtxRef.current.createMediaStreamSource(screenAudioOnly);
+            src.connect(broadcastAudioDestRef.current);
+            screenAudioSourceRef.current = src;
+          } catch {
+            // Prossegue com vídeo mesmo sem áudio da tela
+          }
+        }
+
+        screenShareActiveRef.current = true;
+        forceStandbyRedrawRef.current = true;
+        onScreenShareChange?.({
+          active: true,
+          displaySurface: resolvedSurface,
+          includeAudio,
+          sourceLabel,
+          status: `Compartilhando ao vivo: ${sourceLabel}`,
+        });
+        showToast(`Tela compartilhada: ${sourceLabel}`);
+        return true;
+      } catch (err) {
+        const errName = err instanceof DOMException ? err.name : '';
+        const statusMsg =
+          errName === 'NotAllowedError'
+            ? 'Seleção de tela cancelada ou permissão negada.'
+            : 'Não foi possível iniciar o compartilhamento de tela neste ambiente.';
+        onScreenShareChange?.({
+          status: statusMsg,
+        });
+        return false;
+      }
+    },
+    [
+      screenShareState?.displaySurface,
+      screenShareState?.includeAudio,
+      effectiveFps,
+      onScreenShareChange,
+      stopScreenShare,
+      showToast,
+    ]
+  );
+
   // Ao abrir o app, apenas lista as placas disponíveis e mantém o logo do CapiView até clicar em "Conectar Placa"
   const initializedRef = useRef(false);
+  const stopPhysicalStreamRef = useRef(stopPhysicalStream);
+  const stopScreenShareRef = useRef(stopScreenShare);
+  useEffect(() => {
+    stopPhysicalStreamRef.current = stopPhysicalStream;
+  }, [stopPhysicalStream]);
+  useEffect(() => {
+    stopScreenShareRef.current = stopScreenShare;
+  }, [stopScreenShare]);
+
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
     void scanCaptureDevices({ unlockLabels: false });
+  }, [scanCaptureDevices]);
+
+  useEffect(() => {
     return () => {
-      stopPhysicalStream();
+      stopPhysicalStreamRef.current();
+      stopScreenShareRef.current(null);
     };
-  }, [scanCaptureDevices, stopPhysicalStream]);
+  }, []);
+
+  // Garante retomada do vídeo de compartilhamento/facecam ao voltar para a aba Captura USB
+  useEffect(() => {
+    if (!isStudioTabActive) return;
+    if (screenShareActiveRef.current && screenVideoRef.current?.srcObject) {
+      if (screenVideoRef.current.paused) {
+        screenVideoRef.current.play().catch(() => undefined);
+      }
+      forceStandbyRedrawRef.current = true;
+    }
+    if (facecamActiveRef.current && facecamVideoRef.current?.srcObject) {
+      if (facecamVideoRef.current.paused) {
+        facecamVideoRef.current.play().catch(() => undefined);
+      }
+      forceStandbyRedrawRef.current = true;
+    }
+  }, [isStudioTabActive]);
 
   // Troca entrada de áudio USB ao vivo se o usuário mudar o dispositivo no Mixer
   const prevAudioInputRef = useRef(selectedAudioInputId);
@@ -1555,10 +1804,22 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
     const renderFrame = (timeMs: number) => {
       rafId = requestAnimationFrame(renderFrame);
+      const isLiveScreen = Boolean(
+        screenShareActiveRef.current &&
+          screenVideoRef.current &&
+          screenVideoRef.current.readyState >= 2
+      );
       const isLiveVideo =
         hasSignalRef.current && videoRef.current && videoRef.current.readyState >= 2;
 
-      if (!isLiveVideo) {
+      if (!isLiveScreen && !isLiveVideo) {
+        if (
+          (!isStudioTabActiveRef.current || document.hidden) &&
+          !isRecordingRef.current &&
+          !isStreamingLiveRef.current
+        ) {
+          return;
+        }
         const standbyIntervalMs = draggingIdRef.current ? 33 : 1000;
         if (!forceStandbyRedrawRef.current && timeMs - lastDraw < standbyIntervalMs) {
           return;
@@ -1574,30 +1835,33 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-      if (isLiveVideo && videoRef.current) {
+      if (isLiveScreen && screenVideoRef.current) {
+        const sVid = screenVideoRef.current;
+        if (sVid.paused && sVid.srcObject) {
+          sVid.play().catch(() => undefined);
+        }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        if ('filter' in ctx) {
+          ctx.filter = 'none';
+        }
+        ctx.fillStyle = '#06080D';
+        ctx.fillRect(0, 0, w, h);
+        const srcW = sVid.videoWidth || w;
+        const srcH = sVid.videoHeight || h;
+        const drawRect = computeScreenShareDrawRect(w, h, srcW, srcH);
+        if (sVid.videoWidth > 0 && sVid.videoHeight > 0) {
+          ctx.drawImage(sVid, drawRect.dx, drawRect.dy, drawRect.dw, drawRect.dh);
+        }
+        ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+      } else if (isLiveVideo && videoRef.current) {
         const vid = videoRef.current;
         const fg = frameGenConfigRef.current;
         const enh = enhancementsRef.current;
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
 
-        const pipeline = buildDlssFilterPipeline({
-          sharpness: enh.sharpness,
-          antiAliasing: enh.antiAliasing,
-          clarityBoost: enh.clarityBoost,
-        });
-        const baseFilter = buildCanvasFilterString({
-          brightness: imageConfigRef.current.brightness,
-          contrast: imageConfigRef.current.contrast + pipeline.clarityContrastDeltaPct,
-          saturate: imageConfigRef.current.saturate + pipeline.claritySaturateDeltaPct,
-        });
-        const sharpFilter = pipeline.useSvgFilter ? 'url(#capiview-sharpen)' : '';
-        const combinedFilter =
-          baseFilter === 'none'
-            ? sharpFilter || 'none'
-            : sharpFilter
-            ? `${baseFilter} ${sharpFilter}`
-            : baseFilter;
+        const combinedFilter = combinedCanvasFilterRef.current;
 
         ctx.save();
         if (enh.mirrorHorizontal) {
@@ -1873,22 +2137,48 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           camCfg
         );
 
-        ctx.save();
-        ctx.beginPath();
-        ctx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
-        ctx.clip();
-
         if (hasLiveCam && camVid) {
-          if (camCfg.mirror) {
-            ctx.translate(camRect.x + camRect.width, camRect.y);
-            ctx.scale(-1, 1);
-            ctx.drawImage(camVid, 0, 0, camRect.width, camRect.height);
-          } else {
-            ctx.drawImage(camVid, camRect.x, camRect.y, camRect.width, camRect.height);
+          if (!facecamCanvasRef.current) {
+            facecamCanvasRef.current = document.createElement('canvas');
+          }
+          const camOff = facecamCanvasRef.current;
+          const offW = Math.max(2, Math.round(camRect.width * scaleX));
+          const offH = Math.max(2, Math.round(camRect.height * scaleY));
+          if (camOff.width !== offW || camOff.height !== offH) {
+            camOff.width = offW;
+            camOff.height = offH;
+          }
+          const offCtx = camOff.getContext('2d');
+          if (offCtx) {
+            offCtx.setTransform(1, 0, 0, 1, 0, 0);
+            offCtx.globalCompositeOperation = 'source-over';
+            offCtx.clearRect(0, 0, offW, offH);
+            offCtx.save();
+            if (camCfg.mirror) {
+              offCtx.translate(offW, 0);
+              offCtx.scale(-1, 1);
+            }
+            offCtx.drawImage(camVid, 0, 0, offW, offH);
+            offCtx.restore();
+
+            if (camRect.radius > 0) {
+              const scaledRadius = camRect.radius * Math.min(scaleX, scaleY);
+              offCtx.globalCompositeOperation = 'destination-in';
+              offCtx.fillStyle = '#000000';
+              offCtx.beginPath();
+              offCtx.roundRect(0, 0, offW, offH, scaledRadius);
+              offCtx.fill();
+              offCtx.globalCompositeOperation = 'source-over';
+            }
+
+            ctx.drawImage(camOff, camRect.x, camRect.y, camRect.width, camRect.height);
           }
         } else {
+          ctx.save();
           ctx.fillStyle = 'rgba(13, 18, 27, 0.92)';
-          ctx.fillRect(camRect.x, camRect.y, camRect.width, camRect.height);
+          ctx.beginPath();
+          ctx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
+          ctx.fill();
           ctx.fillStyle = '#F59E0B';
           ctx.font = '600 13px "Plus Jakarta Sans", sans-serif';
           ctx.textAlign = 'center';
@@ -1905,8 +2195,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             camRect.x + camRect.width / 2,
             camRect.y + camRect.height / 2 + 10
           );
+          ctx.restore();
         }
-        ctx.restore();
 
         ctx.save();
         ctx.beginPath();
@@ -2230,6 +2520,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         void forceReconnectCapture();
       },
       toggleFullscreen,
+      startScreenShare,
+      stopScreenShare: () => stopScreenShare(),
     };
     return () => {
       studioActionsRef.current = null;
@@ -2244,6 +2536,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     handleSaveInstantReplay,
     forceReconnectCapture,
     toggleFullscreen,
+    startScreenShare,
+    stopScreenShare,
   ]);
 
   const findOverlayAtPointer = (clientX: number, clientY: number) => {
@@ -2388,6 +2682,20 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             />
             <span>{isReconnecting ? 'Reconectando...' : 'Forçar Reconexão'}</span>
           </button>
+
+          {screenShareState?.active && (
+            <button
+              type="button"
+              data-testid="studio-stop-screenshare-btn"
+              onClick={() => stopScreenShare()}
+              title={`Compartilhando: ${screenShareState.sourceLabel ?? 'Tela'} — clique para encerrar`}
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium bg-emerald-500/15 hover:bg-rose-500/20 border border-emerald-500/40 hover:border-rose-500/45 text-emerald-200 hover:text-rose-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <MonitorUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Parar Tela</span>
+              <X className="w-3 h-3 shrink-0" aria-hidden="true" />
+            </button>
+          )}
 
           {devices.length > 0 && (
             <select
@@ -2619,9 +2927,28 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         </div>
       </div>
 
-      {/* Vídeo mudo para leitura de quadros + Facecam PiP + áudio Web Audio */}
-      <video ref={videoRef} muted playsInline className="hidden" />
-      <video ref={facecamVideoRef} muted playsInline className="hidden" />
+      {/* Vídeo mudo para leitura de quadros + Compartilhamento de Tela + Facecam PiP + áudio Web Audio */}
+      <video
+        ref={videoRef}
+        autoPlay
+        muted
+        playsInline
+        className="fixed -left-[9999px] top-0 w-px h-px opacity-0 pointer-events-none"
+      />
+      <video
+        ref={screenVideoRef}
+        autoPlay
+        muted
+        playsInline
+        className="fixed -left-[9999px] top-0 w-px h-px opacity-0 pointer-events-none"
+      />
+      <video
+        ref={facecamVideoRef}
+        autoPlay
+        muted
+        playsInline
+        className="fixed -left-[9999px] top-0 w-px h-px opacity-0 pointer-events-none"
+      />
       <audio ref={monitorAudioRef} autoPlay playsInline className="hidden" />
       <audio ref={shareAudioRef} autoPlay playsInline className="hidden" />
 
@@ -2648,7 +2975,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             onPointerCancel={handlePointerUp}
             onContextMenu={handleContextMenu}
             className={`w-full h-full block ${
-              fitMode === 'cover' ? 'object-cover' : 'object-contain'
+              screenShareState?.active || fitMode === 'contain'
+                ? 'object-contain'
+                : 'object-cover'
             } ${draggingId ? 'cursor-grabbing' : 'cursor-default'}`}
           />
         </div>

@@ -62,18 +62,34 @@ export function useSystemPerformance(
       skipNextWindow = true;
     };
 
+    const stopRaf = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const startRaf = () => {
+      if (!rafId && !document.hidden) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
     const handleVisibility = () => {
       resetWindow();
+      if (document.hidden) {
+        stopRaf();
+      } else {
+        startRaf();
+      }
     };
 
     document.addEventListener('visibilitychange', handleVisibility);
 
     const tick = (now: number) => {
+      rafId = 0;
       if (document.hidden) {
-        frameCount = 0;
-        windowStart = now;
-        skipNextWindow = true;
-        rafId = requestAnimationFrame(tick);
+        resetWindow();
         return;
       }
 
@@ -110,9 +126,9 @@ export function useSystemPerformance(
       rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
+    startRaf();
     return () => {
-      cancelAnimationFrame(rafId);
+      stopRaf();
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [enabled]);

@@ -9,12 +9,14 @@ import type {
   DlssFilterPresetOption,
   DonationGoalConfig,
   FacecamConfig,
+  FacecamCorner,
   FrameGenConfig,
   HotkeyActionId,
   HotkeyBindings,
   ImageAdjustmentConfig,
   RecordingConfig,
   RecordingFormat,
+  ScreenShareDisplaySurface,
   StreamBroadcastConfig,
   StreamerAlertEvent,
   StreamPlatformConfig,
@@ -136,7 +138,7 @@ export interface DisplayResolutionInfo {
 
 export function detectNativeDisplayResolution(
   screenWidth: number,
-  screenHeight: number,
+  _screenHeight: number,
   devicePixelRatio = 1
 ): DisplayResolutionInfo {
   const safeDpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
@@ -1105,14 +1107,20 @@ export interface StandbyStateInput {
   hasCaptureSignal: boolean;
   isRecording: boolean;
   isStreamingLive: boolean;
+  screenShareActive?: boolean;
 }
 
 /**
  * Determina se o CapiView está em modo de espera (sem sinal ativo da placa,
- * sem gravação local em andamento e sem transmissão ao vivo).
+ * sem compartilhamento de tela ativo, sem gravação local em andamento e sem transmissão ao vivo).
  */
 export function isAppInStandby(state: StandbyStateInput): boolean {
-  return !state.hasCaptureSignal && !state.isRecording && !state.isStreamingLive;
+  return (
+    !state.hasCaptureSignal &&
+    !state.isRecording &&
+    !state.isStreamingLive &&
+    !state.screenShareActive
+  );
 }
 
 /**
@@ -1519,4 +1527,109 @@ export function evaluateZeroLatencyPlan(params: {
     targetCaptureLatencySec: 0.004,
     bypassedStages,
   };
+}
+
+export interface FacecamCornerPreset {
+  corner: FacecamCorner;
+  label: string;
+  shortLabel: string;
+}
+
+export const FACECAM_CORNER_PRESETS: FacecamCornerPreset[] = [
+  { corner: 'top-left', label: 'Superior Esquerdo', shortLabel: 'Sup. Esq.' },
+  { corner: 'top-right', label: 'Superior Direito', shortLabel: 'Sup. Dir.' },
+  { corner: 'bottom-left', label: 'Inferior Esquerdo', shortLabel: 'Inf. Esq.' },
+  { corner: 'bottom-right', label: 'Inferior Direito', shortLabel: 'Inf. Dir.' },
+];
+
+export function getFacecamCornerLabel(corner: FacecamCorner): string {
+  return (
+    FACECAM_CORNER_PRESETS.find((item) => item.corner === corner)?.label ??
+    'Inferior Direito'
+  );
+}
+
+export function cycleFacecamCorner(current: FacecamCorner): FacecamCorner {
+  const order: FacecamCorner[] = [
+    'top-left',
+    'top-right',
+    'bottom-right',
+    'bottom-left',
+  ];
+  const idx = order.indexOf(current);
+  return order[(idx + 1) % order.length];
+}
+
+export function buildScreenShareConstraints(
+  displaySurface: ScreenShareDisplaySurface,
+  includeAudio: boolean,
+  targetFps = 60
+): DisplayMediaStreamOptions {
+  const safeFps = Math.min(120, Math.max(30, Math.round(Number(targetFps) || 60)));
+  return {
+    video: {
+      displaySurface,
+      frameRate: { ideal: safeFps, max: safeFps },
+      width: { ideal: 1920 },
+      height: { ideal: 1080 },
+    } as MediaTrackConstraints,
+    audio: includeAudio
+      ? ({
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        } as MediaTrackConstraints)
+      : false,
+  };
+}
+
+export function formatScreenShareSourceLabel(
+  displaySurface: ScreenShareDisplaySurface | string | undefined,
+  trackLabel?: string | null
+): string {
+  const prefix =
+    displaySurface === 'window'
+      ? 'Janela'
+      : displaySurface === 'browser'
+      ? 'Aba'
+      : 'Tela';
+  const clean = (trackLabel ?? '')
+    .trim()
+    .replace(/^(screen|window|web-contents-media-stream):[^\s]*\s*/i, '')
+    .trim();
+  if (!clean || /^(screen|window):\d+:\d+$/i.test(clean)) {
+    return displaySurface === 'window'
+      ? 'Janela de Jogo / App'
+      : displaySurface === 'browser'
+      ? 'Aba do Navegador'
+      : 'Monitor Inteiro';
+  }
+  return `${prefix}: ${clean.length > 48 ? `${clean.slice(0, 45)}...` : clean}`;
+}
+
+export function resolveActiveVideoSource(params: {
+  screenShareActive: boolean;
+  hasCaptureSignal: boolean;
+}): 'screen' | 'capture' | 'standby' {
+  if (params.screenShareActive) return 'screen';
+  if (params.hasCaptureSignal) return 'capture';
+  return 'standby';
+}
+
+export function computeScreenShareDrawRect(
+  canvasWidth: number,
+  canvasHeight: number,
+  sourceWidth: number,
+  sourceHeight: number
+): { dx: number; dy: number; dw: number; dh: number } {
+  const cw = Math.max(1, Number(canvasWidth) || 1280);
+  const ch = Math.max(1, Number(canvasHeight) || 720);
+  const sw = Math.max(1, Number(sourceWidth) || cw);
+  const sh = Math.max(1, Number(sourceHeight) || ch);
+  const scale = Math.min(cw / sw, ch / sh);
+  const dw = Math.round(sw * scale);
+  const dh = Math.round(sh * scale);
+  const dx = Math.round((cw - dw) / 2);
+  const dy = Math.round((ch - dh) / 2);
+  return { dx, dy, dw, dh };
 }

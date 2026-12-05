@@ -1,13 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bell,
+  Camera,
+  CameraOff,
   Check,
   CheckCircle2,
   Eye,
   EyeOff,
+  FlipHorizontal2,
   Heart,
   Layers,
   MessageSquare,
+  Monitor,
+  MonitorOff,
+  MonitorUp,
   Play,
   Radio,
   RotateCcw,
@@ -24,6 +30,10 @@ import type {
   CaptureTelemetry,
   ChatAlertConfig,
   DonationGoalConfig,
+  FacecamConfig,
+  FacecamCorner,
+  ScreenShareDisplaySurface,
+  ScreenShareState,
   ShareAudioConfig,
   StreamBroadcastConfig,
   StreamEncoder,
@@ -41,8 +51,11 @@ import {
 } from '../utils/defaultState';
 import {
   calculateGoalProgress,
+  cycleFacecamCorner,
+  FACECAM_CORNER_PRESETS,
   formatBrl,
   formatStreamerAlertText,
+  getFacecamCornerLabel,
 } from '../utils/studioLogic';
 import { StreamBroadcastSection } from './StreamBroadcastSection';
 
@@ -83,6 +96,19 @@ interface StreamerModeViewProps {
   onVerifyTargets: () => void;
   onToggleLiveStream: () => void;
   onToggleTwitchChat: () => void;
+  hasCaptureSignal: boolean;
+  screenShareState: ScreenShareState;
+  onUpdateScreenSharePrefs: (patch: Partial<ScreenShareState>) => void;
+  onStartScreenShare: (options?: {
+    displaySurface?: ScreenShareDisplaySurface;
+    includeAudio?: boolean;
+  }) => Promise<boolean>;
+  onStopScreenShare: () => void;
+  facecamConfig: FacecamConfig;
+  facecamStatus: string | null;
+  videoDevices: Array<{ deviceId: string; label: string }>;
+  onUpdateFacecam: (patch: Partial<FacecamConfig>) => void;
+  onNavigateStudio: () => void;
 }
 
 type StreamerSubmenuId = 'encoder' | 'goal' | 'alerts';
@@ -155,6 +181,16 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
   onVerifyTargets,
   onToggleLiveStream,
   onToggleTwitchChat,
+  hasCaptureSignal,
+  screenShareState,
+  onUpdateScreenSharePrefs,
+  onStartScreenShare,
+  onStopScreenShare,
+  facecamConfig,
+  facecamStatus,
+  videoDevices,
+  onUpdateFacecam,
+  onNavigateStudio,
 }) => {
   const [activeModule, setActiveModule] = useState<StreamerSubmenuId | null>(null);
   const [encoderDraft, setEncoderDraft] = useState<StreamBroadcastConfig>(streamBroadcastConfig);
@@ -347,6 +383,368 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Cena da Live: Compartilhar Tela / Janela de Jogo + Webcam nos 4 Cantos */}
+      <section
+        aria-label="Cena da Live: Compartilhar Tela e Webcam"
+        data-testid="streamer-scene-controls"
+        className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch"
+      >
+        {/* Bloco Esquerdo: Compartilhamento de Tela / Janela de Jogo */}
+        <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col justify-between gap-4">
+          <div className="flex flex-col gap-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+                  <MonitorUp className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+                  <span>Compartilhar Tela ou Janela de Jogo</span>
+                </h2>
+                <p className="text-xs text-zinc-400 mt-1">
+                  Mostre seu monitor, uma janela específica de jogo ou uma aba do navegador direto na live e na gravação.
+                </p>
+              </div>
+              <span
+                data-testid="streamer-screenshare-badge"
+                className={`text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 ${
+                  screenShareState.active ? 'text-emerald-300 font-semibold' : 'text-zinc-500'
+                }`}
+              >
+                {screenShareState.active ? 'Compartilhando' : 'Inativo'}
+              </span>
+            </div>
+
+            {/* Seletor de alvo de captura */}
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-medium text-zinc-400">
+                Preferência de captura
+              </span>
+              <div
+                role="group"
+                aria-label="Tipo de compartilhamento de tela"
+                className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-[#090C11] border border-white/[0.07]"
+              >
+                {(
+                  [
+                    { id: 'window', label: 'Janela de Jogo' },
+                    { id: 'monitor', label: 'Tela Inteira' },
+                    { id: 'browser', label: 'Aba' },
+                  ] as Array<{ id: ScreenShareDisplaySurface; label: string }>
+                ).map((opt) => {
+                  const selected = screenShareState.displaySurface === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`screenshare-surface-${opt.id}`}
+                      aria-pressed={selected}
+                      onClick={() =>
+                        onUpdateScreenSharePrefs({ displaySurface: opt.id })
+                      }
+                      className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                        selected
+                          ? 'bg-sky-400/15 text-sky-200 border border-sky-400/35'
+                          : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="screenshare-audio-checkbox"
+                  checked={screenShareState.includeAudio}
+                  onChange={(e) =>
+                    onUpdateScreenSharePrefs({ includeAudio: e.target.checked })
+                  }
+                  className="accent-sky-400 rounded cursor-pointer"
+                />
+                <span>Capturar áudio da janela/tela</span>
+              </label>
+
+              <span className="text-[11px] text-zinc-500">
+                Fonte principal:{' '}
+                <span className="text-zinc-300">
+                  {screenShareState.active
+                    ? screenShareState.sourceLabel ?? 'Tela Compartilhada'
+                    : hasCaptureSignal
+                    ? 'Placa de Captura USB'
+                    : 'Em espera'}
+                </span>
+              </span>
+            </div>
+
+            {screenShareState.status ? (
+              <p
+                data-testid="streamer-screenshare-status"
+                className={`text-xs px-3 py-2.5 rounded-lg border ${
+                  screenShareState.active
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                    : 'bg-[#090C11] border-white/[0.08] text-zinc-300'
+                }`}
+              >
+                {screenShareState.status}
+              </p>
+            ) : (
+              <p className="text-xs px-3 py-2.5 rounded-lg bg-[#090C11] border border-white/[0.06] text-zinc-400">
+                Ao parar o compartilhamento, o palco retorna automaticamente para a Placa de Captura USB sem perder a conexão.
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/[0.06]">
+            <div className="flex flex-wrap items-center gap-2">
+              {!screenShareState.active ? (
+                <button
+                  type="button"
+                  data-testid="streamer-start-screenshare-btn"
+                  onClick={() => void onStartScreenShare()}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                >
+                  <MonitorUp className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Compartilhar Tela / Janela</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    data-testid="streamer-switch-screenshare-btn"
+                    onClick={() => void onStartScreenShare()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.12] text-zinc-100 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Monitor className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+                    <span>Trocar Janela</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="streamer-stop-screenshare-btn"
+                    onClick={onStopScreenShare}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <MonitorOff className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Parar</span>
+                  </button>
+                </>
+              )}
+            </div>
+
+            <button
+              type="button"
+              data-testid="streamer-open-stage-btn"
+              onClick={onNavigateStudio}
+              className="text-xs text-sky-400 hover:text-sky-300 underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Ver no palco (Captura USB)
+            </button>
+          </div>
+        </div>
+
+        {/* Bloco Direito: Webcam & Preset dos 4 Cantos do Monitor */}
+        <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col justify-between gap-4">
+          <div className="flex flex-col gap-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+                  <Camera className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                  <span>Webcam &amp; Posição nos 4 Cantos</span>
+                </h2>
+                <p className="text-xs text-zinc-400 mt-1">
+                  Mostre ou oculte sua webcam e escolha o canto do monitor em 1 clique.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                data-testid="streamer-webcam-toggle"
+                aria-pressed={facecamConfig.enabled}
+                onClick={() => onUpdateFacecam({ enabled: !facecamConfig.enabled })}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  facecamConfig.enabled
+                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-200'
+                    : 'bg-zinc-900 hover:bg-zinc-800 border-white/[0.12] text-zinc-200'
+                }`}
+              >
+                {facecamConfig.enabled ? (
+                  <>
+                    <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Webcam Visível</span>
+                  </>
+                ) : (
+                  <>
+                    <CameraOff className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+                    <span>Mostrar Webcam</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Mini-monitor 16:9 clicável para trocar entre os 4 cantos */}
+            <div
+              data-testid="webcam-corner-monitor"
+              className="relative w-full aspect-[16/7] rounded-lg bg-[#070A0F] border border-white/[0.1] p-2.5 grid grid-cols-2 grid-rows-2 gap-2"
+            >
+              {FACECAM_CORNER_PRESETS.map((preset) => {
+                const isSelected = facecamConfig.corner === preset.corner;
+                const alignClass =
+                  preset.corner === 'top-left'
+                    ? 'items-start justify-start'
+                    : preset.corner === 'top-right'
+                    ? 'items-start justify-end'
+                    : preset.corner === 'bottom-left'
+                    ? 'items-end justify-start'
+                    : 'items-end justify-end';
+                return (
+                  <button
+                    key={preset.corner}
+                    type="button"
+                    data-testid={`webcam-corner-${preset.corner}`}
+                    aria-pressed={isSelected}
+                    aria-label={`Posicionar webcam no canto ${preset.label}`}
+                    onClick={() => onUpdateFacecam({ corner: preset.corner })}
+                    className={`group flex ${alignClass} p-1.5 rounded-md border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                      isSelected
+                        ? facecamConfig.enabled
+                          ? 'bg-amber-400/12 border-amber-400/60'
+                          : 'bg-white/[0.04] border-amber-400/35'
+                        : 'bg-white/[0.015] border-white/[0.06] hover:border-white/20 hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded text-[11px] font-medium whitespace-nowrap ${
+                        isSelected
+                          ? facecamConfig.enabled
+                            ? 'bg-amber-400 text-slate-950 font-semibold'
+                            : 'bg-zinc-800 text-amber-200 border border-amber-400/40'
+                          : 'text-zinc-400 group-hover:text-zinc-200'
+                      }`}
+                    >
+                      <Camera className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>{preset.shortLabel}</span>
+                    </span>
+                  </button>
+                );
+              })}
+
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <span
+                  data-testid="webcam-corner-status-label"
+                  className="px-2.5 py-1 rounded bg-[#070A0F]/90 border border-white/[0.08] text-[11px] font-mono text-zinc-300"
+                >
+                  {facecamConfig.enabled
+                    ? `Ativa · ${getFacecamCornerLabel(facecamConfig.corner)}`
+                    : `Oculta · Preset: ${getFacecamCornerLabel(facecamConfig.corner)}`}
+                </span>
+              </div>
+            </div>
+
+            {/* Controles rápidos: alternar canto, ocultar, câmera, tamanho e espelho */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="webcam-cycle-corner-btn"
+                onClick={() =>
+                  onUpdateFacecam({
+                    corner: cycleFacecamCorner(facecamConfig.corner as FacecamCorner),
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#090C11] hover:bg-zinc-800 border border-white/[0.08] text-xs text-zinc-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3 text-amber-400" aria-hidden="true" />
+                <span>Trocar Canto</span>
+              </button>
+
+              {facecamConfig.enabled && (
+                <button
+                  type="button"
+                  data-testid="webcam-hide-btn"
+                  onClick={() => onUpdateFacecam({ enabled: false })}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-xs font-medium text-rose-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <EyeOff className="w-3 h-3" aria-hidden="true" />
+                  <span>Ocultar</span>
+                </button>
+              )}
+
+              <div
+                role="group"
+                aria-label="Tamanho da webcam"
+                className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[#090C11] border border-white/[0.08]"
+              >
+                {(
+                  [
+                    { label: 'P', size: 16 },
+                    { label: 'M', size: 22 },
+                    { label: 'G', size: 30 },
+                  ] as const
+                ).map((sz) => {
+                  const active = Math.abs(facecamConfig.sizePercent - sz.size) <= 2;
+                  return (
+                    <button
+                      key={sz.label}
+                      type="button"
+                      data-testid={`webcam-size-${sz.label.toLowerCase()}`}
+                      aria-pressed={active}
+                      onClick={() => onUpdateFacecam({ sizePercent: sz.size })}
+                      className={`px-2 py-1 rounded text-[11px] font-mono transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-amber-400/20 text-amber-200 font-semibold'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {sz.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                data-testid="webcam-mirror-btn"
+                aria-pressed={facecamConfig.mirror}
+                onClick={() => onUpdateFacecam({ mirror: !facecamConfig.mirror })}
+                title="Espelhar imagem da webcam horizontalmente"
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  facecamConfig.mirror
+                    ? 'bg-sky-400/15 border-sky-400/35 text-sky-200'
+                    : 'bg-[#090C11] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <FlipHorizontal2 className="w-3 h-3" aria-hidden="true" />
+                <span>Espelhar</span>
+              </button>
+
+              {videoDevices.length > 0 && (
+                <select
+                  aria-label="Selecionar webcam"
+                  data-testid="streamer-webcam-device-select"
+                  value={facecamConfig.deviceId}
+                  onChange={(e) => onUpdateFacecam({ deviceId: e.target.value })}
+                  className="flex-1 min-w-[140px] bg-[#090C11] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 truncate cursor-pointer"
+                >
+                  <option value="">Webcam padrão do sistema</option>
+                  {videoDevices.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-3 border-t border-white/[0.06] text-[11px] text-zinc-400">
+            <span className="truncate">
+              {facecamStatus ??
+                'O preset do canto fica salvo e sincronizado com o painel Tela do Studio.'}
+            </span>
+          </div>
+        </div>
+      </section>
 
       {/* Grupo 1: Seleção de Plataforma + Submenu expansível */}
       <StreamBroadcastSection

@@ -29,7 +29,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
   { id: 'gallery', label: 'Galeria' },
 ];
 
-export const TopBar: React.FC<TopBarProps> = ({
+export const TopBar: React.FC<TopBarProps> = React.memo(({
   activeTab,
   onSelectTab,
   isRecording,
@@ -178,4 +178,5 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
     </header>
   );
-};
+});
+TopBar.displayName = 'TopBar';

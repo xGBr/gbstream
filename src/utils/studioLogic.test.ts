@@ -5,6 +5,7 @@ import {
   buildDefaultOverlayResetPatch,
   buildDlssFilterPipeline,
   buildRecordingFileName,
+  buildScreenShareConstraints,
   buildSharpenKernel,
   buildTauriBroadcastPayload,
   calculateGoalProgress,
@@ -15,7 +16,9 @@ import {
   computeCroppedSourceRect,
   computeFacecamRect,
   computeMasterMixLevel,
+  computeScreenShareDrawRect,
   computeVuSegmentStates,
+  cycleFacecamCorner,
   detectActiveHotkeyPreset,
   detectHdrCompatibility,
   detectNativeDisplayResolution,
@@ -23,15 +26,18 @@ import {
   evaluateAudioCapturePlan,
   evaluateFrameGenPlan,
   evaluateZeroLatencyPlan,
+  FACECAM_CORNER_PRESETS,
   findHotkeyConflict,
   formatAudioSampleRate,
   formatCaptureDeviceLabel,
   formatChannelLayoutLabel,
   formatHotkeyFromEvent,
   formatMemoryGb,
+  formatScreenShareSourceLabel,
   formatStreamerAlertText,
   formatUptime,
   gainPercentToDbLabel,
+  getFacecamCornerLabel,
   isAppInStandby,
   isCaptureVideoDevice,
   isElgatoAudioDevice,
@@ -45,6 +51,7 @@ import {
   parseRtmpEndpoint,
   pickPreferredVirtualOutput,
   renameGalleryFileName,
+  resolveActiveVideoSource,
   resolveCanvasDimensions,
   resolveDlssPresetPatch,
   resolveOverlayTokens,
@@ -939,4 +946,42 @@ test('DLSS 5 filter presets and multi-stage anti-aliasing pipeline resolve accur
   assert.ok(lvl2AaPipe.blurStdDeviation >= 0.6);
   assert.equal(lvl2AaPipe.aaLabel, 'FXAA Forte');
   assert.ok(lvl2AaPipe.clarityContrastDeltaPct > 0);
+});
+
+test('screen share helpers and 4-corner webcam presets resolve accurately', () => {
+  assert.equal(FACECAM_CORNER_PRESETS.length, 4);
+  assert.equal(getFacecamCornerLabel('top-left'), 'Superior Esquerdo');
+  assert.equal(getFacecamCornerLabel('bottom-right'), 'Inferior Direito');
+  assert.equal(cycleFacecamCorner('top-left'), 'top-right');
+  assert.equal(cycleFacecamCorner('top-right'), 'bottom-right');
+  assert.equal(cycleFacecamCorner('bottom-right'), 'bottom-left');
+  assert.equal(cycleFacecamCorner('bottom-left'), 'top-left');
+
+  const winConstraints = buildScreenShareConstraints('window', true, 60);
+  assert.equal((winConstraints.video as { displaySurface?: string }).displaySurface, 'window');
+  assert.ok(typeof winConstraints.audio === 'object' && winConstraints.audio !== null);
+
+  const monitorSilent = buildScreenShareConstraints('monitor', false, 144);
+  assert.equal(monitorSilent.audio, false);
+  assert.equal((monitorSilent.video as { frameRate?: { ideal?: number } }).frameRate?.ideal, 120);
+
+  assert.equal(formatScreenShareSourceLabel('window', 'Counter-Strike 2'), 'Janela: Counter-Strike 2');
+  assert.equal(formatScreenShareSourceLabel('monitor', 'screen:0:0'), 'Monitor Inteiro');
+  assert.equal(formatScreenShareSourceLabel('browser', 'YouTube - Live'), 'Aba: YouTube - Live');
+
+  assert.equal(resolveActiveVideoSource({ screenShareActive: true, hasCaptureSignal: true }), 'screen');
+  assert.equal(resolveActiveVideoSource({ screenShareActive: false, hasCaptureSignal: true }), 'capture');
+  assert.equal(resolveActiveVideoSource({ screenShareActive: false, hasCaptureSignal: false }), 'standby');
+
+  assert.equal(
+    isAppInStandby({ hasCaptureSignal: false, isRecording: false, isStreamingLive: false, screenShareActive: true }),
+    false
+  );
+
+  // Ultrawide or 4:3 window preserves aspect ratio centered inside 1280x720
+  const rect43 = computeScreenShareDrawRect(1280, 720, 1024, 768);
+  assert.equal(rect43.dh, 720);
+  assert.equal(rect43.dw, 960);
+  assert.equal(rect43.dx, 160);
+  assert.equal(rect43.dy, 0);
 });
