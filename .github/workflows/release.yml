@@ -42,6 +42,40 @@ jobs:
       - name: Instalar Tauri CLI v2
         run: npm install --no-save @tauri-apps/cli@^2.1 --legacy-peer-deps
 
+      - name: Baixar e embutir FFmpeg (ffmpeg.exe) no instalador
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path "src-tauri/resources" | Out-Null
+          $tmpZip = Join-Path $env:RUNNER_TEMP "ffmpeg-win64.zip"
+          $tmpExtract = Join-Path $env:RUNNER_TEMP "ffmpeg-extract"
+          $urls = @(
+            "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+            "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+          )
+          $downloaded = $false
+          foreach ($url in $urls) {
+            try {
+              Write-Host "Baixando FFmpeg de $url ..."
+              Invoke-WebRequest -Uri $url -OutFile $tmpZip -UseBasicParsing
+              $downloaded = $true
+              break
+            } catch {
+              Write-Warning "Falha ao baixar de ${url}: $_"
+            }
+          }
+          if (-not $downloaded) {
+            throw "Não foi possível baixar o FFmpeg de nenhum espelho."
+          }
+          if (Test-Path $tmpExtract) { Remove-Item -Recurse -Force $tmpExtract }
+          Expand-Archive -Path $tmpZip -DestinationPath $tmpExtract -Force
+          $ffmpegExe = Get-ChildItem -Path $tmpExtract -Filter "ffmpeg.exe" -Recurse | Select-Object -First 1
+          if (-not $ffmpegExe) {
+            throw "ffmpeg.exe não encontrado dentro do pacote baixado."
+          }
+          Copy-Item -Path $ffmpegExe.FullName -Destination "src-tauri/resources/ffmpeg.exe" -Force
+          Write-Host "FFmpeg embutido com sucesso: $((Get-Item 'src-tauri/resources/ffmpeg.exe').Length) bytes"
+
       - name: Compilar frontend e gerar instaladores (.exe e .msi)
         run: npx tauri build --target x86_64-pc-windows-msvc
 

@@ -255,6 +255,79 @@ fn resolve_native_device_names(video_req: &str, audio_req: &str) -> (String, Opt
     (video, audio)
 }
 
+/// Localiza automaticamente o binário do FFmpeg:
+/// 1) Embutido ao lado do executável (`resources/ffmpeg.exe` ou `ffmpeg.exe`)
+/// 2) Instalações comuns no Windows (WinGet, Chocolatey, Scoop, C:\ffmpeg)
+/// 3) Fallback para `ffmpeg` no PATH do sistema
+fn resolve_ffmpeg_binary() -> std::path::PathBuf {
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+
+    #[cfg(target_os = "windows")]
+    let bin_name = "ffmpeg.exe";
+    #[cfg(not(target_os = "windows"))]
+    let bin_name = "ffmpeg";
+
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            candidates.push(exe_dir.join("resources").join(bin_name));
+            candidates.push(exe_dir.join(bin_name));
+            candidates.push(exe_dir.join("bin").join(bin_name));
+            #[cfg(target_os = "macos")]
+            {
+                candidates.push(exe_dir.join("../Resources/resources").join(bin_name));
+                candidates.push(exe_dir.join("../Resources").join(bin_name));
+            }
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+            let local_base = std::path::PathBuf::from(&local_app_data);
+            candidates.push(local_base.join("Microsoft\\WinGet\\Links\\ffmpeg.exe"));
+
+            let winget_pkgs = local_base.join("Microsoft\\WinGet\\Packages");
+            if let Ok(pkg_entries) = std::fs::read_dir(&winget_pkgs) {
+                for pkg in pkg_entries.flatten() {
+                    let pkg_name = pkg.file_name().to_string_lossy().to_ascii_lowercase();
+                    if pkg_name.contains("ffmpeg") {
+                        let p = pkg.path();
+                        candidates.push(p.join("bin\\ffmpeg.exe"));
+                        if let Ok(sub_entries) = std::fs::read_dir(&p) {
+                            for sub in sub_entries.flatten() {
+                                candidates.push(sub.path().join("bin\\ffmpeg.exe"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Ok(user_profile) = std::env::var("USERPROFILE") {
+            candidates.push(
+                std::path::PathBuf::from(&user_profile).join("scoop\\shims\\ffmpeg.exe"),
+            );
+        }
+        candidates.push(std::path::PathBuf::from("C:\\ffmpeg\\bin\\ffmpeg.exe"));
+        candidates.push(std::path::PathBuf::from("C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe"));
+        candidates.push(std::path::PathBuf::from("C:\\ProgramData\\chocolatey\\bin\\ffmpeg.exe"));
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        candidates.push(std::path::PathBuf::from("/opt/homebrew/bin/ffmpeg"));
+        candidates.push(std::path::PathBuf::from("/usr/local/bin/ffmpeg"));
+        candidates.push(std::path::PathBuf::from("/usr/bin/ffmpeg"));
+    }
+
+    for path in candidates {
+        if path.is_file() {
+            return path;
+        }
+    }
+
+    std::path::PathBuf::from(bin_name)
+}
+
 impl StreamManager {
     pub fn new() -> Self {
         Self {
@@ -340,8 +413,9 @@ impl StreamManager {
 
         let tee_arg = tee_outputs.join("|");
         let vf_filter = build_ffmpeg_drawtext_chain(&overlays, config.width, config.height);
+        let ffmpeg_bin = resolve_ffmpeg_binary();
 
-        let mut cmd = Command::new("ffmpeg");
+        let mut cmd = Command::new(&ffmpeg_bin);
         #[cfg(target_os = "windows")]
         cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
 
@@ -524,7 +598,7 @@ impl StreamManager {
             Ok(c) => c,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 bail!(
-                    "FFmpeg não encontrado no PATH do sistema. Instale o FFmpeg ou coloque o ffmpeg.exe na pasta do CapiView para transmitir ao vivo."
+                    "FFmpeg não encontrado no computador. Instale rapidamente executando 'winget install Gyan.FFmpeg' no PowerShell ou atualize para o instalador mais recente do CapiView (que já inclui o ffmpeg.exe)."
                 );
             }
             Err(err) => {
