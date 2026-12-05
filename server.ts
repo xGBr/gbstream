@@ -495,10 +495,15 @@ async function startServer() {
           const targets = Array.isArray(msg.targets) ? msg.targets : [];
           const teeOutputs: string[] = [];
           for (const t of targets) {
-            const base = String(t?.rtmpUrl ?? '').trim().replace(/\/+$/, '');
+            const raw = String(t?.rtmpUrl ?? '').trim();
             const key = String(t?.streamKey ?? '').trim();
-            if (/^rtmps?:\/\//i.test(base) && key.length >= 6) {
-              teeOutputs.push(`[f=flv:onfail=ignore]${base}/${key}`);
+            if (/^rtmps?:\/\//i.test(raw) && key.length >= 6) {
+              const qIdx = raw.indexOf('?');
+              const fullUrl =
+                qIdx >= 0
+                  ? `${raw.slice(0, qIdx).replace(/\/+$/, '')}/${key}${raw.slice(qIdx)}`
+                  : `${raw.replace(/\/+$/, '')}/${key}`;
+              teeOutputs.push(`[f=flv:flvflags=no_duration_filesize:onfail=ignore]${fullUrl}`);
             }
           }
 

@@ -310,11 +310,16 @@ impl StreamManager {
         let mut tee_outputs: Vec<String> = enabled_targets
             .iter()
             .map(|t| {
-                let base = t.rtmp_url.trim_end_matches('/');
+                let raw = t.rtmp_url.trim();
+                let key = t.stream_key.trim();
+                let full_url = if let Some((path_part, query_part)) = raw.split_once('?') {
+                    format!("{}/{}?{}", path_part.trim_end_matches('/'), key, query_part)
+                } else {
+                    format!("{}/{}", raw.trim_end_matches('/'), key)
+                };
                 format!(
-                    "[f=flv:flvflags=no_duration_filesize:onfail=ignore]{}/{}",
-                    base,
-                    t.stream_key.trim()
+                    "[f=flv:flvflags=no_duration_filesize:onfail=ignore]{}",
+                    full_url
                 )
             })
             .collect();
