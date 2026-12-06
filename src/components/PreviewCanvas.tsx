@@ -130,7 +130,10 @@ interface PreviewCanvasProps {
   micConfig: MicInputConfig;
   onMicStatus?: (status: string | null) => void;
   isStudioTabActive?: boolean;
-  broadcastStreamGetterRef?: React.MutableRefObject<((fps: number) => MediaStream | null) | null>;
+  broadcastStreamGetterRef?: React.MutableRefObject<
+    ((fps: number, targetWidth?: number, targetHeight?: number) => MediaStream | null) | null
+  >;
+  broadcastDrawCountRef?: React.MutableRefObject<number>;
   perfMetrics?: SystemPerformanceMetrics;
   perfOverlayVisible?: boolean;
   telemetrySidebarOpen?: boolean;
@@ -203,6 +206,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   onMicStatus,
   isStudioTabActive = true,
   broadcastStreamGetterRef,
+  broadcastDrawCountRef,
   perfMetrics,
   perfOverlayVisible = false,
   telemetrySidebarOpen = false,
@@ -228,6 +232,12 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 }) => {
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const broadcastCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const broadcastCtxRef = useRef<CanvasRenderingContext2D | null>(null);
+  const broadcastVideoTrackRef = useRef<MediaStreamTrack | null>(null);
+  const broadcastTargetFpsRef = useRef<number>(60);
+  const drawFrameRef = useRef<((timeMs: number) => void) | null>(null);
+  const lastDrawMsRef = useRef<number>(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const screenVideoRef = useRef<HTMLVideoElement | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
@@ -721,18 +731,60 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   useEffect(() => {
     if (!broadcastStreamGetterRef) return;
-    broadcastStreamGetterRef.current = (targetFps: number) => {
-      const canvas = canvasRef.current;
-      if (!canvas || typeof canvas.captureStream !== 'function') return null;
+    broadcastStreamGetterRef.current = (
+      targetFps: number,
+      targetWidth?: number,
+      targetHeight?: number
+    ) => {
+      const previewCanvas = canvasRef.current;
+      if (!previewCanvas) return null;
       if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
         void audioCtxRef.current.resume().catch(() => undefined);
       }
-      if (canvas.width <= 0 || canvas.height <= 0) {
-        canvas.width = 1280;
-        canvas.height = 720;
+      const safeFps = Math.min(120, Math.max(15, Math.round(Number(targetFps) || 60)));
+      broadcastTargetFpsRef.current = safeFps;
+
+      // Usa canvas dedicado na resolução exata da live (ex: 1920x1080) em vez de
+      // sobrecarregar o MediaRecorder/FFmpeg com 2560x1440 de monitores QHD/4K.
+      const outW =
+        targetWidth && targetWidth >= 320
+          ? Math.floor(Math.min(3840, targetWidth) / 2) * 2
+          : Math.max(640, previewCanvas.width || 1280);
+      const outH =
+        targetHeight && targetHeight >= 240
+          ? Math.floor(Math.min(2160, targetHeight) / 2) * 2
+          : Math.max(360, previewCanvas.height || 720);
+
+      let captureCanvas: HTMLCanvasElement = previewCanvas;
+      if (typeof document !== 'undefined') {
+        const bCanvas = broadcastCanvasRef.current ?? document.createElement('canvas');
+        if (bCanvas.width !== outW || bCanvas.height !== outH) {
+          bCanvas.width = outW;
+          bCanvas.height = outH;
+        }
+        let bCtx: CanvasRenderingContext2D | null = null;
+        try {
+          bCtx = bCanvas.getContext('2d', { alpha: false, desynchronized: true });
+        } catch {
+          bCtx = bCanvas.getContext('2d');
+        }
+        if (bCtx && typeof bCanvas.captureStream === 'function') {
+          broadcastCanvasRef.current = bCanvas;
+          broadcastCtxRef.current = bCtx;
+          captureCanvas = bCanvas;
+        }
       }
+
+      if (typeof captureCanvas.captureStream !== 'function') return null;
       forceStandbyRedrawRef.current = true;
-      const vStream = canvas.captureStream(targetFps);
+      const vStream = captureCanvas.captureStream(safeFps);
+      const videoTrack = vStream.getVideoTracks()[0] ?? null;
+      broadcastVideoTrackRef.current = captureCanvas === broadcastCanvasRef.current ? videoTrack : null;
+      if (broadcastDrawCountRef) {
+        broadcastDrawCountRef.current = 0;
+      }
+      drawFrameRef.current?.(performance.now());
+
       const tracks = [...vStream.getVideoTracks()];
       const audioTrack =
         broadcastDestStreamRef.current?.getAudioTracks()[0] ??
@@ -747,8 +799,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     };
     return () => {
       broadcastStreamGetterRef.current = null;
+      broadcastVideoTrackRef.current = null;
     };
-  }, [broadcastStreamGetterRef]);
+  }, [broadcastStreamGetterRef, broadcastDrawCountRef]);
 
   const stopMicPipeline = useCallback(() => {
     if (micStreamRef.current) {
@@ -1823,9 +1876,25 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     if (!ctx) return;
 
     let rafId = 0;
-    let lastDraw = 0;
 
     const drawFrame = (timeMs: number) => {
+      const hasActiveBroadcastCanvas = Boolean(
+        broadcastCanvasRef.current &&
+          broadcastCtxRef.current &&
+          broadcastVideoTrackRef.current &&
+          broadcastVideoTrackRef.current.readyState === 'live'
+      );
+      const streamingNow = isStreamingLiveRef.current || hasActiveBroadcastCanvas;
+
+      // Quando em segundo plano/aba Streamer durante live, limita ao FPS da live para evitar
+      // desperdício de 144/165Hz num stream de 60fps.
+      if (streamingNow && !isStudioTabActiveRef.current) {
+        const minBroadcastGap = Math.max(7, 1000 / Math.max(30, broadcastTargetFpsRef.current) - 1.5);
+        if (timeMs - lastDrawMsRef.current < minBroadcastGap) {
+          return;
+        }
+      }
+
       const isLiveScreen = Boolean(
         screenShareActiveRef.current &&
           screenVideoRef.current &&
@@ -1838,67 +1907,77 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         if (
           (!isStudioTabActiveRef.current || document.hidden) &&
           !isRecordingRef.current &&
-          !isStreamingLiveRef.current
+          !streamingNow
         ) {
           return;
         }
-        const standbyIntervalMs =
-          draggingIdRef.current || isStreamingLiveRef.current ? 33 : 1000;
-        if (!forceStandbyRedrawRef.current && timeMs - lastDraw < standbyIntervalMs) {
+        const standbyIntervalMs = draggingIdRef.current || streamingNow ? 33 : 1000;
+        if (!forceStandbyRedrawRef.current && timeMs - lastDrawMsRef.current < standbyIntervalMs) {
           return;
         }
         forceStandbyRedrawRef.current = false;
       }
-      lastDraw = timeMs;
+      lastDrawMsRef.current = timeMs;
 
-      const w = canvas.width;
-      const h = canvas.height;
+      const activeCanvas =
+        hasActiveBroadcastCanvas && broadcastCanvasRef.current
+          ? broadcastCanvasRef.current
+          : canvas;
+      const activeCtx =
+        hasActiveBroadcastCanvas && broadcastCtxRef.current ? broadcastCtxRef.current : ctx;
+
+      const w = activeCanvas.width;
+      const h = activeCanvas.height;
       const scaleX = w / 1280;
       const scaleY = h / 720;
 
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      activeCtx.setTransform(1, 0, 0, 1, 0, 0);
 
       if (isLiveScreen && screenVideoRef.current) {
         const sVid = screenVideoRef.current;
         if (sVid.paused && sVid.srcObject) {
           sVid.play().catch(() => undefined);
         }
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'medium';
-        if ('filter' in ctx) {
-          ctx.filter = 'none';
+        activeCtx.imageSmoothingEnabled = true;
+        activeCtx.imageSmoothingQuality = 'medium';
+        if ('filter' in activeCtx) {
+          activeCtx.filter = 'none';
         }
-        ctx.fillStyle = '#06080D';
-        ctx.fillRect(0, 0, w, h);
         const srcW = sVid.videoWidth || w;
         const srcH = sVid.videoHeight || h;
         const drawRect = computeScreenShareDrawRect(w, h, srcW, srcH);
-        if (sVid.videoWidth > 0 && sVid.videoHeight > 0) {
-          ctx.drawImage(sVid, drawRect.dx, drawRect.dy, drawRect.dw, drawRect.dh);
+        const fillsEntireCanvas =
+          drawRect.dx <= 0 && drawRect.dy <= 0 && drawRect.dw >= w && drawRect.dh >= h;
+        if (!fillsEntireCanvas) {
+          activeCtx.fillStyle = '#06080D';
+          activeCtx.fillRect(0, 0, w, h);
         }
-        ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+        if (sVid.videoWidth > 0 && sVid.videoHeight > 0) {
+          activeCtx.drawImage(sVid, drawRect.dx, drawRect.dy, drawRect.dw, drawRect.dh);
+        }
+        activeCtx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
       } else if (isLiveVideo && videoRef.current) {
         const vid = videoRef.current;
         const fg = frameGenConfigRef.current;
         const enh = enhancementsRef.current;
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'medium';
+        activeCtx.imageSmoothingEnabled = true;
+        activeCtx.imageSmoothingQuality = 'medium';
 
         // Durante live em modo baixa latência, ignora apenas o filtro SVG pesado (<feConvolveMatrix>)
         // mantendo brilho/contraste/saturação acelerados por GPU para cravar 60fps estáveis.
         const rawFilter = combinedCanvasFilterRef.current;
         const combinedFilter =
-          isStreamingLiveRef.current && enh.lowLatencyMode && rawFilter.includes('url(#capiview-sharpen)')
+          streamingNow && enh.lowLatencyMode && rawFilter.includes('url(#capiview-sharpen)')
             ? rawFilter.replace(/\s*url\(#capiview-sharpen\)/g, '').trim() || 'none'
             : rawFilter;
 
-        ctx.save();
+        activeCtx.save();
         if (enh.mirrorHorizontal) {
-          ctx.translate(w, 0);
-          ctx.scale(-1, 1);
+          activeCtx.translate(w, 0);
+          activeCtx.scale(-1, 1);
         }
-        if ('filter' in ctx) {
-          ctx.filter = combinedFilter;
+        if ('filter' in activeCtx) {
+          activeCtx.filter = combinedFilter;
         }
 
         const srcW = vid.videoWidth || w;
@@ -1950,7 +2029,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             }
             lastVideoTimeRef.current = vidTime;
             lastVideoChangeMsRef.current = timeMs;
-            ctx.drawImage(currC, 0, 0, w, h);
+            activeCtx.drawImage(currC, 0, 0, w, h);
           } else if (hasPrevFrameRef.current) {
             const intervalMs = 1000 / Math.max(15, effectiveFpsRef.current);
             const rawProgress = Math.min(
@@ -1961,12 +2040,12 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               fg.autoHudLock || fg.edgeProtection
                 ? 0.42 + rawProgress * 0.5
                 : rawProgress;
-            ctx.drawImage(prevC, 0, 0, w, h);
-            ctx.globalAlpha = blendAlpha;
-            ctx.drawImage(currC, 0, 0, w, h);
-            ctx.globalAlpha = 1;
+            activeCtx.drawImage(prevC, 0, 0, w, h);
+            activeCtx.globalAlpha = blendAlpha;
+            activeCtx.drawImage(currC, 0, 0, w, h);
+            activeCtx.globalAlpha = 1;
           } else {
-            ctx.drawImage(
+            activeCtx.drawImage(
               vid,
               cropRect.sx,
               cropRect.sy,
@@ -1979,7 +2058,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             );
           }
         } else {
-          ctx.drawImage(
+          activeCtx.drawImage(
             vid,
             cropRect.sx,
             cropRect.sy,
@@ -1992,52 +2071,52 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           );
         }
 
-        if ('filter' in ctx) {
-          ctx.filter = 'none';
+        if ('filter' in activeCtx) {
+          activeCtx.filter = 'none';
         }
-        ctx.restore();
-        ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+        activeCtx.restore();
+        activeCtx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
       } else {
-        if ('filter' in ctx) {
-          ctx.filter = 'none';
+        if ('filter' in activeCtx) {
+          activeCtx.filter = 'none';
         }
-        const grad = ctx.createLinearGradient(0, 0, w, h);
+        const grad = activeCtx.createLinearGradient(0, 0, w, h);
         grad.addColorStop(0, '#090D14');
         grad.addColorStop(1, '#06080D');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, w, h);
+        activeCtx.fillStyle = grad;
+        activeCtx.fillRect(0, 0, w, h);
 
-        ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+        activeCtx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
 
         const lw = 1280;
         const lh = 720;
 
-        ctx.strokeStyle = 'rgba(245, 158, 11, 0.035)';
-        ctx.lineWidth = 1;
+        activeCtx.strokeStyle = 'rgba(245, 158, 11, 0.035)';
+        activeCtx.lineWidth = 1;
         const step = 64;
-        ctx.beginPath();
+        activeCtx.beginPath();
         for (let x = step; x < lw; x += step) {
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, lh);
+          activeCtx.moveTo(x, 0);
+          activeCtx.lineTo(x, lh);
         }
         for (let y = step; y < lh; y += step) {
-          ctx.moveTo(0, y);
-          ctx.lineTo(lw, y);
+          activeCtx.moveTo(0, y);
+          activeCtx.lineTo(lw, y);
         }
-        ctx.stroke();
+        activeCtx.stroke();
 
         // Mascote Capivara CapiView no centro do palco em standby (recorte limpo sem botões inferiores)
         const capyImg = capyLogoImgRef.current;
         if (capyImg && capyImg.complete && capyImg.naturalWidth > 0) {
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighten';
+          activeCtx.save();
+          activeCtx.globalCompositeOperation = 'lighten';
           const sx = Math.round(capyImg.naturalWidth * 0.24);
           const sy = Math.round(capyImg.naturalHeight * 0.06);
           const sw = Math.round(capyImg.naturalWidth * 0.52);
           const sh = Math.round(capyImg.naturalHeight * 0.55);
           const drawH = 152;
           const drawW = Math.round((sw / sh) * drawH);
-          ctx.drawImage(
+          activeCtx.drawImage(
             capyImg,
             sx,
             sy,
@@ -2048,51 +2127,51 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             drawW,
             drawH
           );
-          ctx.restore();
+          activeCtx.restore();
         }
 
         // Logotipo vetorial nítido CAPIVIEW (CAPI branco + VIEW âmbar-dourado)
-        ctx.textBaseline = 'middle';
-        ctx.font = '800 30px "Plus Jakarta Sans", sans-serif';
-        const capiW = ctx.measureText('CAPI').width;
-        const viewW = ctx.measureText('VIEW').width;
+        activeCtx.textBaseline = 'middle';
+        activeCtx.font = '800 30px "Plus Jakarta Sans", sans-serif';
+        const capiW = activeCtx.measureText('CAPI').width;
+        const viewW = activeCtx.measureText('VIEW').width;
         const totalWordW = capiW + viewW;
         const startX = (lw - totalWordW) / 2;
 
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#F8FAFC';
-        ctx.fillText('CAPI', startX, lh / 2 - 2);
+        activeCtx.textAlign = 'left';
+        activeCtx.fillStyle = '#F8FAFC';
+        activeCtx.fillText('CAPI', startX, lh / 2 - 2);
 
-        const viewGrad = ctx.createLinearGradient(startX + capiW, 0, startX + totalWordW, 0);
+        const viewGrad = activeCtx.createLinearGradient(startX + capiW, 0, startX + totalWordW, 0);
         viewGrad.addColorStop(0, '#FDE047');
         viewGrad.addColorStop(0.55, '#F59E0B');
         viewGrad.addColorStop(1, '#F97316');
-        ctx.fillStyle = viewGrad;
-        ctx.fillText('VIEW', startX + capiW, lh / 2 - 2);
+        activeCtx.fillStyle = viewGrad;
+        activeCtx.fillText('VIEW', startX + capiW, lh / 2 - 2);
 
         // Tagline do emblema: CAPTURE · RECORD · STREAM
-        ctx.textAlign = 'center';
-        ctx.fillStyle = 'rgba(203, 213, 225, 0.82)';
-        ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
-        ctx.fillText('C A P T U R E   •   R E C O R D   •   S T R E A M', lw / 2, lh / 2 + 23);
+        activeCtx.textAlign = 'center';
+        activeCtx.fillStyle = 'rgba(203, 213, 225, 0.82)';
+        activeCtx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+        activeCtx.fillText('C A P T U R E   •   R E C O R D   •   S T R E A M', lw / 2, lh / 2 + 23);
 
         // Arco/filete sutil verde-esmeralda para âmbar (assinatura CapiView)
-        const accentGrad = ctx.createLinearGradient(lw / 2 - 84, 0, lw / 2 + 84, 0);
+        const accentGrad = activeCtx.createLinearGradient(lw / 2 - 84, 0, lw / 2 + 84, 0);
         accentGrad.addColorStop(0, 'rgba(34, 197, 94, 0)');
         accentGrad.addColorStop(0.32, '#22C55E');
         accentGrad.addColorStop(0.68, '#FACC15');
         accentGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
-        ctx.strokeStyle = accentGrad;
-        ctx.lineWidth = 2.5;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(lw / 2 - 84, lh / 2 + 40);
-        ctx.quadraticCurveTo(lw / 2, lh / 2 + 33, lw / 2 + 84, lh / 2 + 40);
-        ctx.stroke();
+        activeCtx.strokeStyle = accentGrad;
+        activeCtx.lineWidth = 2.5;
+        activeCtx.lineCap = 'round';
+        activeCtx.beginPath();
+        activeCtx.moveTo(lw / 2 - 84, lh / 2 + 40);
+        activeCtx.quadraticCurveTo(lw / 2, lh / 2 + 33, lw / 2 + 84, lh / 2 + 40);
+        activeCtx.stroke();
 
-        ctx.fillStyle = 'rgba(161, 161, 170, 0.88)';
-        ctx.font = '400 14px "DM Sans", sans-serif';
-        ctx.fillText(
+        activeCtx.fillStyle = 'rgba(161, 161, 170, 0.88)';
+        activeCtx.font = '400 14px "DM Sans", sans-serif';
+        activeCtx.fillText(
           deviceStatusRef.current ??
             'Conecte a placa de captura via USB/HDMI e clique em "Conectar Placa" acima.',
           lw / 2,
@@ -2105,14 +2184,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         const activeDlssLabel =
           DLSS_FILTER_PRESETS.find((p) => p.id === enhancementsRef.current.dlssPreset)?.label ??
           'VANILLA';
-        ctx.fillStyle = 'rgba(34, 211, 238, 0.88)';
-        ctx.font = '500 12px "JetBrains Mono", monospace';
-        ctx.fillText(
+        activeCtx.fillStyle = 'rgba(34, 211, 238, 0.88)';
+        activeCtx.font = '500 12px "JetBrains Mono", monospace';
+        activeCtx.fillText(
           `Filtro: ${activeDlssLabel} · Cor: ${activePresetLabel} · Nitidez ${enhancementsRef.current.sharpness}%`,
           lw / 2,
           lh / 2 + 92
         );
-        ctx.textAlign = 'left';
+        activeCtx.textAlign = 'left';
       }
 
       if (!overlaysHiddenRef.current) {
@@ -2120,10 +2199,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           if (!ov.visible || !ov.text.trim()) continue;
           const resolved = resolveOverlayTokens(ov.text, telemetryRef.current);
           const fontStr = `600 ${ov.fontSize}px "${ov.fontFamily}", sans-serif`;
-          ctx.font = fontStr;
-          ctx.textBaseline = 'top';
+          activeCtx.font = fontStr;
+          activeCtx.textBaseline = 'top';
 
-          const metrics = ctx.measureText(resolved);
+          const metrics = activeCtx.measureText(resolved);
           const padX = 16;
           const padY = 10;
           const boxW = metrics.width + padX * 2;
@@ -2132,22 +2211,22 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           const x = (ov.xPercent / 100) * 1280;
           const y = (ov.yPercent / 100) * 720;
 
-          ctx.save();
-          ctx.globalAlpha = ov.bgOpacity;
-          ctx.fillStyle = ov.bgColor;
-          ctx.beginPath();
-          ctx.roundRect(x, y, boxW, boxH, 8);
-          ctx.fill();
-          ctx.restore();
+          activeCtx.save();
+          activeCtx.globalAlpha = ov.bgOpacity;
+          activeCtx.fillStyle = ov.bgColor;
+          activeCtx.beginPath();
+          activeCtx.roundRect(x, y, boxW, boxH, 8);
+          activeCtx.fill();
+          activeCtx.restore();
 
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.roundRect(x, y, boxW, boxH, 8);
-          ctx.stroke();
+          activeCtx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+          activeCtx.lineWidth = 1;
+          activeCtx.beginPath();
+          activeCtx.roundRect(x, y, boxW, boxH, 8);
+          activeCtx.stroke();
 
-          ctx.fillStyle = ov.textColor;
-          ctx.fillText(resolved, x + padX, y + padY);
+          activeCtx.fillStyle = ov.textColor;
+          activeCtx.fillText(resolved, x + padX, y + padY);
         }
       }
 
@@ -2200,40 +2279,40 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               offCtx.globalCompositeOperation = 'source-over';
             }
 
-            ctx.drawImage(camOff, camRect.x, camRect.y, camRect.width, camRect.height);
+            activeCtx.drawImage(camOff, camRect.x, camRect.y, camRect.width, camRect.height);
           }
         } else {
-          ctx.save();
-          ctx.fillStyle = 'rgba(13, 18, 27, 0.92)';
-          ctx.beginPath();
-          ctx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
-          ctx.fill();
-          ctx.fillStyle = '#F59E0B';
-          ctx.font = '600 13px "Plus Jakarta Sans", sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(
+          activeCtx.save();
+          activeCtx.fillStyle = 'rgba(13, 18, 27, 0.92)';
+          activeCtx.beginPath();
+          activeCtx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
+          activeCtx.fill();
+          activeCtx.fillStyle = '#F59E0B';
+          activeCtx.font = '600 13px "Plus Jakarta Sans", sans-serif';
+          activeCtx.textAlign = 'center';
+          activeCtx.textBaseline = 'middle';
+          activeCtx.fillText(
             'FACECAM PiP',
             camRect.x + camRect.width / 2,
             camRect.y + camRect.height / 2 - 9
           );
-          ctx.fillStyle = '#94A3B8';
-          ctx.font = '500 11px "JetBrains Mono", monospace';
-          ctx.fillText(
+          activeCtx.fillStyle = '#94A3B8';
+          activeCtx.font = '500 11px "JetBrains Mono", monospace';
+          activeCtx.fillText(
             'Aguardando câmera',
             camRect.x + camRect.width / 2,
             camRect.y + camRect.height / 2 + 10
           );
-          ctx.restore();
+          activeCtx.restore();
         }
 
-        ctx.save();
-        ctx.beginPath();
-        ctx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
-        ctx.strokeStyle = camCfg.borderColor || '#F59E0B';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-        ctx.restore();
+        activeCtx.save();
+        activeCtx.beginPath();
+        activeCtx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
+        activeCtx.strokeStyle = camCfg.borderColor || '#F59E0B';
+        activeCtx.lineWidth = 2.5;
+        activeCtx.stroke();
+        activeCtx.restore();
       }
 
       const banner = activeBannerAlertRef.current;
@@ -2255,42 +2334,57 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             ? '#38BDF8'
             : '#F43F5E';
 
-        ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
-        const textWidth = ctx.measureText(banner.text).width;
+        activeCtx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+        const textWidth = activeCtx.measureText(banner.text).width;
         const boxW = Math.min(920, textWidth + 168);
         const boxH = 52;
         const bx = (1280 - boxW) / 2;
         const by = 28;
 
-        ctx.save();
-        ctx.fillStyle = 'rgba(12, 15, 22, 0.92)';
-        ctx.beginPath();
-        ctx.roundRect(bx, by, boxW, boxH, 12);
-        ctx.fill();
-        ctx.strokeStyle = accentColor;
-        ctx.lineWidth = 2;
-        ctx.stroke();
+        activeCtx.save();
+        activeCtx.fillStyle = 'rgba(12, 15, 22, 0.92)';
+        activeCtx.beginPath();
+        activeCtx.roundRect(bx, by, boxW, boxH, 12);
+        activeCtx.fill();
+        activeCtx.strokeStyle = accentColor;
+        activeCtx.lineWidth = 2;
+        activeCtx.stroke();
 
-        ctx.fillStyle = accentColor;
-        ctx.beginPath();
-        ctx.roundRect(bx + 12, by + 12, 94, 28, 6);
-        ctx.fill();
+        activeCtx.fillStyle = accentColor;
+        activeCtx.beginPath();
+        activeCtx.roundRect(bx + 12, by + 12, 94, 28, 6);
+        activeCtx.fill();
 
-        ctx.fillStyle = '#09090B';
-        ctx.font = '700 11px "JetBrains Mono", monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(badgeLabel, bx + 59, by + 26);
+        activeCtx.fillStyle = '#09090B';
+        activeCtx.font = '700 11px "JetBrains Mono", monospace';
+        activeCtx.textAlign = 'center';
+        activeCtx.textBaseline = 'middle';
+        activeCtx.fillText(badgeLabel, bx + 59, by + 26);
 
-        ctx.fillStyle = '#F4F4F5';
-        ctx.font = '600 17px "Plus Jakarta Sans", sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText(banner.text, bx + 120, by + 27, boxW - 138);
-        ctx.restore();
+        activeCtx.fillStyle = '#F4F4F5';
+        activeCtx.font = '600 17px "Plus Jakarta Sans", sans-serif';
+        activeCtx.textAlign = 'left';
+        activeCtx.fillText(banner.text, bx + 120, by + 27, boxW - 138);
+        activeCtx.restore();
       }
 
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      activeCtx.setTransform(1, 0, 0, 1, 0, 0);
+
+      if (hasActiveBroadcastCanvas && broadcastCanvasRef.current) {
+        if (broadcastDrawCountRef) {
+          broadcastDrawCountRef.current += 1;
+        }
+        // Só espelha no canvas de preview se a aba Studio estiver visível na tela (economiza 100% em jogos/aba Streamer)
+        if (isStudioTabActiveRef.current && !document.hidden) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'medium';
+          ctx.drawImage(broadcastCanvasRef.current, 0, 0, canvas.width, canvas.height);
+        }
+      }
     };
+
+    drawFrameRef.current = drawFrame;
 
     const renderFrame = (timeMs: number) => {
       rafId = requestAnimationFrame(renderFrame);
@@ -2298,18 +2392,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     };
 
     rafId = requestAnimationFrame(renderFrame);
-    const bgHeartbeat = window.setInterval(() => {
-      if (
-        (isStreamingLiveRef.current || isRecordingRef.current) &&
-        performance.now() - lastDraw >= 15
-      ) {
-        drawFrame(performance.now());
-      }
-    }, 16);
 
     return () => {
       cancelAnimationFrame(rafId);
-      window.clearInterval(bgHeartbeat);
+      drawFrameRef.current = null;
     };
   }, [
     captureProfile.pixelFormat,
@@ -2317,7 +2403,67 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     canvasDims.height,
     hdrEnabled,
     hdrSupport.supported,
+    broadcastDrawCountRef,
   ]);
+
+  // Clock Web Worker sem throttling para manter 60 fps constantes mesmo quando o CapiView
+  // fica atrás de um jogo em tela cheia ou na aba Modo Streamer durante live/gravação.
+  useEffect(() => {
+    if (!isStreamingLive && !isRecording) return;
+    const targetFps = Math.min(120, Math.max(30, broadcastTargetFpsRef.current || effectiveFpsRef.current || 60));
+    const intervalMs = Math.max(8, Math.floor(1000 / targetFps));
+    const minGapMs = Math.max(7, 1000 / targetFps - 2);
+
+    const onTick = () => {
+      const now = performance.now();
+      if (now - lastDrawMsRef.current >= minGapMs) {
+        drawFrameRef.current?.(now);
+      }
+    };
+
+    let worker: Worker | null = null;
+    let workerUrl: string | null = null;
+    let fallbackTimer: number | null = null;
+
+    try {
+      const workerCode = `
+        let timer = null;
+        self.onmessage = (e) => {
+          if (e.data && e.data.type === 'start') {
+            if (timer) clearInterval(timer);
+            const ms = Math.max(8, Math.min(66, Number(e.data.intervalMs) || 16));
+            timer = setInterval(() => self.postMessage(0), ms);
+          } else if (e.data && e.data.type === 'stop') {
+            if (timer) { clearInterval(timer); timer = null; }
+          }
+        };
+      `;
+      const blob = new Blob([workerCode], { type: 'application/javascript' });
+      workerUrl = URL.createObjectURL(blob);
+      worker = new Worker(workerUrl);
+      worker.onmessage = onTick;
+      worker.postMessage({ type: 'start', intervalMs });
+    } catch {
+      fallbackTimer = window.setInterval(onTick, intervalMs);
+    }
+
+    return () => {
+      if (worker) {
+        try {
+          worker.postMessage({ type: 'stop' });
+          worker.terminate();
+        } catch {
+          // ignore
+        }
+      }
+      if (workerUrl) {
+        URL.revokeObjectURL(workerUrl);
+      }
+      if (fallbackTimer !== null) {
+        window.clearInterval(fallbackTimer);
+      }
+    };
+  }, [isStreamingLive, isRecording]);
 
   const recordedUrlRef = useRef<string | null>(null);
 
@@ -2973,27 +3119,27 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         </div>
       </div>
 
-      {/* Vídeo mudo para leitura de quadros + Compartilhamento de Tela + Facecam PiP + áudio Web Audio */}
+      {/* Vídeo mudo dentro da viewport (opacidade mínima 0.01 evita pausa/throttling do decodificador no Chromium) */}
       <video
         ref={videoRef}
         autoPlay
         muted
         playsInline
-        className="fixed -left-[9999px] top-0 w-px h-px opacity-0 pointer-events-none"
+        className="fixed top-0 left-0 w-2 h-2 opacity-[0.01] pointer-events-none -z-50"
       />
       <video
         ref={screenVideoRef}
         autoPlay
         muted
         playsInline
-        className="fixed -left-[9999px] top-0 w-px h-px opacity-0 pointer-events-none"
+        className="fixed top-0 left-0 w-2 h-2 opacity-[0.01] pointer-events-none -z-50"
       />
       <video
         ref={facecamVideoRef}
         autoPlay
         muted
         playsInline
-        className="fixed -left-[9999px] top-0 w-px h-px opacity-0 pointer-events-none"
+        className="fixed top-0 left-0 w-2 h-2 opacity-[0.01] pointer-events-none -z-50"
       />
       <audio ref={monitorAudioRef} autoPlay playsInline className="hidden" />
       <audio ref={shareAudioRef} autoPlay playsInline className="hidden" />

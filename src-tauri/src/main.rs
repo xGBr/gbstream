@@ -72,6 +72,19 @@ async fn connect_twitch_chat(app: AppHandle, channel: String) -> Result<(), Stri
 }
 
 fn main() {
+    // Impede que o WebView2 (Windows) reduza timers/rAF para 1 fps quando o CapiView
+    // fica em segundo plano atrás de um jogo em tela cheia durante a transmissão ao vivo.
+    #[cfg(target_os = "windows")]
+    {
+        let extra_flags = "--disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=CalculateNativeWinOcclusion";
+        let merged = match std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+            Ok(existing) if !existing.trim().is_empty() => format!("{} {}", existing, extra_flags),
+            _ => extra_flags.to_string(),
+        };
+        // Seguro: executado em thread única no início do main() antes de criar threads/WebView2.
+        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", merged);
+    }
+
     tracing_subscriber::fmt::init();
 
     let state = StudioState {

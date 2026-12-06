@@ -113,6 +113,7 @@ import {
   isVirtualAudioCableDevice,
   matchHotkeyEvent,
   normalizeAudioCapabilities,
+  parseBroadcastResolution,
   pickBestStreamRecorderMimeType,
   pickPreferredVirtualOutput,
   resolveDlssPresetPatch,
@@ -300,7 +301,12 @@ export default function App() {
   const [streamError, setStreamError] = useState<string | null>(null);
   const [twitchChatConnected, setTwitchChatConnected] = useState(false);
 
-  const broadcastStreamGetterRef = useRef<((fps: number) => MediaStream | null) | null>(null);
+  const broadcastStreamGetterRef = useRef<
+    ((fps: number, targetWidth?: number, targetHeight?: number) => MediaStream | null) | null
+  >(null);
+  const broadcastDrawCountRef = useRef<number>(0);
+  const liveSourceStreamRef = useRef<MediaStream | null>(null);
+  const streamStatsTimerRef = useRef<number | null>(null);
   const streamWsRef = useRef<WebSocket | null>(null);
   const streamRecorderRef = useRef<MediaRecorder | null>(null);
   const twitchIrcWsRef = useRef<WebSocket | null>(null);
@@ -1153,6 +1159,10 @@ export default function App() {
   }, [streamPlatforms, streamBroadcastConfig]);
 
   const stopLiveWebRelay = useCallback(() => {
+    if (streamStatsTimerRef.current !== null) {
+      window.clearInterval(streamStatsTimerRef.current);
+      streamStatsTimerRef.current = null;
+    }
     if (streamRecorderRef.current && streamRecorderRef.current.state !== 'inactive') {
       try {
         streamRecorderRef.current.ondataavailable = null;
@@ -1162,6 +1172,15 @@ export default function App() {
         // ignore
       }
       streamRecorderRef.current = null;
+    }
+    if (liveSourceStreamRef.current) {
+      try {
+        // Encerra apenas a faixa de vídeo sintética do canvas (nunca encerra áudio compartilhado da placa/tela)
+        liveSourceStreamRef.current.getVideoTracks().forEach((track) => track.stop());
+      } catch {
+        // ignore
+      }
+      liveSourceStreamRef.current = null;
     }
     if (streamWsRef.current) {
       try {
@@ -1302,17 +1321,23 @@ export default function App() {
     const readyNames = validation.readyPlatforms.map((p) => p.name).join(', ');
 
     if (tauriInvoke) {
-      const sourceStream = broadcastStreamGetterRef.current?.(streamBroadcastConfig.fps);
+      const targetDims = parseBroadcastResolution(streamBroadcastConfig.resolution);
+      const sourceStream = broadcastStreamGetterRef.current?.(
+        streamBroadcastConfig.fps,
+        targetDims.width,
+        targetDims.height
+      );
       if (!sourceStream) {
         appendStreamLog('ERROR', 'canvas', 'Canvas indisponível ao iniciar transmissão nativa.');
         setStreamError('Canvas de captura indisponível para iniciar a transmissão.');
         return;
       }
+      liveSourceStreamRef.current = sourceStream;
       const hasAudio = sourceStream.getAudioTracks().length > 0;
       appendStreamLog(
         'INFO',
         'live',
-        `Iniciando transmissão nativa para [${readyNames}] (videoTracks=${sourceStream.getVideoTracks().length}, audioTracks=${sourceStream.getAudioTracks().length}, fps=${streamBroadcastConfig.fps}, bitrate=${streamBroadcastConfig.bitrateKbps}kbps).`
+        `Iniciando transmissão nativa para [${readyNames}] (videoTracks=${sourceStream.getVideoTracks().length}, audioTracks=${sourceStream.getAudioTracks().length}, canvas=${targetDims.width}x${targetDims.height}, fps=${streamBroadcastConfig.fps}, bitrate=${streamBroadcastConfig.bitrateKbps}kbps, audio=${streamBroadcastConfig.audioBitrateKbps}kbps).`
       );
 
       try {
@@ -1371,6 +1396,10 @@ export default function App() {
               recorderOptions.mimeType = mime;
             }
             let sentFirstChunk = false;
+            let intervalChunks = 0;
+            let intervalBytes = 0;
+            let lastDrawCount = broadcastDrawCountRef.current;
+            let lastStatsTs = performance.now();
             let recorder: MediaRecorder;
             try {
               recorder = new MediaRecorder(sourceStream, recorderOptions);
@@ -1380,21 +1409,21 @@ export default function App() {
             appendStreamLog(
               'INFO',
               'recorder',
-              `MediaRecorder iniciado (mime=${recorder.mimeType || recorderOptions.mimeType || 'padrão'}, ingest=${Math.round(localIngestBps / 1000)}kbps, timeslice=80ms).`
+              `MediaRecorder iniciado (mime=${recorder.mimeType || recorderOptions.mimeType || 'padrão'}, canvas=${targetDims.width}x${targetDims.height}, ingest=${Math.round(localIngestBps / 1000)}kbps, timeslice=200ms).`
             );
             recorder.ondataavailable = (chunkEvt) => {
               if (chunkEvt.data.size > 0 && ws.readyState === WebSocket.OPEN) {
-                if (!sentFirstChunk || ws.bufferedAmount < 8 * 1024 * 1024) {
-                  if (!sentFirstChunk) {
-                    appendStreamLog(
-                      'INFO',
-                      'recorder',
-                      `Primeiro bloco WebM enviado (${chunkEvt.data.size} bytes).`
-                    );
-                  }
-                  sentFirstChunk = true;
-                  ws.send(chunkEvt.data);
+                if (!sentFirstChunk) {
+                  appendStreamLog(
+                    'INFO',
+                    'recorder',
+                    `Primeiro bloco WebM enviado (${chunkEvt.data.size} bytes).`
+                  );
                 }
+                sentFirstChunk = true;
+                intervalChunks += 1;
+                intervalBytes += chunkEvt.data.size;
+                ws.send(chunkEvt.data);
               }
             };
             recorder.onerror = () => {
@@ -1405,8 +1434,30 @@ export default function App() {
               setStreamStatusMessage(null);
               setStreamError('Erro ao capturar quadros do canvas para transmissão nativa.');
             };
-            recorder.start(80);
+            recorder.start(200);
             streamRecorderRef.current = recorder;
+
+            if (streamStatsTimerRef.current !== null) {
+              window.clearInterval(streamStatsTimerRef.current);
+            }
+            streamStatsTimerRef.current = window.setInterval(() => {
+              const now = performance.now();
+              const elapsedSec = Math.max(0.5, (now - lastStatsTs) / 1000);
+              const curDraws = broadcastDrawCountRef.current;
+              const canvasFps = Math.round((curDraws - lastDrawCount) / elapsedSec);
+              const chunksPerSec = (intervalChunks / elapsedSec).toFixed(1);
+              const ingestKbps = Math.round((intervalBytes * 8) / 1000 / elapsedSec);
+              const queuedKb = Math.round(ws.bufferedAmount / 1024);
+              appendStreamLog(
+                queuedKb > 4096 ? 'WARN' : 'INFO',
+                'stats',
+                `canvas=${canvasFps}fps | ws=${chunksPerSec} blocos/s | ingest=${ingestKbps}kbps | fila=${queuedKb}KB | res=${targetDims.width}x${targetDims.height}`
+              );
+              lastDrawCount = curDraws;
+              lastStatsTs = now;
+              intervalChunks = 0;
+              intervalBytes = 0;
+            }, 5000);
           };
 
           ws.onopen = () => {
@@ -1469,11 +1520,17 @@ export default function App() {
       return;
     }
 
-    const sourceStream = broadcastStreamGetterRef.current?.(streamBroadcastConfig.fps);
+    const targetDimsWeb = parseBroadcastResolution(streamBroadcastConfig.resolution);
+    const sourceStream = broadcastStreamGetterRef.current?.(
+      streamBroadcastConfig.fps,
+      targetDimsWeb.width,
+      targetDimsWeb.height
+    );
     if (!sourceStream) {
       setStreamError('Canvas de captura indisponível para iniciar o relay.');
       return;
     }
+    liveSourceStreamRef.current = sourceStream;
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${protocol}//${window.location.host}/ws/stream`);
@@ -2367,7 +2424,7 @@ export default function App() {
           className={
             activeTab === 'studio'
               ? 'w-full flex-1 min-h-0 flex flex-col lg:flex-row bg-[#06090E]'
-              : 'fixed top-0 left-0 w-[640px] h-[360px] -z-50 opacity-[0.001] pointer-events-none overflow-hidden'
+              : 'fixed bottom-0 right-0 w-4 h-4 -z-50 opacity-[0.001] pointer-events-none overflow-hidden'
           }
         >
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
@@ -2398,6 +2455,7 @@ export default function App() {
               activeBannerAlert={activeBannerAlert}
               isStudioTabActive={activeTab === 'studio'}
               broadcastStreamGetterRef={broadcastStreamGetterRef}
+              broadcastDrawCountRef={broadcastDrawCountRef}
               perfMetrics={perfMetrics}
               perfOverlayVisible={perfOverlayVisible}
               telemetrySidebarOpen={telemetrySidebarOpen}

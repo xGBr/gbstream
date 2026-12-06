@@ -3,7 +3,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -220,6 +220,8 @@ pub struct StreamManager {
     active_targets: usize,
     encoder: String,
     diag_log: Arc<Mutex<Vec<String>>>,
+    total_chunks: Arc<AtomicU64>,
+    total_bytes: Arc<AtomicU64>,
 }
 
 fn tail_chars(s: &str, count: usize) -> String {
@@ -436,6 +438,8 @@ impl StreamManager {
             active_targets: 0,
             encoder: "h264_nvenc".to_string(),
             diag_log: Arc::new(Mutex::new(Vec::new())),
+            total_chunks: Arc::new(AtomicU64::new(0)),
+            total_bytes: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -701,20 +705,23 @@ impl StreamManager {
             "-hide_banner".to_string(),
             "-loglevel".to_string(),
             "warning".to_string(),
+            "-progress".to_string(),
+            "pipe:1".to_string(),
             "-fflags".to_string(),
-            "+genpts".to_string(),
+            "+discardcorrupt".to_string(),
             "-f".to_string(),
             "matroska".to_string(),
             "-i".to_string(),
             ingest_tcp_url.clone(),
         ];
 
-        // Plataformas como YouTube Live exigem faixa de áudio AAC 48kHz; gera silêncio limpo se o canvas estiver mudo
+        // Plataformas como YouTube Live exigem faixa de áudio AAC 48kHz; gera silêncio em tempo real (-re) se o canvas estiver mudo
         let has_audio = config.has_audio;
         let audio_map = if has_audio {
             "0:a:0"
         } else {
             ffmpeg_args.extend([
+                "-re".to_string(),
                 "-f".to_string(),
                 "lavfi".to_string(),
                 "-i".to_string(),
@@ -726,7 +733,7 @@ impl StreamManager {
         let out_w = (config.width.clamp(320, 3840) / 2) * 2;
         let out_h = (config.height.clamp(240, 2160) / 2) * 2;
         let scale_filter = format!(
-            "scale={}:{}:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad={}:{}:(ow-iw)/2:(oh-ih)/2",
+            "scale={}:{}:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad={}:{}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
             out_w, out_h, out_w, out_h
         );
         ffmpeg_args.extend(["-vf".to_string(), scale_filter]);
@@ -778,6 +785,8 @@ impl StreamManager {
             "0:v:0".to_string(),
             "-map".to_string(),
             audio_map.to_string(),
+            "-max_muxing_queue_size".to_string(),
+            "1024".to_string(),
         ]);
 
         if !has_audio {
@@ -835,7 +844,7 @@ impl StreamManager {
         cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
 
         cmd.stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .args(&ffmpeg_args);
 
@@ -852,6 +861,52 @@ impl StreamManager {
                 bail!("{}", msg);
             }
         };
+
+        // Lê métricas em tempo real via `-progress pipe:1` e registra resumo a cada 5s no log
+        if let Some(stdout) = child.stdout.take() {
+            let diag_for_progress = Arc::clone(&self.diag_log);
+            tokio::spawn(async move {
+                let mut reader = BufReader::new(stdout).lines();
+                let mut frame = String::from("0");
+                let mut fps_val = String::from("0");
+                let mut bitrate_val = String::from("N/A");
+                let mut speed_val = String::from("N/A");
+                let mut dup_val = String::from("0");
+                let mut drop_val = String::from("0");
+                let mut last_logged: Option<Instant> = None;
+
+                while let Ok(Some(line)) = reader.next_line().await {
+                    if let Some((key, val)) = line.trim().split_once('=') {
+                        match key {
+                            "frame" => frame = val.trim().to_string(),
+                            "fps" => fps_val = val.trim().to_string(),
+                            "bitrate" => bitrate_val = val.trim().to_string(),
+                            "speed" => speed_val = val.trim().to_string(),
+                            "dup_frames" => dup_val = val.trim().to_string(),
+                            "drop_frames" => drop_val = val.trim().to_string(),
+                            "progress" => {
+                                let should_log = val.trim() == "end"
+                                    || last_logged
+                                        .map(|t| t.elapsed() >= Duration::from_secs(5))
+                                        .unwrap_or(true);
+                                if should_log {
+                                    last_logged = Some(Instant::now());
+                                    append_diag(
+                                        &diag_for_progress,
+                                        format!(
+                                            "[stats] frame={} fps={} speed={} bitrate={} dup={} drop={}",
+                                            frame, fps_val, speed_val, bitrate_val, dup_val, drop_val
+                                        ),
+                                    )
+                                    .await;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            });
+        }
 
         let last_stderr_lines: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let diag_for_stderr = Arc::clone(&self.diag_log);
@@ -876,6 +931,8 @@ impl StreamManager {
 
         let stop_flag = Arc::new(AtomicBool::new(false));
         self.stop_flag = Arc::clone(&stop_flag);
+        self.total_chunks.store(0, Ordering::Relaxed);
+        self.total_bytes.store(0, Ordering::Relaxed);
         {
             let mut guard = self.child.lock().await;
             *guard = Some(child);
@@ -884,6 +941,8 @@ impl StreamManager {
         let child_ref = Arc::clone(&self.child);
         let err_ref = Arc::clone(&last_stderr_lines);
         let diag_ref = Arc::clone(&self.diag_log);
+        let chunks_ref = Arc::clone(&self.total_chunks);
+        let bytes_ref = Arc::clone(&self.total_bytes);
 
         let ws_task = tokio::spawn(async move {
             let ws_accepted = match timeout(Duration::from_secs(15), ws_listener.accept()).await {
@@ -1019,6 +1078,8 @@ impl StreamManager {
                             }
                             total_chunks += 1;
                             total_bytes += data.len() as u64;
+                            chunks_ref.store(total_chunks, Ordering::Relaxed);
+                            bytes_ref.store(total_bytes, Ordering::Relaxed);
                             if total_chunks == 1 {
                                 append_diag(
                                     &diag_ref,
@@ -1138,9 +1199,15 @@ impl StreamManager {
 
     pub async fn stop(&mut self) -> Result<StreamStatus> {
         self.stop_flag.store(true, Ordering::Relaxed);
+        let chunks = self.total_chunks.load(Ordering::Relaxed);
+        let bytes = self.total_bytes.load(Ordering::Relaxed);
+        let mb = (bytes as f64) / (1024.0 * 1024.0);
         append_diag(
             &self.diag_log,
-            "[stop] Transmissão encerrada pelo usuário.".to_string(),
+            format!(
+                "[stop] Transmissão encerrada pelo usuário (encaminhados {} blocos · {:.2} MB).",
+                chunks, mb
+            ),
         )
         .await;
         if let Some(handle) = self.ws_task.take() {

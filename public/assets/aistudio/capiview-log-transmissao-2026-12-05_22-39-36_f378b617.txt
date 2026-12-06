@@ -1,0 +1,54 @@
+============================================================
+CAPIVIEW — RELATÓRIO DE DIAGNÓSTICO DE TRANSMISSÃO (LOG)
+============================================================
+Gerado em: 2026-12-06T01:39:36.657Z
+Ambiente: Desktop Nativo (Tauri + FFmpeg)
+FFmpeg detectado (Web): Não
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0
+Tela: 2560x1369 (screen 2560x1440 @ 1x)
+
+--- ESTADO ATUAL ---
+Transmitindo agora: Não
+Placa de captura com sinal: Não
+Compartilhamento de tela ativo: Sim
+Webcam ativa: Não
+Último status: Log de diagnóstico exportado (capiview-log-transmissao-2026-12-05_22-39-23.txt). Chaves foram mascaradas.
+Último erro: (nenhum)
+
+--- CONFIGURAÇÃO DE TRANSMISSÃO & CAPTURA ---
+Broadcast: 1920x1080 @ 60fps | 6000 kbps | encoder=h264_nvenc | overlays=true
+Captura: native @ autofps | pixelFormat=NV12 | audioDelay=0ms
+Áudio: auto | 48000Hz | 24-bit | codec=opus | 320kbps
+
+--- PLATAFORMAS CONFIGURADAS (CHAVES MASCARADAS) ---
+- Twitch [ATIVA] | servidor=rtmp://sao01.contribute.live-video.net/app | chave=live••••d12l | teste=OK (171ms · rtmp://sao01.contribute.live-video.net:1935)
+- YouTube Live [desativada] | servidor=rtmp://a.rtmp.youtube.com/live2 | chave=t1bw••••bb6m | teste=não verificado
+- Kick [desativada] | servidor=rtmps://fa723fc1b171.global-contribute.live-video.net/app | chave=(vazia) | teste=não verificado
+- TikTok LIVE [desativada] | servidor=(vazio) | chave=(vazia) | teste=não verificado
+
+--- TIMELINE DO FRONTEND (CAPIVIEW UI) ---
+[2026-12-06T01:37:34.952Z] [INFO] [live] Iniciando transmissão nativa para [Twitch] (videoTracks=1, audioTracks=0, fps=60, bitrate=6000kbps).
+[2026-12-06T01:37:37.036Z] [INFO] [tauri] start_multistream OK (encoder=h264_nvenc, ws=ativo).
+[2026-12-06T01:37:37.039Z] [INFO] [ws] Conexão WebSocket local aberta com motor FFmpeg.
+[2026-12-06T01:37:37.039Z] [INFO] [recorder] MediaRecorder iniciado (mime=video/webm;codecs=h264, ingest=12000kbps, timeslice=80ms).
+[2026-12-06T01:37:37.084Z] [INFO] [ws] Motor FFmpeg confirmou canal TCP pronto (ready).
+[2026-12-06T01:37:37.670Z] [INFO] [recorder] Primeiro bloco WebM enviado (1 bytes).
+
+--- LOG NATIVO DO MOTOR FFMPEG (TAURI / RUST) ---
+[init] FFmpeg binário: C:\Users\Gabriel\AppData\Local\CapiView\resources\ffmpeg.exe
+[init] Versão: ffmpeg version 9.1-essentials_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers
+[init] NVIDIA NVENC (p4 · low-latency CBR) validado com sucesso.
+[init] Destinos (1): Twitch (rtmp://sao01.contribute.live-video.net/app/****d12l)
+[init] Parâmetros: 1920x1080 @ 60fps | 6000kbps | encoder=h264_nvenc | has_audio=false
+[cmd] ffmpeg -hide_banner -loglevel warning -fflags +genpts -f matroska -i tcp://127.0.0.1:50966 -f lavfi -i anullsrc=r=48000:cl=stereo -vf scale=1920:1080:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad=1920:1080:(ow-iw)/2:(oh-ih)/2 -c:v h264_nvenc -preset p4 -tune ll -rc cbr -zerolatency 1 -bf 0 -profile:v high -r 60 -b:v 6000k -maxrate 6000k -bufsize 6000k -g 120 -pix_fmt yuv420p -c:a aac -b:a 320k -ac 2 -ar 48000 -map 0:v:0 -map 1:a:0 -shortest -f flv -flvflags no_duration_filesize rtmp://sao01.contribute.live-video.net/app/****d12l
+[ws] WebView2 conectado ao canal local.
+[tcp] FFmpeg conectado na porta local 50966
+[stream] Primeiro bloco WebM encaminhado ao FFmpeg (1 bytes).
+[ffmpeg] [vf#0:0 @ 0000024b52e032c0] More than 1000 frames duplicated
+[ffmpeg] [swscaler @ 0000024b7b846540] deprecated pixel format used, make sure you did set range correctly
+[ffmpeg] [swscaler @ 0000024b56da0980] deprecated pixel format used, make sure you did set range correctly
+[ffmpeg] [swscaler @ 0000024b7eb81b40] deprecated pixel format used, make sure you did set range correctly
+[ffmpeg] [swscaler @ 0000024b56f0d040] deprecated pixel format used, make sure you did set range correctly
+[stop] Transmissão encerrada pelo usuário.
+
+============================================================

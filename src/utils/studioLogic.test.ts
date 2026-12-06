@@ -50,6 +50,7 @@ import {
   maskStreamKey,
   matchHotkeyEvent,
   normalizeAudioCapabilities,
+  parseBroadcastResolution,
   parseRtmpEndpoint,
   pickBestStreamRecorderMimeType,
   pickPreferredVirtualOutput,
@@ -1110,26 +1111,42 @@ test('buildTauriBroadcastPayload propagates has_audio and pickBestStreamRecorder
       bitrateKbps: 16000,
       splitAudioTracks: false,
     },
+    audioQuality: {
+      channelLayout: 'auto',
+      sampleRateHz: 48000,
+      bitDepth: 24,
+      recordingCodec: 'opus',
+      recordingBitrateKbps: 320,
+      directLpcmPassthrough: true,
+      headphoneDownmixStereo: true,
+      zeroLatencyMode: false,
+    },
     audioDelayMs: 0,
     hasAudio: true,
   });
   assert.equal(audioPayload.has_audio, true);
+  // Bitrate de áudio da live (160 kbps) deve prevalecer sobre o bitrate de gravação local (320 kbps)
+  assert.equal(audioPayload.audio_bitrate_kbps, 160);
+
+  assert.deepEqual(parseBroadcastResolution('1920x1080'), { width: 1920, height: 1080 });
+  assert.deepEqual(parseBroadcastResolution('1281x721'), { width: 1280, height: 720 });
+  assert.deepEqual(parseBroadcastResolution('invalido'), { width: 1920, height: 1080 });
 
   assert.equal(
     pickBestStreamRecorderMimeType(
       true,
       (m) => m === 'video/webm;codecs=vp8,opus' || m === 'video/webm;codecs=h264,opus'
     ),
-    'video/webm;codecs=h264,opus'
+    'video/webm;codecs=vp8,opus'
   );
   assert.equal(
-    pickBestStreamRecorderMimeType(true, (m) => m === 'video/webm;codecs=vp8,opus'),
-    'video/webm;codecs=vp8,opus'
+    pickBestStreamRecorderMimeType(true, (m) => m === 'video/webm;codecs=h264,opus'),
+    'video/webm;codecs=h264,opus'
   );
   assert.equal(
     pickBestStreamRecorderMimeType(
       false,
-      (m) => m === 'video/webm;codecs=vp8' || m === 'video/webm;codecs=vp8,opus'
+      (m) => m === 'video/webm;codecs=vp8' || m === 'video/webm;codecs=h264'
     ),
     'video/webm;codecs=vp8'
   );
@@ -1137,9 +1154,9 @@ test('buildTauriBroadcastPayload propagates has_audio and pickBestStreamRecorder
     pickBestStreamRecorderMimeType(false, () => false),
     'video/webm'
   );
-  assert.equal(computeLocalIngestBitrateBps(6000), 12_000_000);
-  assert.equal(computeLocalIngestBitrateBps(8000), 16_000_000);
-  assert.equal(computeLocalIngestBitrateBps(25000), 20_000_000);
+  assert.equal(computeLocalIngestBitrateBps(6000), 9_000_000);
+  assert.equal(computeLocalIngestBitrateBps(4500), 8_000_000);
+  assert.equal(computeLocalIngestBitrateBps(25000), 14_000_000);
 });
 
 

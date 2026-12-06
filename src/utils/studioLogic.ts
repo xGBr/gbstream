@@ -540,6 +540,22 @@ export function validateBroadcastTargets(
   return { valid: true, readyPlatforms: enabled };
 }
 
+/**
+ * Converte a resolução de transmissão (ex: "1920x1080") em dimensões pares seguras
+ * para renderização no canvas dedicado de broadcast sem sobrecarga de 1440p/4K.
+ */
+export function parseBroadcastResolution(resolution: string): { width: number; height: number } {
+  const [wStr, hStr] = String(resolution || '1920x1080').split('x');
+  const rawW = Number(wStr);
+  const rawH = Number(hStr);
+  const clampedW = Number.isFinite(rawW) && rawW > 0 ? Math.min(3840, Math.max(320, Math.round(rawW))) : 1920;
+  const clampedH = Number.isFinite(rawH) && rawH > 0 ? Math.min(2160, Math.max(240, Math.round(rawH))) : 1080;
+  return {
+    width: Math.floor(clampedW / 2) * 2,
+    height: Math.floor(clampedH / 2) * 2,
+  };
+}
+
 export function buildTauriBroadcastPayload(params: {
   platforms: StreamPlatformConfig[];
   broadcastConfig: StreamBroadcastConfig;
@@ -550,9 +566,7 @@ export function buildTauriBroadcastPayload(params: {
   audioDeviceName?: string;
   hasAudio?: boolean;
 }) {
-  const [wStr, hStr] = params.broadcastConfig.resolution.split('x');
-  const width = Number(wStr) || 1920;
-  const height = Number(hStr) || 1080;
+  const { width, height } = parseBroadcastResolution(params.broadcastConfig.resolution);
   const targetChannels = params.audioQuality
     ? getRequestedChannelCount(params.audioQuality.channelLayout, 2)
     : 2;
@@ -567,8 +581,9 @@ export function buildTauriBroadcastPayload(params: {
     audio_sample_rate_hz: params.audioQuality?.sampleRateHz ?? 48000,
     audio_bit_depth: params.audioQuality?.bitDepth ?? 24,
     audio_codec: params.audioQuality?.recordingCodec ?? 'aac',
+    // Respeita o bitrate AAC configurado para a transmissão (ex: 160 kbps recomendado pela Twitch)
     audio_bitrate_kbps:
-      params.audioQuality?.recordingBitrateKbps ?? params.broadcastConfig.audioBitrateKbps,
+      params.broadcastConfig.audioBitrateKbps ?? params.audioQuality?.recordingBitrateKbps ?? 160,
     encoder: params.broadcastConfig.encoder,
     bitrate_kbps: params.broadcastConfig.bitrateKbps,
     fps: params.broadcastConfig.fps,
@@ -597,9 +612,9 @@ export function buildTauriBroadcastPayload(params: {
 }
 
 /**
- * Escolhe o melhor MIME type de WebM suportado pelo MediaRecorder para envio
- * em tempo real ao motor FFmpeg. Prioriza H.264 acelerado por GPU no Windows/WebView2
- * (evitando gargalo de CPU do VP8 em 1080p60) e faz fallback limpo para VP8/VP9.
+ * Escolhe o melhor MIME type WebM suportado pelo MediaRecorder para envio em tempo real
+ * ao motor FFmpeg. Prioriza VP8 multi-thread em tempo real (nativo yuv420p sem quedas
+ * dinâmicas de resolução do OpenH264 no Chromium/WebView2) com fallback para H.264/VP9.
  */
 export function pickBestStreamRecorderMimeType(
   hasAudio: boolean,
@@ -614,16 +629,16 @@ export function pickBestStreamRecorderMimeType(
 
   const candidates = hasAudio
     ? [
+        'video/webm;codecs=vp8,opus',
         'video/webm;codecs=h264,opus',
         'video/webm;codecs=avc1.42E01E,opus',
-        'video/webm;codecs=vp8,opus',
         'video/webm;codecs=vp9,opus',
         'video/webm',
       ]
     : [
+        'video/webm;codecs=vp8',
         'video/webm;codecs=h264',
         'video/webm;codecs=avc1.42E01E',
-        'video/webm;codecs=vp8',
         'video/webm;codecs=vp9',
         'video/webm',
       ];
@@ -632,12 +647,12 @@ export function pickBestStreamRecorderMimeType(
 }
 
 /**
- * Calcula o bitrate da ponte local WebView2 -> FFmpeg (127.0.0.1 em RAM) para manter
- * nitidez máxima sem dupla compressão antes do encode CBR final enviado à plataforma.
+ * Calcula o bitrate da ponte local WebView2 -> FFmpeg (127.0.0.1 em RAM) equilibrando
+ * nitidez sem sobrecarregar o encoder de ingestão do navegador antes do NVENC CBR final.
  */
 export function computeLocalIngestBitrateBps(outputBitrateKbps: number): number {
   const safeKbps = Number.isFinite(outputBitrateKbps) ? Math.max(1500, outputBitrateKbps) : 6000;
-  return Math.min(20_000_000, Math.max(12_000_000, Math.round(safeKbps * 2000)));
+  return Math.min(14_000_000, Math.max(8_000_000, Math.round(safeKbps * 1500)));
 }
 
 export interface TauriTextOverlayPayload {
