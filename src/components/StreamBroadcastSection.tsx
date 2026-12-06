@@ -6,8 +6,10 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
   Eye,
   EyeOff,
+  FileDown,
   KeyRound,
   MessageCircle,
   Radio,
@@ -51,6 +53,8 @@ interface StreamBroadcastSectionProps {
   onVerifyTargets: () => void;
   onToggleLiveStream: () => void;
   onToggleTwitchChat: () => void;
+  onExportStreamLog: () => Promise<void> | void;
+  onCopyStreamLog: () => Promise<boolean>;
 }
 
 const PLATFORM_BRAND_DOT_CLASS: Record<StreamPlatformId, string> = {
@@ -82,6 +86,8 @@ export const StreamBroadcastSection: React.FC<StreamBroadcastSectionProps> = ({
   onVerifyTargets,
   onToggleLiveStream,
   onToggleTwitchChat,
+  onExportStreamLog,
+  onCopyStreamLog,
 }) => {
   const [activePlatformId, setActivePlatformId] = useState<StreamPlatformId | null>(null);
   const [platformDraft, setPlatformDraft] = useState<StreamPlatformConfig | null>(null);
@@ -89,6 +95,15 @@ export const StreamBroadcastSection: React.FC<StreamBroadcastSectionProps> = ({
   const [revealedToken, setRevealedToken] = useState(false);
   const [credsExpanded, setCredsExpanded] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [copiedLog, setCopiedLog] = useState(false);
+
+  const handleCopyLogClick = async () => {
+    const ok = await onCopyStreamLog();
+    if (ok) {
+      setCopiedLog(true);
+      window.setTimeout(() => setCopiedLog(false), 2400);
+    }
+  };
 
   const enabledCount = platforms.filter((p) => p.enabled).length;
   const readyCount = platforms.filter(
@@ -178,6 +193,17 @@ export const StreamBroadcastSection: React.FC<StreamBroadcastSectionProps> = ({
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             type="button"
+            data-testid="export-stream-log-btn"
+            onClick={() => void onExportStreamLog()}
+            title="Baixar relatório técnico da transmissão e do FFmpeg (.txt com chaves mascaradas)"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-900 border border-white/[0.1] text-xs font-medium text-zinc-300 hover:text-zinc-100 hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FileDown className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+            <span>Exportar Log</span>
+          </button>
+
+          <button
+            type="button"
             data-testid="verify-stream-targets"
             onClick={() => {
               setSavedNotice(null);
@@ -230,10 +256,41 @@ export const StreamBroadcastSection: React.FC<StreamBroadcastSectionProps> = ({
         <div
           role="alert"
           data-testid="stream-error-banner"
-          className="rounded-lg bg-rose-500/10 border border-rose-500/35 px-3.5 py-2.5 text-xs text-rose-200 flex items-start gap-2.5"
+          className="rounded-lg bg-rose-500/10 border border-rose-500/35 px-3.5 py-2.5 text-xs text-rose-200 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
         >
-          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
-          <span>{streamError}</span>
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+            <span className="break-words">{streamError}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0 sm:ml-2">
+            <button
+              type="button"
+              data-testid="error-copy-log-btn"
+              onClick={() => void handleCopyLogClick()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-rose-950/60 hover:bg-rose-900/70 border border-rose-400/30 text-[11px] font-medium text-rose-100 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              {copiedLog ? (
+                <>
+                  <Check className="w-3 h-3 text-emerald-300" aria-hidden="true" />
+                  <span>Copiado!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3" aria-hidden="true" />
+                  <span>Copiar Log</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              data-testid="error-export-log-btn"
+              onClick={() => void onExportStreamLog()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-[11px] font-semibold text-rose-50 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <FileDown className="w-3 h-3" aria-hidden="true" />
+              <span>Exportar Log (.txt)</span>
+            </button>
+          </div>
         </div>
       )}
 

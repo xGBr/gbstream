@@ -96,6 +96,8 @@ interface StreamerModeViewProps {
   onVerifyTargets: () => void;
   onToggleLiveStream: () => void;
   onToggleTwitchChat: () => void;
+  onExportStreamLog: () => Promise<void> | void;
+  onCopyStreamLog: () => Promise<boolean>;
   hasCaptureSignal: boolean;
   screenShareState: ScreenShareState;
   onUpdateScreenSharePrefs: (patch: Partial<ScreenShareState>) => void;
@@ -181,6 +183,8 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
   onVerifyTargets,
   onToggleLiveStream,
   onToggleTwitchChat,
+  onExportStreamLog,
+  onCopyStreamLog,
   hasCaptureSignal,
   screenShareState,
   onUpdateScreenSharePrefs,
@@ -763,6 +767,8 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
         onVerifyTargets={onVerifyTargets}
         onToggleLiveStream={onToggleLiveStream}
         onToggleTwitchChat={onToggleTwitchChat}
+        onExportStreamLog={onExportStreamLog}
+        onCopyStreamLog={onCopyStreamLog}
       />
 
       {/* Grupo 2: Opções do Streamer (seletor em cards -> submenu -> Salvar e Ocultar) */}

@@ -25,6 +25,13 @@ const SettingsBackupModal = lazy(() =>
 const StreamerModeView = lazy(() =>
   import('./components/StreamerModeView').then((m) => ({ default: m.StreamerModeView }))
 );
+import {
+  buildDiagnosticLogFileName,
+  buildStreamDiagnosticReport,
+  createStreamLogEntry,
+  type StreamLogEntry,
+  type StreamLogLevel,
+} from './utils/streamDiagnostics';
 import type {
   AudioHardwareCapabilities,
   AudioInputDevice,
@@ -1171,6 +1178,98 @@ export default function App() {
     }
   }, []);
 
+  const streamLogEntriesRef = useRef<StreamLogEntry[]>([]);
+  const appendStreamLog = useCallback(
+    (level: StreamLogLevel, source: string, message: string) => {
+      const next = [...streamLogEntriesRef.current, createStreamLogEntry(level, source, message)];
+      streamLogEntriesRef.current = next.length > 150 ? next.slice(next.length - 150) : next;
+    },
+    []
+  );
+
+  const buildFullStreamDiagnosticText = useCallback(async (): Promise<string> => {
+    const tauriInvoke = (
+      window as unknown as {
+        __TAURI_INTERNALS__?: {
+          invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+        };
+      }
+    ).__TAURI_INTERNALS__?.invoke;
+
+    let nativeBackendLog: string | null = null;
+    if (tauriInvoke) {
+      try {
+        nativeBackendLog = await tauriInvoke<string>('get_stream_diagnostics_log');
+      } catch (err) {
+        nativeBackendLog = `(não foi possível ler log nativo: ${
+          err instanceof Error ? err.message : String(err)
+        })`;
+      }
+    }
+
+    return buildStreamDiagnosticReport({
+      isTauriEnv,
+      ffmpegAvailable,
+      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
+      screenInfo:
+        typeof window !== 'undefined'
+          ? `${window.innerWidth}x${window.innerHeight} (screen ${window.screen?.width ?? 0}x${window.screen?.height ?? 0} @ ${window.devicePixelRatio || 1}x)`
+          : undefined,
+      hasCaptureSignal,
+      screenShareActive: screenShareState.active,
+      facecamEnabled: facecamConfig.enabled,
+      isStreamingLive,
+      streamError,
+      streamStatusMessage,
+      captureProfile,
+      audioQuality,
+      broadcastConfig: streamBroadcastConfig,
+      platforms: streamPlatforms,
+      targetDiagnostics,
+      frontendLogs: streamLogEntriesRef.current,
+      nativeBackendLog,
+    });
+  }, [
+    isTauriEnv,
+    ffmpegAvailable,
+    hasCaptureSignal,
+    screenShareState.active,
+    facecamConfig.enabled,
+    isStreamingLive,
+    streamError,
+    streamStatusMessage,
+    captureProfile,
+    audioQuality,
+    streamBroadcastConfig,
+    streamPlatforms,
+    targetDiagnostics,
+  ]);
+
+  const handleExportStreamLog = useCallback(async () => {
+    const report = await buildFullStreamDiagnosticText();
+    const filename = buildDiagnosticLogFileName();
+    const blob = new Blob([report], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    setStreamStatusMessage(`Log de diagnóstico exportado (${filename}). Chaves foram mascaradas.`);
+  }, [buildFullStreamDiagnosticText]);
+
+  const handleCopyStreamLog = useCallback(async (): Promise<boolean> => {
+    const report = await buildFullStreamDiagnosticText();
+    try {
+      await navigator.clipboard.writeText(report);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [buildFullStreamDiagnosticText]);
+
   const handleToggleLiveStream = useCallback(async () => {
     setStreamError(null);
     setStreamStatusMessage(null);
@@ -1204,10 +1303,16 @@ export default function App() {
     if (tauriInvoke) {
       const sourceStream = broadcastStreamGetterRef.current?.(streamBroadcastConfig.fps);
       if (!sourceStream) {
+        appendStreamLog('ERROR', 'canvas', 'Canvas indisponível ao iniciar transmissão nativa.');
         setStreamError('Canvas de captura indisponível para iniciar a transmissão.');
         return;
       }
       const hasAudio = sourceStream.getAudioTracks().length > 0;
+      appendStreamLog(
+        'INFO',
+        'live',
+        `Iniciando transmissão nativa para [${readyNames}] (videoTracks=${sourceStream.getVideoTracks().length}, audioTracks=${sourceStream.getAudioTracks().length}, fps=${streamBroadcastConfig.fps}, bitrate=${streamBroadcastConfig.bitrateKbps}kbps).`
+      );
 
       try {
         const activeOverlays = streamBroadcastConfig.includeOverlays
@@ -1239,6 +1344,11 @@ export default function App() {
 
         const ingestWsUrl = status?.ingest_ws_url ?? status?.ingestWsUrl;
         const activeEncoder = status?.encoder || streamBroadcastConfig.encoder;
+        appendStreamLog(
+          'INFO',
+          'tauri',
+          `start_multistream OK (encoder=${activeEncoder}, ws=${ingestWsUrl ? 'ativo' : 'ausente'}).`
+        );
 
         if (ingestWsUrl) {
           const ws = new WebSocket(ingestWsUrl);
@@ -1265,15 +1375,28 @@ export default function App() {
             } catch {
               recorder = new MediaRecorder(sourceStream);
             }
+            appendStreamLog(
+              'INFO',
+              'recorder',
+              `MediaRecorder iniciado (mime=${recorder.mimeType || recorderOptions.mimeType || 'padrão'}).`
+            );
             recorder.ondataavailable = (chunkEvt) => {
               if (chunkEvt.data.size > 0 && ws.readyState === WebSocket.OPEN) {
                 if (!sentFirstChunk || ws.bufferedAmount < 4 * 1024 * 1024) {
+                  if (!sentFirstChunk) {
+                    appendStreamLog(
+                      'INFO',
+                      'recorder',
+                      `Primeiro bloco WebM enviado (${chunkEvt.data.size} bytes).`
+                    );
+                  }
                   sentFirstChunk = true;
                   ws.send(chunkEvt.data);
                 }
               }
             };
             recorder.onerror = () => {
+              appendStreamLog('ERROR', 'recorder', 'Erro no MediaRecorder ao capturar quadros do canvas.');
               stopLiveWebRelay();
               void tauriInvoke('stop_multistream').catch(() => undefined);
               setIsStreamingLive(false);
@@ -1285,6 +1408,7 @@ export default function App() {
           };
 
           ws.onopen = () => {
+            appendStreamLog('INFO', 'ws', 'Conexão WebSocket local aberta com motor FFmpeg.');
             startNativeRecorder();
           };
 
@@ -1292,14 +1416,18 @@ export default function App() {
             try {
               const msg = JSON.parse(evt.data);
               if (msg.type === 'ready') {
+                appendStreamLog('INFO', 'ws', 'Motor FFmpeg confirmou canal TCP pronto (ready).');
                 startNativeRecorder();
               } else if (msg.type === 'error') {
+                const errMsg = msg.message || 'Falha durante a transmissão nativa FFmpeg.';
+                appendStreamLog('ERROR', 'ffmpeg', errMsg);
                 stopLiveWebRelay();
                 void tauriInvoke('stop_multistream').catch(() => undefined);
                 setIsStreamingLive(false);
                 setStreamStatusMessage(null);
-                setStreamError(msg.message || 'Falha durante a transmissão nativa FFmpeg.');
+                setStreamError(errMsg);
               } else if (msg.type === 'ended') {
+                appendStreamLog('INFO', 'ffmpeg', 'Transmissão encerrada pelo motor FFmpeg (ended).');
                 stopLiveWebRelay();
                 setIsStreamingLive(false);
               }
@@ -1309,6 +1437,7 @@ export default function App() {
           };
 
           ws.onerror = () => {
+            appendStreamLog('ERROR', 'ws', 'Erro na conexão WebSocket local com o motor FFmpeg.');
             stopLiveWebRelay();
             void tauriInvoke('stop_multistream').catch(() => undefined);
             setIsStreamingLive(false);
@@ -1323,10 +1452,10 @@ export default function App() {
           `Transmitindo ao vivo (Nativo · ${activeEncoder}) para: ${readyNames}.`
         );
       } catch (err) {
+        const errMsg = `Falha ao iniciar transmissão nativa: ${err instanceof Error ? err.message : String(err)}`;
+        appendStreamLog('ERROR', 'tauri', errMsg);
         stopLiveWebRelay();
-        setStreamError(
-          `Falha ao iniciar transmissão nativa: ${err instanceof Error ? err.message : String(err)}`
-        );
+        setStreamError(errMsg);
       }
       return;
     }
@@ -2491,6 +2620,8 @@ export default function App() {
             onVerifyTargets={handleVerifyStreamTargets}
             onToggleLiveStream={handleToggleLiveStream}
             onToggleTwitchChat={handleToggleTwitchChat}
+            onExportStreamLog={handleExportStreamLog}
+            onCopyStreamLog={handleCopyStreamLog}
             hasCaptureSignal={hasCaptureSignal}
             screenShareState={screenShareState}
             onUpdateScreenSharePrefs={handleScreenShareChange}

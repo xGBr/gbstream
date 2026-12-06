@@ -56,6 +56,12 @@ async fn verify_stream_targets(
 }
 
 #[tauri::command]
+async fn get_stream_diagnostics_log(state: State<'_, StudioState>) -> Result<String, String> {
+    let manager = state.stream_manager.lock().await;
+    Ok(manager.get_diagnostics_log().await)
+}
+
+#[tauri::command]
 async fn connect_twitch_chat(app: AppHandle, channel: String) -> Result<(), String> {
     tokio::spawn(async move {
         if let Err(err) = chat::listen_twitch_irc(app, channel).await {
@@ -81,6 +87,7 @@ fn main() {
             stop_multistream,
             sync_overlays,
             verify_stream_targets,
+            get_stream_diagnostics_log,
             connect_twitch_chat
         ])
         .run(tauri::generate_context!())
