@@ -46,6 +46,7 @@ pub struct TextOverlay {
 
 /// Constrói a cadeia de filtros `drawtext` do FFmpeg para queimar as sobreposições
 /// de texto diretamente na saída RTMP mantendo a renderização nítida em 1080p60.
+#[allow(dead_code)]
 pub fn build_ffmpeg_drawtext_chain(
     overlays: &[TextOverlay],
     canvas_width: u32,

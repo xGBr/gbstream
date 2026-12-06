@@ -726,8 +726,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       const audioTrack =
         broadcastDestStreamRef.current?.getAudioTracks()[0] ??
         shareDestStreamRef.current?.getAudioTracks()[0] ??
-        destAudioStreamRef.current?.getAudioTracks()[0];
-      if (audioTrack) tracks.push(audioTrack);
+        destAudioStreamRef.current?.getAudioTracks()[0] ??
+        screenStreamRef.current?.getAudioTracks()[0] ??
+        micStreamRef.current?.getAudioTracks()[0];
+      if (audioTrack && audioTrack.readyState === 'live') tracks.push(audioTrack);
       return new MediaStream(tracks);
     };
     return () => {

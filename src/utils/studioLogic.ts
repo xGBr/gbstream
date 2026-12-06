@@ -548,6 +548,7 @@ export function buildTauriBroadcastPayload(params: {
   audioQuality?: AudioQualityConfig;
   videoDeviceName?: string;
   audioDeviceName?: string;
+  hasAudio?: boolean;
 }) {
   const [wStr, hStr] = params.broadcastConfig.resolution.split('x');
   const width = Number(wStr) || 1920;
@@ -561,6 +562,7 @@ export function buildTauriBroadcastPayload(params: {
     audio_device_name: params.audioDeviceName || 'Interface de áudio digital (USB/HDMI)',
     mic_device_name: null,
     audio_delay_ms: params.audioDelayMs,
+    has_audio: params.hasAudio ?? true,
     audio_channels: targetChannels,
     audio_sample_rate_hz: params.audioQuality?.sampleRateHz ?? 48000,
     audio_bit_depth: params.audioQuality?.bitDepth ?? 24,
@@ -592,6 +594,33 @@ export function buildTauriBroadcastPayload(params: {
         }
       : null,
   };
+}
+
+/**
+ * Escolhe o melhor MIME type de WebM suportado pelo MediaRecorder para envio
+ * em tempo real ao motor FFmpeg, evitando falhas quando o stream não possui faixa de áudio.
+ */
+export function pickBestStreamRecorderMimeType(
+  hasAudio: boolean,
+  isSupported?: (mime: string) => boolean
+): string {
+  const check =
+    isSupported ??
+    ((mime: string) =>
+      typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function'
+        ? MediaRecorder.isTypeSupported(mime)
+        : false);
+
+  const candidates = hasAudio
+    ? [
+        'video/webm;codecs=h264,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm;codecs=vp9,opus',
+        'video/webm',
+      ]
+    : ['video/webm;codecs=h264', 'video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm'];
+
+  return candidates.find((mime) => check(mime)) ?? 'video/webm';
 }
 
 export interface TauriTextOverlayPayload {

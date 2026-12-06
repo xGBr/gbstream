@@ -19,6 +19,9 @@ const RecordingView = lazy(() =>
 const ShortcutsModal = lazy(() =>
   import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
 );
+const SettingsBackupModal = lazy(() =>
+  import('./components/SettingsBackupModal').then((m) => ({ default: m.SettingsBackupModal }))
+);
 const StreamerModeView = lazy(() =>
   import('./components/StreamerModeView').then((m) => ({ default: m.StreamerModeView }))
 );
@@ -102,6 +105,7 @@ import {
   isVirtualAudioCableDevice,
   matchHotkeyEvent,
   normalizeAudioCapabilities,
+  pickBestStreamRecorderMimeType,
   pickPreferredVirtualOutput,
   resolveDlssPresetPatch,
   resolveTauriBroadcastDeviceNames,
@@ -110,6 +114,11 @@ import {
   validateBroadcastTargets,
   validateRecordingConfig,
 } from './utils/studioLogic';
+import type {
+  BackupCategoryId,
+  CapiViewBackupFile,
+  CapiViewSettingsSnapshot,
+} from './utils/settingsBackup';
 
 const STORAGE_KEYS = {
   overlays: 'pulsecast.overlays.v2',
@@ -138,6 +147,8 @@ const STORAGE_KEYS = {
   facecamConfig: 'capiview.facecamConfig.v1',
   audioLimiter: 'capiview.audioLimiter.v1',
   hotkeyBindings: 'capiview.hotkeyBindings.v2',
+  hdmiGain: 'capiview.hdmiGain.v1',
+  lastBackupSavedAt: 'capiview.lastBackupSavedAt.v1',
 };
 
 function loadSaved<T>(key: string, fallback: T): T {
@@ -199,7 +210,9 @@ export default function App() {
 
   // Mixer de Áudio, Entradas USB, Microfone & Saídas disponíveis
   // A captura só inicia após clicar em "Conectar Placa", mantendo o app silencioso ao abrir
-  const [hdmiGain, setHdmiGain] = useState(90);
+  const [hdmiGain, setHdmiGain] = useState<number>(() =>
+    loadSaved<number>(STORAGE_KEYS.hdmiGain, 90)
+  );
   const [hdmiMuted, setHdmiMuted] = useState(false);
   const [hdmiMonitor, setHdmiMonitor] = useState(true);
   const [audioInputs, setAudioInputs] = useState<AudioInputDevice[]>([]);
@@ -369,6 +382,10 @@ export default function App() {
   }));
   const [galleryItems, setGalleryItems] = useState<GalleryMediaItem[]>([]);
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
+  const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [lastBackupSavedAt, setLastBackupSavedAt] = useState<string | null>(() =>
+    loadSaved<string | null>(STORAGE_KEYS.lastBackupSavedAt, null)
+  );
   const [hotkeyNotice, setHotkeyNotice] = useState<string | null>(null);
   const studioActionsRef = useRef<StudioQuickActions | null>(null);
   const hotkeyNoticeTimerRef = useRef<number | null>(null);
@@ -486,6 +503,7 @@ export default function App() {
   usePersistToStorage(STORAGE_KEYS.perfOverlay, perfOverlayVisible);
   usePersistToStorage(STORAGE_KEYS.frameGen, frameGenConfig);
   usePersistToStorage(STORAGE_KEYS.studioEnhancements, studioEnhancements);
+  usePersistToStorage(STORAGE_KEYS.hdmiGain, hdmiGain);
 
   useEffect(() => {
     fetch('/api/stream/capabilities')
@@ -1129,6 +1147,8 @@ export default function App() {
   const stopLiveWebRelay = useCallback(() => {
     if (streamRecorderRef.current && streamRecorderRef.current.state !== 'inactive') {
       try {
+        streamRecorderRef.current.ondataavailable = null;
+        streamRecorderRef.current.onerror = null;
         streamRecorderRef.current.stop();
       } catch {
         // ignore
@@ -1137,6 +1157,9 @@ export default function App() {
     }
     if (streamWsRef.current) {
       try {
+        streamWsRef.current.onopen = null;
+        streamWsRef.current.onmessage = null;
+        streamWsRef.current.onerror = null;
         if (streamWsRef.current.readyState === WebSocket.OPEN) {
           streamWsRef.current.send(JSON.stringify({ action: 'stop' }));
         }
@@ -1161,10 +1184,10 @@ export default function App() {
     ).__TAURI_INTERNALS__?.invoke;
 
     if (isStreamingLive) {
+      stopLiveWebRelay();
       if (tauriInvoke) {
         await tauriInvoke('stop_multistream').catch(() => undefined);
       }
-      stopLiveWebRelay();
       setIsStreamingLive(false);
       setStreamStatusMessage('Transmissão encerrada.');
       return;
@@ -1179,6 +1202,13 @@ export default function App() {
     const readyNames = validation.readyPlatforms.map((p) => p.name).join(', ');
 
     if (tauriInvoke) {
+      const sourceStream = broadcastStreamGetterRef.current?.(streamBroadcastConfig.fps);
+      if (!sourceStream) {
+        setStreamError('Canvas de captura indisponível para iniciar a transmissão.');
+        return;
+      }
+      const hasAudio = sourceStream.getAudioTracks().length > 0;
+
       try {
         const activeOverlays = streamBroadcastConfig.includeOverlays
           ? buildTauriOverlayPayload(overlays, telemetry)
@@ -1198,12 +1228,97 @@ export default function App() {
           audioQuality,
           videoDeviceName: resolvedDevices.videoDeviceName,
           audioDeviceName: resolvedDevices.audioDeviceName,
+          hasAudio,
         });
-        await tauriInvoke('start_multistream', { config: payload });
+        const status = await tauriInvoke<{
+          active?: boolean;
+          encoder?: string;
+          ingest_ws_url?: string;
+          ingestWsUrl?: string;
+        }>('start_multistream', { config: payload });
+
+        const ingestWsUrl = status?.ingest_ws_url ?? status?.ingestWsUrl;
+        const activeEncoder = status?.encoder || streamBroadcastConfig.encoder;
+
+        if (ingestWsUrl) {
+          const ws = new WebSocket(ingestWsUrl);
+          streamWsRef.current = ws;
+
+          const startNativeRecorder = () => {
+            if (streamRecorderRef.current) return;
+            const mime = pickBestStreamRecorderMimeType(hasAudio);
+            const recorderOptions: MediaRecorderOptions = {
+              videoBitsPerSecond: streamBroadcastConfig.bitrateKbps * 1000,
+            };
+            if (
+              mime &&
+              typeof MediaRecorder !== 'undefined' &&
+              typeof MediaRecorder.isTypeSupported === 'function' &&
+              MediaRecorder.isTypeSupported(mime)
+            ) {
+              recorderOptions.mimeType = mime;
+            }
+            const recorder = new MediaRecorder(sourceStream, recorderOptions);
+            recorder.ondataavailable = (chunkEvt) => {
+              if (
+                chunkEvt.data.size > 0 &&
+                ws.readyState === WebSocket.OPEN &&
+                ws.bufferedAmount < 4 * 1024 * 1024
+              ) {
+                ws.send(chunkEvt.data);
+              }
+            };
+            recorder.onerror = () => {
+              stopLiveWebRelay();
+              void tauriInvoke('stop_multistream').catch(() => undefined);
+              setIsStreamingLive(false);
+              setStreamStatusMessage(null);
+              setStreamError('Erro ao capturar quadros do canvas para transmissão nativa.');
+            };
+            recorder.start(250);
+            streamRecorderRef.current = recorder;
+          };
+
+          ws.onopen = () => {
+            startNativeRecorder();
+          };
+
+          ws.onmessage = (evt) => {
+            try {
+              const msg = JSON.parse(evt.data);
+              if (msg.type === 'ready') {
+                startNativeRecorder();
+              } else if (msg.type === 'error') {
+                stopLiveWebRelay();
+                void tauriInvoke('stop_multistream').catch(() => undefined);
+                setIsStreamingLive(false);
+                setStreamStatusMessage(null);
+                setStreamError(msg.message || 'Falha durante a transmissão nativa FFmpeg.');
+              } else if (msg.type === 'ended') {
+                stopLiveWebRelay();
+                setIsStreamingLive(false);
+              }
+            } catch {
+              // ignore non-JSON frames
+            }
+          };
+
+          ws.onerror = () => {
+            stopLiveWebRelay();
+            void tauriInvoke('stop_multistream').catch(() => undefined);
+            setIsStreamingLive(false);
+            setStreamStatusMessage(null);
+            setStreamError('Falha ao conectar no canal local de vídeo do motor FFmpeg.');
+          };
+        }
+
         setStreamDurationSec(0);
         setIsStreamingLive(true);
-        setStreamStatusMessage(`Transmitindo ao vivo (Nativo) para: ${readyNames}.`);
+        setStreamStatusMessage(
+          `Transmitindo ao vivo (Nativo · ${activeEncoder}) para: ${readyNames}.`
+        );
       } catch (err) {
+        stopLiveWebRelay();
         setStreamError(
           `Falha ao iniciar transmissão nativa: ${err instanceof Error ? err.message : String(err)}`
         );
@@ -1248,11 +1363,7 @@ export default function App() {
       try {
         const msg = JSON.parse(evt.data);
         if (msg.type === 'started') {
-          const mime = MediaRecorder.isTypeSupported('video/webm;codecs=h264')
-            ? 'video/webm;codecs=h264'
-            : MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
-            ? 'video/webm;codecs=vp8,opus'
-            : 'video/webm';
+          const mime = pickBestStreamRecorderMimeType(sourceStream.getAudioTracks().length > 0);
           const recorder = new MediaRecorder(sourceStream, {
             mimeType: mime,
             videoBitsPerSecond: streamBroadcastConfig.bitrateKbps * 1000,
@@ -1844,6 +1955,220 @@ export default function App() {
     studioActionsRef.current?.stopScreenShare();
   }, []);
 
+  const handleOpenBackupModal = useCallback(() => {
+    setBackupModalOpen(true);
+  }, []);
+
+  const getCurrentSettingsSnapshot = useCallback((): Required<CapiViewSettingsSnapshot> => {
+    return {
+      overlays: {
+        overlays,
+        overlaysHidden,
+        donationGoal,
+        chatAlertConfig,
+        streamerAlerts,
+        facecamConfig,
+      },
+      streaming: {
+        streamPlatforms,
+        streamBroadcastConfig,
+        recordingConfig,
+      },
+      audio: {
+        hdmiGain,
+        hdmiMuted,
+        hdmiMonitor,
+        selectedAudioInputId,
+        selectedAudioOutputId,
+        micConfig,
+        shareConfig,
+        audioQuality,
+        audioLimiterConfig,
+        audioDelayMs: captureProfile.audioDelayMs,
+      },
+      studio: {
+        captureProfile,
+        fitMode,
+        hdrEnabled,
+        imageConfig,
+        frameGenConfig,
+        studioEnhancements,
+        consoleProfiles,
+        activeConsoleProfileId,
+        cropConfig,
+        hotkeyBindings,
+        telemetrySidebarOpen,
+        perfOverlayVisible,
+      },
+    };
+  }, [
+    overlays,
+    overlaysHidden,
+    donationGoal,
+    chatAlertConfig,
+    streamerAlerts,
+    facecamConfig,
+    streamPlatforms,
+    streamBroadcastConfig,
+    recordingConfig,
+    hdmiGain,
+    hdmiMuted,
+    hdmiMonitor,
+    selectedAudioInputId,
+    selectedAudioOutputId,
+    micConfig,
+    shareConfig,
+    audioQuality,
+    audioLimiterConfig,
+    captureProfile,
+    fitMode,
+    hdrEnabled,
+    imageConfig,
+    frameGenConfig,
+    studioEnhancements,
+    consoleProfiles,
+    activeConsoleProfileId,
+    cropConfig,
+    hotkeyBindings,
+    telemetrySidebarOpen,
+    perfOverlayVisible,
+  ]);
+
+  const handleSaveAllSettingsNow = useCallback(() => {
+    const nowIso = new Date().toISOString();
+    const pairs: Array<[string, unknown]> = [
+      [STORAGE_KEYS.overlays, overlays],
+      [STORAGE_KEYS.captureProfile, captureProfile],
+      [STORAGE_KEYS.recording, recordingConfig],
+      [STORAGE_KEYS.fitMode, fitMode],
+      [STORAGE_KEYS.audioOutput, selectedAudioOutputId],
+      [STORAGE_KEYS.audioInput, selectedAudioInputId],
+      [STORAGE_KEYS.micConfig, micConfig],
+      [STORAGE_KEYS.consoleProfiles, consoleProfiles],
+      [STORAGE_KEYS.activeConsoleProfileId, activeConsoleProfileId],
+      [STORAGE_KEYS.cropConfig, cropConfig],
+      [STORAGE_KEYS.facecamConfig, facecamConfig],
+      [STORAGE_KEYS.audioLimiter, audioLimiterConfig],
+      [STORAGE_KEYS.hotkeyBindings, hotkeyBindings],
+      [STORAGE_KEYS.hdrEnabled, hdrEnabled],
+      [STORAGE_KEYS.imageConfig, imageConfig],
+      [STORAGE_KEYS.shareConfig, shareConfig],
+      [STORAGE_KEYS.audioQuality, audioQuality],
+      [STORAGE_KEYS.donationGoal, donationGoal],
+      [STORAGE_KEYS.chatAlertConfig, chatAlertConfig],
+      [STORAGE_KEYS.streamerAlerts, streamerAlerts],
+      [STORAGE_KEYS.streamPlatforms, streamPlatforms],
+      [STORAGE_KEYS.streamBroadcastConfig, streamBroadcastConfig],
+      [STORAGE_KEYS.telemetrySidebar, telemetrySidebarOpen],
+      [STORAGE_KEYS.perfOverlay, perfOverlayVisible],
+      [STORAGE_KEYS.frameGen, frameGenConfig],
+      [STORAGE_KEYS.studioEnhancements, studioEnhancements],
+      [STORAGE_KEYS.hdmiGain, hdmiGain],
+      [STORAGE_KEYS.lastBackupSavedAt, nowIso],
+    ];
+    for (const [key, val] of pairs) {
+      try {
+        window.localStorage.setItem(key, JSON.stringify(val));
+      } catch {
+        // ignore quota errors
+      }
+    }
+    setLastBackupSavedAt(nowIso);
+    return nowIso;
+  }, [
+    overlays,
+    captureProfile,
+    recordingConfig,
+    fitMode,
+    selectedAudioOutputId,
+    selectedAudioInputId,
+    micConfig,
+    consoleProfiles,
+    activeConsoleProfileId,
+    cropConfig,
+    facecamConfig,
+    audioLimiterConfig,
+    hotkeyBindings,
+    hdrEnabled,
+    imageConfig,
+    shareConfig,
+    audioQuality,
+    donationGoal,
+    chatAlertConfig,
+    streamerAlerts,
+    streamPlatforms,
+    streamBroadcastConfig,
+    telemetrySidebarOpen,
+    perfOverlayVisible,
+    frameGenConfig,
+    studioEnhancements,
+    hdmiGain,
+  ]);
+
+  const handleApplySettingsBackup = useCallback(
+    (backup: CapiViewBackupFile, categories: BackupCategoryId[]) => {
+      const { settings } = backup;
+      if (categories.includes('overlays') && settings.overlays) {
+        setOverlays(settings.overlays.overlays);
+        setOverlaysHidden(settings.overlays.overlaysHidden);
+        setDonationGoal(settings.overlays.donationGoal);
+        setChatAlertConfig(settings.overlays.chatAlertConfig);
+        setStreamerAlerts(settings.overlays.streamerAlerts);
+        setFacecamConfig(settings.overlays.facecamConfig);
+      }
+      if (categories.includes('streaming') && settings.streaming) {
+        setStreamPlatforms(settings.streaming.streamPlatforms);
+        setStreamBroadcastConfig(settings.streaming.streamBroadcastConfig);
+        setRecordingConfig(settings.streaming.recordingConfig);
+      }
+      if (categories.includes('audio') && settings.audio) {
+        setHdmiGain(settings.audio.hdmiGain);
+        setHdmiMuted(settings.audio.hdmiMuted);
+        setHdmiMonitor(settings.audio.hdmiMonitor);
+        setSelectedAudioInputId(settings.audio.selectedAudioInputId);
+        setSelectedAudioOutputId(settings.audio.selectedAudioOutputId);
+        setMicConfig(settings.audio.micConfig);
+        setShareConfig(settings.audio.shareConfig);
+        setAudioQuality(settings.audio.audioQuality);
+        setAudioLimiterConfig(settings.audio.audioLimiterConfig);
+        setCaptureProfile((prev) => ({
+          ...prev,
+          audioDelayMs: settings.audio?.audioDelayMs ?? prev.audioDelayMs,
+        }));
+      }
+      if (categories.includes('studio') && settings.studio) {
+        const audioDelayOverride =
+          categories.includes('audio') && settings.audio
+            ? settings.audio.audioDelayMs
+            : settings.studio.captureProfile.audioDelayMs;
+        setCaptureProfile({
+          ...settings.studio.captureProfile,
+          audioDelayMs: audioDelayOverride,
+        });
+        setFitMode(settings.studio.fitMode);
+        setHdrEnabled(settings.studio.hdrEnabled);
+        setImageConfig(settings.studio.imageConfig);
+        setFrameGenConfig(settings.studio.frameGenConfig);
+        setStudioEnhancements(settings.studio.studioEnhancements);
+        setConsoleProfiles(settings.studio.consoleProfiles);
+        setActiveConsoleProfileId(settings.studio.activeConsoleProfileId);
+        setCropConfig(settings.studio.cropConfig);
+        setHotkeyBindings(settings.studio.hotkeyBindings);
+        setTelemetrySidebarOpen(settings.studio.telemetrySidebarOpen);
+        setPerfOverlayVisible(settings.studio.perfOverlayVisible);
+      }
+      const nowIso = new Date().toISOString();
+      setLastBackupSavedAt(nowIso);
+      try {
+        window.localStorage.setItem(STORAGE_KEYS.lastBackupSavedAt, JSON.stringify(nowIso));
+      } catch {
+        // ignore
+      }
+      showHotkeyNotice('Backup de configurações restaurado com sucesso!');
+    },
+    [showHotkeyNotice]
+  );
+
   const isStandby = isAppInStandby({
     hasCaptureSignal,
     isRecording,
@@ -1865,6 +2190,7 @@ export default function App() {
         recordingFormat={recordingConfig.format}
         onToggleRecording={handleToggleRecording}
         onOpenShortcuts={handleOpenShortcutsModal}
+        onOpenBackup={handleOpenBackupModal}
         recordHotkey={hotkeyBindings.toggleRecording}
         isStreamingLive={isStreamingLive}
         streamDurationSec={streamDurationSec}
@@ -2400,6 +2726,19 @@ export default function App() {
               setHotkeyBindings({ ...DEFAULT_HOTKEY_BINDINGS });
               showHotkeyNotice('Atalhos redefinidos para o padrão CapiView (OBS)');
             }}
+          />
+        </Suspense>
+      )}
+
+      {backupModalOpen && (
+        <Suspense fallback={null}>
+          <SettingsBackupModal
+            open={backupModalOpen}
+            onClose={() => setBackupModalOpen(false)}
+            getCurrentSnapshot={getCurrentSettingsSnapshot}
+            onSaveAllNow={handleSaveAllSettingsNow}
+            onApplyBackup={handleApplySettingsBackup}
+            lastSavedAt={lastBackupSavedAt}
           />
         </Suspense>
       )}

@@ -50,6 +50,7 @@ import {
   matchHotkeyEvent,
   normalizeAudioCapabilities,
   parseRtmpEndpoint,
+  pickBestStreamRecorderMimeType,
   pickPreferredVirtualOutput,
   renameGalleryFileName,
   resolveActiveVideoSource,
@@ -1056,4 +1057,79 @@ test('buildTauriOverlayPayload serializes snake_case fields for Rust sync_overla
   assert.equal(resolved.videoDeviceName, 'Game Capture HD60 S+');
   assert.equal(resolved.audioDeviceName, 'Digital Audio Interface (Game Capture HD60 S+)');
 });
+
+test('buildTauriBroadcastPayload propagates has_audio and pickBestStreamRecorderMimeType respects audio tracks', () => {
+  const broadcastConfig: StreamBroadcastConfig = {
+    encoder: 'h264_nvenc',
+    resolution: '1920x1080',
+    fps: 60,
+    bitrateKbps: 6000,
+    audioBitrateKbps: 160,
+    includeOverlays: true,
+    recordBackup: false,
+  };
+  const twitchPlatform: StreamPlatformConfig = {
+    id: 'twitch',
+    name: 'Twitch',
+    enabled: true,
+    rtmpUrl: 'rtmp://sae10.contribute.live-video.net/app/',
+    streamKey: 'live_123456_abcdef',
+    channelHandle: 'canal',
+    streamTitle: 'Teste',
+    category: 'Jogos',
+    clientId: '',
+    accessToken: '',
+    broadcastId: '',
+  };
+
+  const silentPayload = buildTauriBroadcastPayload({
+    platforms: [twitchPlatform],
+    broadcastConfig,
+    recordingConfig: {
+      outputDir: 'C:\\Videos\\CapiView',
+      format: 'mkv',
+      filenamePattern: 'Live_{data}',
+      qualityPreset: 'high_bitrate',
+      bitrateKbps: 16000,
+      splitAudioTracks: false,
+    },
+    audioDelayMs: 0,
+    hasAudio: false,
+  });
+  assert.equal(silentPayload.has_audio, false);
+
+  const audioPayload = buildTauriBroadcastPayload({
+    platforms: [twitchPlatform],
+    broadcastConfig,
+    recordingConfig: {
+      outputDir: 'C:\\Videos\\CapiView',
+      format: 'mkv',
+      filenamePattern: 'Live_{data}',
+      qualityPreset: 'high_bitrate',
+      bitrateKbps: 16000,
+      splitAudioTracks: false,
+    },
+    audioDelayMs: 0,
+    hasAudio: true,
+  });
+  assert.equal(audioPayload.has_audio, true);
+
+  assert.equal(
+    pickBestStreamRecorderMimeType(true, (m) => m === 'video/webm;codecs=h264,opus'),
+    'video/webm;codecs=h264,opus'
+  );
+  assert.equal(
+    pickBestStreamRecorderMimeType(true, (m) => m === 'video/webm;codecs=vp8,opus'),
+    'video/webm;codecs=vp8,opus'
+  );
+  assert.equal(
+    pickBestStreamRecorderMimeType(false, (m) => m === 'video/webm;codecs=h264' || m === 'video/webm;codecs=h264,opus'),
+    'video/webm;codecs=h264'
+  );
+  assert.equal(
+    pickBestStreamRecorderMimeType(false, () => false),
+    'video/webm'
+  );
+});
+
 

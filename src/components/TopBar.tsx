@@ -1,5 +1,5 @@
 import React from 'react';
-import { Keyboard, Square } from 'lucide-react';
+import { HardDriveDownload, Keyboard, Square } from 'lucide-react';
 import type { NavTab, RecordingFormat } from '../types/studio';
 import { formatUptime } from '../utils/studioLogic';
 import { CapybaraStandbyHeader } from './CapybaraStandbyHeader';
@@ -12,6 +12,7 @@ interface TopBarProps {
   recordingFormat: RecordingFormat;
   onToggleRecording: () => void;
   onOpenShortcuts?: () => void;
+  onOpenBackup?: () => void;
   recordHotkey?: string;
   isStreamingLive?: boolean;
   streamDurationSec?: number;
@@ -37,6 +38,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   recordingFormat,
   onToggleRecording,
   onOpenShortcuts,
+  onOpenBackup,
   recordHotkey = 'F9',
   isStreamingLive = false,
   streamDurationSec = 0,
@@ -120,6 +122,19 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
             <span>
               AO VIVO ({livePlatformCount}) · {formatUptime(streamDurationSec)}
             </span>
+          </button>
+        )}
+
+        {onOpenBackup && (
+          <button
+            type="button"
+            data-testid="topbar-backup-btn"
+            onClick={onOpenBackup}
+            aria-label="Backup e Restauração de Configurações"
+            title="Salvar, Exportar e Importar Configurações (.json)"
+            className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-[#111622] hover:bg-[#171E2E] text-zinc-400 hover:text-sky-300 border border-white/[0.1] hover:border-sky-400/35 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+          >
+            <HardDriveDownload className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         )}
 
