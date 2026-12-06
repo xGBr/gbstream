@@ -102,6 +102,7 @@ import {
   buildTauriBroadcastPayload,
   buildTauriOverlayPayload,
   calculateGoalProgress,
+  computeLocalIngestBitrateBps,
   detectHdrCompatibility,
   estimateRecordingSizeMb,
   evaluateAudioCapturePlan,
@@ -1357,8 +1358,9 @@ export default function App() {
           const startNativeRecorder = () => {
             if (streamRecorderRef.current) return;
             const mime = pickBestStreamRecorderMimeType(hasAudio);
+            const localIngestBps = computeLocalIngestBitrateBps(streamBroadcastConfig.bitrateKbps);
             const recorderOptions: MediaRecorderOptions = {
-              videoBitsPerSecond: streamBroadcastConfig.bitrateKbps * 1000,
+              videoBitsPerSecond: localIngestBps,
             };
             if (
               mime &&
@@ -1378,11 +1380,11 @@ export default function App() {
             appendStreamLog(
               'INFO',
               'recorder',
-              `MediaRecorder iniciado (mime=${recorder.mimeType || recorderOptions.mimeType || 'padrão'}).`
+              `MediaRecorder iniciado (mime=${recorder.mimeType || recorderOptions.mimeType || 'padrão'}, ingest=${Math.round(localIngestBps / 1000)}kbps, timeslice=80ms).`
             );
             recorder.ondataavailable = (chunkEvt) => {
               if (chunkEvt.data.size > 0 && ws.readyState === WebSocket.OPEN) {
-                if (!sentFirstChunk || ws.bufferedAmount < 4 * 1024 * 1024) {
+                if (!sentFirstChunk || ws.bufferedAmount < 8 * 1024 * 1024) {
                   if (!sentFirstChunk) {
                     appendStreamLog(
                       'INFO',
@@ -1403,7 +1405,7 @@ export default function App() {
               setStreamStatusMessage(null);
               setStreamError('Erro ao capturar quadros do canvas para transmissão nativa.');
             };
-            recorder.start(250);
+            recorder.start(80);
             streamRecorderRef.current = recorder;
           };
 

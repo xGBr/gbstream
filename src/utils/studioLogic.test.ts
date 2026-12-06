@@ -16,6 +16,7 @@ import {
   computeAudioMeterLevel,
   computeCroppedSourceRect,
   computeFacecamRect,
+  computeLocalIngestBitrateBps,
   computeMasterMixLevel,
   computeScreenShareDrawRect,
   computeVuSegmentStates,
@@ -1119,11 +1120,11 @@ test('buildTauriBroadcastPayload propagates has_audio and pickBestStreamRecorder
       true,
       (m) => m === 'video/webm;codecs=vp8,opus' || m === 'video/webm;codecs=h264,opus'
     ),
-    'video/webm;codecs=vp8,opus'
+    'video/webm;codecs=h264,opus'
   );
   assert.equal(
-    pickBestStreamRecorderMimeType(true, (m) => m === 'video/webm;codecs=h264,opus'),
-    'video/webm;codecs=h264,opus'
+    pickBestStreamRecorderMimeType(true, (m) => m === 'video/webm;codecs=vp8,opus'),
+    'video/webm;codecs=vp8,opus'
   );
   assert.equal(
     pickBestStreamRecorderMimeType(
@@ -1136,6 +1137,9 @@ test('buildTauriBroadcastPayload propagates has_audio and pickBestStreamRecorder
     pickBestStreamRecorderMimeType(false, () => false),
     'video/webm'
   );
+  assert.equal(computeLocalIngestBitrateBps(6000), 12_000_000);
+  assert.equal(computeLocalIngestBitrateBps(8000), 16_000_000);
+  assert.equal(computeLocalIngestBitrateBps(25000), 20_000_000);
 });
 
 

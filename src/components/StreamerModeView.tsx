@@ -933,6 +933,98 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
               </button>
             </div>
 
+            <div className="flex flex-col gap-2 rounded-lg bg-[#090C11] border border-white/[0.06] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Presets Recomendados (1 clique · CBR Baixa Latência)
+                </span>
+                <span className="text-[11px] text-zinc-500">
+                  Twitch recomenda 6000–7500 kbps CBR · YouTube aceita até 20000+ kbps
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                {(
+                  [
+                    {
+                      id: 'twitch-max',
+                      label: 'Twitch Máxima Nitidez',
+                      sub: '1080p · 60fps · 7500 kbps',
+                      patch: {
+                        encoder: 'h264_nvenc' as StreamEncoder,
+                        resolution: '1920x1080' as const,
+                        fps: 60 as const,
+                        bitrateKbps: 7500,
+                        audioBitrateKbps: 160 as const,
+                      },
+                    },
+                    {
+                      id: 'twitch-std',
+                      label: 'Twitch Padrão Estável',
+                      sub: '1080p · 60fps · 6000 kbps',
+                      patch: {
+                        encoder: 'h264_nvenc' as StreamEncoder,
+                        resolution: '1920x1080' as const,
+                        fps: 60 as const,
+                        bitrateKbps: 6000,
+                        audioBitrateKbps: 160 as const,
+                      },
+                    },
+                    {
+                      id: 'twitch-fps',
+                      label: 'Jogos Rápidos / FPS',
+                      sub: '720p · 60fps · 6000 kbps',
+                      patch: {
+                        encoder: 'h264_nvenc' as StreamEncoder,
+                        resolution: '1280x720' as const,
+                        fps: 60 as const,
+                        bitrateKbps: 6000,
+                        audioBitrateKbps: 160 as const,
+                      },
+                    },
+                    {
+                      id: 'youtube-qhd',
+                      label: 'YouTube 1440p60 Pro',
+                      sub: '1440p · 60fps · 18000 kbps',
+                      patch: {
+                        encoder: 'h264_nvenc' as StreamEncoder,
+                        resolution: '2560x1440' as const,
+                        fps: 60 as const,
+                        bitrateKbps: 18000,
+                        audioBitrateKbps: 256 as const,
+                      },
+                    },
+                  ] as const
+                ).map((preset) => {
+                  const isActive =
+                    encoderDraft.resolution === preset.patch.resolution &&
+                    encoderDraft.fps === preset.patch.fps &&
+                    encoderDraft.bitrateKbps === preset.patch.bitrateKbps;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`encoder-preset-${preset.id}`}
+                      disabled={isStreamingLive}
+                      onClick={() =>
+                        setEncoderDraft({
+                          ...encoderDraft,
+                          ...preset.patch,
+                        })
+                      }
+                      className={`text-left px-3 py-2 rounded-lg border transition-colors disabled:opacity-50 cursor-pointer ${
+                        isActive
+                          ? 'bg-sky-400/15 border-sky-400/45 text-sky-100'
+                          : 'bg-zinc-900/70 border-white/[0.08] text-zinc-200 hover:bg-zinc-800/80'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold truncate">{preset.label}</div>
+                      <div className="text-[11px] font-mono text-zinc-400 mt-0.5">{preset.sub}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-zinc-400">Encoder de Vídeo</span>

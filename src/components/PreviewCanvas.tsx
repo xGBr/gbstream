@@ -1804,13 +1804,21 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     let ctx: CanvasRenderingContext2D | null = null;
     if (hdrEnabled && hdrSupport.supported) {
       try {
-        ctx = canvas.getContext('2d', { colorSpace: 'display-p3' });
+        ctx = canvas.getContext('2d', {
+          alpha: false,
+          desynchronized: true,
+          colorSpace: 'display-p3',
+        });
       } catch {
-        ctx = canvas.getContext('2d');
+        ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
       }
     }
     if (!ctx) {
-      ctx = canvas.getContext('2d');
+      try {
+        ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+      } catch {
+        ctx = canvas.getContext('2d');
+      }
     }
     if (!ctx) return;
 
@@ -1856,7 +1864,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           sVid.play().catch(() => undefined);
         }
         ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
+        ctx.imageSmoothingQuality = 'medium';
         if ('filter' in ctx) {
           ctx.filter = 'none';
         }
@@ -1874,9 +1882,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         const fg = frameGenConfigRef.current;
         const enh = enhancementsRef.current;
         ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
+        ctx.imageSmoothingQuality = 'medium';
 
-        const combinedFilter = combinedCanvasFilterRef.current;
+        // Durante live em modo baixa latência, ignora apenas o filtro SVG pesado (<feConvolveMatrix>)
+        // mantendo brilho/contraste/saturação acelerados por GPU para cravar 60fps estáveis.
+        const rawFilter = combinedCanvasFilterRef.current;
+        const combinedFilter =
+          isStreamingLiveRef.current && enh.lowLatencyMode && rawFilter.includes('url(#capiview-sharpen)')
+            ? rawFilter.replace(/\s*url\(#capiview-sharpen\)/g, '').trim() || 'none'
+            : rawFilter;
 
         ctx.save();
         if (enh.mirrorHorizontal) {
@@ -2287,11 +2301,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     const bgHeartbeat = window.setInterval(() => {
       if (
         (isStreamingLiveRef.current || isRecordingRef.current) &&
-        performance.now() - lastDraw >= 45
+        performance.now() - lastDraw >= 15
       ) {
         drawFrame(performance.now());
       }
-    }, 50);
+    }, 16);
 
     return () => {
       cancelAnimationFrame(rafId);

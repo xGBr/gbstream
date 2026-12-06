@@ -598,7 +598,8 @@ export function buildTauriBroadcastPayload(params: {
 
 /**
  * Escolhe o melhor MIME type de WebM suportado pelo MediaRecorder para envio
- * em tempo real ao motor FFmpeg, evitando falhas quando o stream não possui faixa de áudio.
+ * em tempo real ao motor FFmpeg. Prioriza H.264 acelerado por GPU no Windows/WebView2
+ * (evitando gargalo de CPU do VP8 em 1080p60) e faz fallback limpo para VP8/VP9.
  */
 export function pickBestStreamRecorderMimeType(
   hasAudio: boolean,
@@ -613,14 +614,30 @@ export function pickBestStreamRecorderMimeType(
 
   const candidates = hasAudio
     ? [
+        'video/webm;codecs=h264,opus',
+        'video/webm;codecs=avc1.42E01E,opus',
         'video/webm;codecs=vp8,opus',
         'video/webm;codecs=vp9,opus',
-        'video/webm;codecs=h264,opus',
         'video/webm',
       ]
-    : ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm;codecs=h264', 'video/webm'];
+    : [
+        'video/webm;codecs=h264',
+        'video/webm;codecs=avc1.42E01E',
+        'video/webm;codecs=vp8',
+        'video/webm;codecs=vp9',
+        'video/webm',
+      ];
 
   return candidates.find((mime) => check(mime)) ?? 'video/webm';
+}
+
+/**
+ * Calcula o bitrate da ponte local WebView2 -> FFmpeg (127.0.0.1 em RAM) para manter
+ * nitidez máxima sem dupla compressão antes do encode CBR final enviado à plataforma.
+ */
+export function computeLocalIngestBitrateBps(outputBitrateKbps: number): number {
+  const safeKbps = Number.isFinite(outputBitrateKbps) ? Math.max(1500, outputBitrateKbps) : 6000;
+  return Math.min(20_000_000, Math.max(12_000_000, Math.round(safeKbps * 2000)));
 }
 
 export interface TauriTextOverlayPayload {

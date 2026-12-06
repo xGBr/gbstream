@@ -364,51 +364,56 @@ fn resolve_ffmpeg_binary() -> PathBuf {
     PathBuf::from(bin_name)
 }
 
-/// Verifica rapidamente se o encoder de hardware selecionado (ex: NVENC, QSV, VideoToolbox)
-/// está funcional nesta máquina. Se não estiver disponível, permite fallback automático para `libx264`.
-async fn probe_encoder_available(ffmpeg_bin: &Path, encoder: &str) -> Result<bool> {
+/// Verifica rapidamente se o encoder de hardware selecionado (ex: NVENC, QSV, AMF, VideoToolbox)
+/// está funcional nesta máquina. Usa 320x240 (acima do mínimo de hardware da NVIDIA NVENC: 145x49 / 256x256)
+/// e testa exatamente as flags escolhidas para evitar falhas silenciosas.
+async fn probe_encoder_available(
+    ffmpeg_bin: &Path,
+    encoder: &str,
+    extra_args: &[&str],
+) -> Result<(bool, String)> {
     let mut cmd = Command::new(ffmpeg_bin);
     #[cfg(target_os = "windows")]
     cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
 
+    let mut args: Vec<&str> = vec![
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=320x240:d=0.1",
+        "-frames:v",
+        "1",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:v",
+        encoder,
+    ];
+    args.extend_from_slice(extra_args);
+    args.extend_from_slice(&["-f", "null", "-"]);
+
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=black:s=64x64:d=0.1",
-            "-frames:v",
-            "1",
-            "-c:v",
-            encoder,
-            "-f",
-            "null",
-            "-",
-        ]);
+        .stderr(Stdio::piped())
+        .args(&args);
 
-    let mut probe_child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+    let output_fut = cmd.output();
+    match timeout(Duration::from_secs(5), output_fut).await {
+        Ok(Ok(out)) => {
+            let err_txt = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            Ok((out.status.success(), err_txt))
+        }
+        Ok(Err(err)) if err.kind() == std::io::ErrorKind::NotFound => {
             bail!(
                 "FFmpeg não encontrado no computador. Instale rapidamente executando 'winget install Gyan.FFmpeg' no PowerShell ou atualize para o instalador mais recente do CapiView (que já inclui o ffmpeg.exe)."
             );
         }
-        Err(err) => {
+        Ok(Err(err)) => {
             bail!("Não foi possível executar o FFmpeg: {}", err);
         }
-    };
-
-    match timeout(Duration::from_secs(4), probe_child.wait()).await {
-        Ok(Ok(status)) => Ok(status.success()),
-        _ => {
-            let _ = probe_child.kill().await;
-            Ok(false)
-        }
+        Err(_) => Ok((false, "timeout ao testar encoder de hardware".to_string())),
     }
 }
 
@@ -506,27 +511,133 @@ impl StreamManager {
         append_diag(&self.diag_log, format!("[init] Versão: {}", ffmpeg_ver)).await;
 
         let requested_encoder = match config.encoder.trim() {
-            "h264_nvenc" | "h264_qsv" | "h264_videotoolbox" | "libx264" => {
+            "h264_nvenc" | "h264_qsv" | "h264_amf" | "h264_videotoolbox" | "libx264" => {
                 config.encoder.trim().to_string()
             }
             _ => "libx264".to_string(),
         };
 
-        let effective_encoder = if requested_encoder == "libx264" {
-            "libx264".to_string()
-        } else if probe_encoder_available(&ffmpeg_bin, &requested_encoder).await? {
-            requested_encoder.clone()
-        } else {
-            append_diag(
-                &self.diag_log,
-                format!(
-                    "[init] Encoder '{}' indisponível nesta máquina; usando fallback 'libx264'.",
-                    requested_encoder
-                ),
-            )
-            .await;
-            "libx264".to_string()
-        };
+        let mut effective_encoder = "libx264".to_string();
+        let mut encoder_extra_args: Vec<&'static str> = vec![
+            "-preset",
+            "veryfast",
+            "-tune",
+            "zerolatency",
+            "-profile:v",
+            "high",
+            "-x264-params",
+            "nal-hrd=cbr:force-cfr=1",
+        ];
+
+        if requested_encoder == "h264_nvenc" {
+            let nvenc_ll: &[&'static str] = &[
+                "-preset",
+                "p4",
+                "-tune",
+                "ll",
+                "-rc",
+                "cbr",
+                "-zerolatency",
+                "1",
+                "-bf",
+                "0",
+                "-profile:v",
+                "high",
+            ];
+            let (ok_ll, err_ll) =
+                probe_encoder_available(&ffmpeg_bin, "h264_nvenc", nvenc_ll).await?;
+            if ok_ll {
+                effective_encoder = "h264_nvenc".to_string();
+                encoder_extra_args = nvenc_ll.to_vec();
+                append_diag(
+                    &self.diag_log,
+                    "[init] NVIDIA NVENC (p4 · low-latency CBR) validado com sucesso.".to_string(),
+                )
+                .await;
+            } else {
+                let nvenc_compat: &[&'static str] =
+                    &["-preset", "fast", "-rc", "cbr", "-profile:v", "high"];
+                let (ok_compat, err_compat) =
+                    probe_encoder_available(&ffmpeg_bin, "h264_nvenc", nvenc_compat).await?;
+                if ok_compat {
+                    effective_encoder = "h264_nvenc".to_string();
+                    encoder_extra_args = nvenc_compat.to_vec();
+                    append_diag(
+                        &self.diag_log,
+                        "[init] NVIDIA NVENC (modo compatibilidade CBR) validado.".to_string(),
+                    )
+                    .await;
+                } else {
+                    append_diag(
+                        &self.diag_log,
+                        format!(
+                            "[init] NVIDIA NVENC indisponível (ll='{}', compat='{}'); usando fallback CPU 'libx264'.",
+                            err_ll, err_compat
+                        ),
+                    )
+                    .await;
+                }
+            }
+        } else if requested_encoder == "h264_qsv" {
+            let qsv_args: &[&'static str] =
+                &["-preset", "veryfast", "-look_ahead", "0", "-profile:v", "high"];
+            let (ok, err_qsv) = probe_encoder_available(&ffmpeg_bin, "h264_qsv", qsv_args).await?;
+            if ok {
+                effective_encoder = "h264_qsv".to_string();
+                encoder_extra_args = qsv_args.to_vec();
+                append_diag(&self.diag_log, "[init] Intel QuickSync (QSV) validado.".to_string())
+                    .await;
+            } else {
+                append_diag(
+                    &self.diag_log,
+                    format!(
+                        "[init] Intel QSV indisponível ('{}'); usando fallback CPU 'libx264'.",
+                        err_qsv
+                    ),
+                )
+                .await;
+            }
+        } else if requested_encoder == "h264_amf" {
+            let amf_args: &[&'static str] =
+                &["-usage", "ultralowlatency", "-rc", "cbr", "-profile:v", "high"];
+            let (ok, err_amf) = probe_encoder_available(&ffmpeg_bin, "h264_amf", amf_args).await?;
+            if ok {
+                effective_encoder = "h264_amf".to_string();
+                encoder_extra_args = amf_args.to_vec();
+                append_diag(&self.diag_log, "[init] AMD Radeon AMF validado.".to_string()).await;
+            } else {
+                append_diag(
+                    &self.diag_log,
+                    format!(
+                        "[init] AMD AMF indisponível ('{}'); usando fallback CPU 'libx264'.",
+                        err_amf
+                    ),
+                )
+                .await;
+            }
+        } else if requested_encoder == "h264_videotoolbox" {
+            let vt_args: &[&'static str] = &["-realtime", "true", "-profile:v", "high"];
+            let (ok, err_vt) =
+                probe_encoder_available(&ffmpeg_bin, "h264_videotoolbox", vt_args).await?;
+            if ok {
+                effective_encoder = "h264_videotoolbox".to_string();
+                encoder_extra_args = vt_args.to_vec();
+                append_diag(
+                    &self.diag_log,
+                    "[init] Apple VideoToolbox validado.".to_string(),
+                )
+                .await;
+            } else {
+                append_diag(
+                    &self.diag_log,
+                    format!(
+                        "[init] VideoToolbox indisponível ('{}'); usando fallback CPU 'libx264'.",
+                        err_vt
+                    ),
+                )
+                .await;
+            }
+        }
 
         let target_urls: Vec<String> = enabled_targets
             .iter()
@@ -615,7 +726,7 @@ impl StreamManager {
         let out_w = (config.width.clamp(320, 3840) / 2) * 2;
         let out_h = (config.height.clamp(240, 2160) / 2) * 2;
         let scale_filter = format!(
-            "scale={}:{}:force_original_aspect_ratio=decrease,pad={}:{}:(ow-iw)/2:(oh-ih)/2",
+            "scale={}:{}:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad={}:{}:(ow-iw)/2:(oh-ih)/2",
             out_w, out_h, out_w, out_h
         );
         ffmpeg_args.extend(["-vf".to_string(), scale_filter]);
@@ -631,35 +742,24 @@ impl StreamManager {
         let fps = config.fps.clamp(15, 120);
         let bitrate_kbps = config.bitrate_kbps.clamp(1000, 50_000);
         let bitrate = format!("{}k", bitrate_kbps);
-        let bufsize = format!("{}k", bitrate_kbps * 2);
+        // Buffer 1x bitrate mantém CBR rígido sem picos de banda (recomendado pela Twitch)
+        let bufsize = format!("{}k", bitrate_kbps);
         let gop = (fps * 2).to_string();
         let fps_str = fps.to_string();
         let audio_bitrate = format!("{}k", config.audio_bitrate_kbps.clamp(96, 320));
 
         ffmpeg_args.extend(["-c:v".to_string(), effective_encoder.clone()]);
-        if effective_encoder == "libx264" {
-            ffmpeg_args.extend([
-                "-preset".to_string(),
-                "veryfast".to_string(),
-                "-tune".to_string(),
-                "zerolatency".to_string(),
-            ]);
-        } else if effective_encoder == "h264_nvenc" {
-            ffmpeg_args.extend([
-                "-preset".to_string(),
-                "p4".to_string(),
-                "-tune".to_string(),
-                "ll".to_string(),
-            ]);
+        for extra in encoder_extra_args {
+            ffmpeg_args.push(extra.to_string());
         }
 
         ffmpeg_args.extend([
             "-r".to_string(),
             fps_str,
             "-b:v".to_string(),
-            bitrate,
+            bitrate.clone(),
             "-maxrate".to_string(),
-            format!("{}k", bitrate_kbps),
+            bitrate,
             "-bufsize".to_string(),
             bufsize,
             "-g".to_string(),
