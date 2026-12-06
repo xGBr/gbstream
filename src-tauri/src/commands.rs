@@ -1,0 +1,83 @@
+//! Comandos IPC expostos à interface.
+
+use std::path::Path;
+use tauri::State;
+use tokio::sync::Mutex;
+
+use crate::capture;
+use crate::stream;
+
+#[derive(Default)]
+pub struct StudioState {
+    stream: Mutex<stream::StreamManager>,
+}
+
+#[tauri::command]
+pub async fn list_capture_devices() -> Result<capture::CaptureInventory, String> {
+    // A enumeração de hardware é bloqueante e pode demorar com drivers USB
+    tauri::async_runtime::spawn_blocking(capture::enumerate_devices)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn start_multistream(
+    state: State<'_, StudioState>,
+    config: stream::BroadcastConfig,
+) -> Result<stream::StreamStatus, String> {
+    state
+        .stream
+        .lock()
+        .await
+        .start(config)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn stop_multistream(
+    state: State<'_, StudioState>,
+) -> Result<stream::StreamStatus, String> {
+    state
+        .stream
+        .lock()
+        .await
+        .stop()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn verify_stream_targets(
+    targets: Vec<stream::VerifyTargetInput>,
+) -> Result<Vec<stream::TargetDiagnostic>, String> {
+    Ok(stream::verify_targets(targets).await)
+}
+
+#[tauri::command]
+pub async fn get_stream_diagnostics_log(state: State<'_, StudioState>) -> Result<String, String> {
+    Ok(state.stream.lock().await.diagnostics_log().await)
+}
+
+/// Abre uma pasta existente no explorador de arquivos do sistema.
+#[tauri::command]
+pub fn open_output_folder(path: String) -> Result<(), String> {
+    let folder = Path::new(path.trim());
+    if !folder.is_absolute() || !folder.is_dir() {
+        return Err("Pasta não encontrada.".to_string());
+    }
+    let opener = if cfg!(target_os = "windows") {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    // `components` normaliza as barras, exigência do explorer.exe
+    std::process::Command::new(opener)
+        .arg(folder.components().collect::<std::path::PathBuf>())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}

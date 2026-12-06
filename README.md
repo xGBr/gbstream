@@ -14,7 +14,6 @@
   <img src="https://img.shields.io/badge/Vite-8-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
   <img src="https://img.shields.io/badge/Tauri-2.0_Desktop-FFC131?style=for-the-badge&logo=tauri&logoColor=0B0F17" alt="Tauri 2 Desktop" />
-  <img src="https://img.shields.io/badge/Testes-28%2F28_Passando-10B981?style=for-the-badge&logo=node.js&logoColor=white" alt="28 testes passando" />
 </p>
 
 [Recursos](#-principais-recursos) · [Capturas de Tela](#-capturas-de-tela) · [Atalhos de Teclado](#-atalhos-globais-de-teclado) · [Como Executar](#-como-executar-localmente) · [Build Desktop (Tauri)](#-build-desktop-windows--tauri-2) · [Arquitetura](#-estrutura-do-projeto)
@@ -102,7 +101,7 @@ Todos os atalhos podem ser personalizados na aba **Tela** do painel lateral do S
 
 | Camada | Tecnologias |
 | :--- | :--- |
-| **Interface & Estado** | React 19, TypeScript, Tailwind CSS v4, Lucide Icons, Motion |
+| **Interface & Estado** | React 19, TypeScript, Tailwind CSS v4, Lucide Icons |
 | **Vídeo & Áudio em Tempo Real** | HTML5 Canvas 2D, MediaDevices (UVC/UAC), Web Audio API (`AnalyserNode`, `DynamicsCompressorNode`, `DelayNode`), MediaRecorder |
 | **Servidor Local & Streaming** | Node.js, Express, WebSocket (`ws`), integração FFmpeg RTMP/RTMPS |
 | **App Desktop Nativo** | Tauri 2 (Rust) com instalador Windows (NSIS / WiX) e telemetria real de CPU/RAM |
@@ -113,7 +112,7 @@ Todos os atalhos podem ser personalizados na aba **Tela** do painel lateral do S
 ## Como Executar Localmente
 
 ### Pré-requisitos
-- **Node.js** 20+ (ou **Bun**)
+- **Node.js** 20+
 - *(Opcional)* **FFmpeg** instalado no `PATH` para transmissão RTMP/RTMPS direta
 - *(Opcional)* **Rust + Cargo** para gerar o executável desktop via Tauri 2
 
@@ -142,10 +141,11 @@ npm run preview   # Pré-visualiza o build de produção
 
 ## Testes Automatizados
 
-A lógica pura do estúdio (telemetria, Frame Generation, plano de áudio Surround/Hi-Res, mixer de áudio e VU meters, geometria de Crop/Facecam, atalhos, validação de gravação e streaming) é coberta por **28 testes unitários determinísticos**:
+A lógica pura do estúdio (telemetria, Frame Generation, plano de áudio Surround/Hi-Res, mixer de áudio e VU meters, geometria de Crop/Facecam, atalhos, validação de gravação e streaming) é coberta por testes unitários determinísticos:
 
 ```bash
-npx tsx --test src/utils/studioLogic.test.ts
+npx tsx --test src/utils/*.test.ts
+(cd src-tauri && cargo test)
 ```
 
 ---
@@ -190,8 +190,9 @@ capiview/
 │   └── utils/
 │       ├── defaultState.ts              # Presets, perfis de console e valores padrão
 │       ├── studioLogic.ts               # Regras puras de vídeo, áudio, mixer e streaming
-│       └── studioLogic.test.ts          # Suíte com 28 testes unitários
-├── src-tauri/                   # Backend nativo Rust / Tauri 2 (telemetria e desktop)
+│       ├── liveEncoder.ts               # Encoder H.264/AAC por GPU (WebCodecs) + bitrate dinâmico
+│       └── studioLogic.test.ts          # Testes unitários da lógica do estúdio
+├── src-tauri/                   # Backend Rust / Tauri 2: captura, transmissão (src/stream/*) e comandos IPC
 ├── server.ts                    # Servidor Express + bridge WebSocket/FFmpeg RTMP
 └── package.json
 ```

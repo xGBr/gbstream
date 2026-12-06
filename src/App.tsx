@@ -102,7 +102,6 @@ import {
 import {
   buildRecordingFileName,
   buildTauriBroadcastPayload,
-  buildTauriOverlayPayload,
   calculateGoalProgress,
   computeLocalIngestBitrateBps,
   detectHdrCompatibility,
@@ -119,7 +118,6 @@ import {
   pickBestStreamRecorderMimeType,
   pickPreferredVirtualOutput,
   resolveDlssPresetPatch,
-  resolveTauriBroadcastDeviceNames,
   snapRefreshRateHz,
   upsertStreamerOverlayLayer,
   validateBroadcastTargets,
@@ -1348,24 +1346,11 @@ export default function App() {
       );
 
       try {
-        const activeOverlays = streamBroadcastConfig.includeOverlays
-          ? buildTauriOverlayPayload(overlays, telemetry)
-          : [];
-        await tauriInvoke('sync_overlays', { items: activeOverlays });
-
-        const resolvedDevices = resolveTauriBroadcastDeviceNames({
-          videoDevices: detectedVideoDevices,
-          audioInputs,
-          selectedAudioInputId,
-        });
         const payload = buildTauriBroadcastPayload({
           platforms: streamPlatforms,
           broadcastConfig: streamBroadcastConfig,
           recordingConfig,
           audioDelayMs: captureProfile.audioDelayMs,
-          audioQuality,
-          videoDeviceName: resolvedDevices.videoDeviceName,
-          audioDeviceName: resolvedDevices.audioDeviceName,
           hasAudio,
         });
         // Caminho preferido: GPU codifica uma única vez e o FFmpeg só repassa ao RTMP
@@ -1668,14 +1653,8 @@ export default function App() {
     stopLiveWebRelay,
     streamPlatforms,
     streamBroadcastConfig,
-    overlays,
-    telemetry,
     recordingConfig,
     captureProfile.audioDelayMs,
-    audioQuality,
-    detectedVideoDevices,
-    audioInputs,
-    selectedAudioInputId,
     ffmpegAvailable,
   ]);
 
@@ -2504,6 +2483,7 @@ export default function App() {
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
             <PreviewCanvas
               overlays={overlays}
+              includeOverlaysInLive={streamBroadcastConfig.includeOverlays}
               telemetry={telemetry}
               captureProfile={captureProfile}
               effectiveFps={effectiveFps}

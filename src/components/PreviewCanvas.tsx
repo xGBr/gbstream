@@ -87,6 +87,8 @@ import {
 
 interface PreviewCanvasProps {
   overlays: TextOverlay[];
+  /** Quando falso, os textos ficam fora do quadro enviado à transmissão. */
+  includeOverlaysInLive?: boolean;
   telemetry: CaptureTelemetry;
   captureProfile: CaptureProfile;
   effectiveFps: number;
@@ -166,6 +168,7 @@ interface DeviceOption {
 
 export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   overlays,
+  includeOverlaysInLive = true,
   telemetry,
   captureProfile,
   effectiveFps,
@@ -581,6 +584,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   ]);
 
   const overlaysRef = useRef(overlays);
+  const includeOverlaysInLiveRef = useRef(includeOverlaysInLive);
+  includeOverlaysInLiveRef.current = includeOverlaysInLive;
   const telemetryRef = useRef(telemetry);
   const hasSignalRef = useRef(hasSignal);
   const overlaysHiddenRef = useRef(overlaysHidden);
@@ -2242,7 +2247,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       }
 
       if (!overlaysHiddenRef.current) {
-        for (const ov of overlaysRef.current) {
+        const visibleOverlays =
+          hasActiveBroadcastCanvas && !includeOverlaysInLiveRef.current ? [] : overlaysRef.current;
+        for (const ov of visibleOverlays) {
           if (!ov.visible || !ov.text.trim()) continue;
           const resolved = resolveOverlayTokens(ov.text, telemetryRef.current);
           const fontStr = `600 ${ov.fontSize}px "${ov.fontFamily}", sans-serif`;

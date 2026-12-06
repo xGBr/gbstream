@@ -561,36 +561,20 @@ export function buildTauriBroadcastPayload(params: {
   broadcastConfig: StreamBroadcastConfig;
   recordingConfig: RecordingConfig;
   audioDelayMs: number;
-  audioQuality?: AudioQualityConfig;
-  videoDeviceName?: string;
-  audioDeviceName?: string;
   hasAudio?: boolean;
 }) {
   const { width, height } = parseBroadcastResolution(params.broadcastConfig.resolution);
-  const targetChannels = params.audioQuality
-    ? getRequestedChannelCount(params.audioQuality.channelLayout, 2)
-    : 2;
-
   return {
-    video_device_name: params.videoDeviceName || 'Placa de Captura USB/HDMI',
-    audio_device_name: params.audioDeviceName || 'Interface de áudio digital (USB/HDMI)',
-    mic_device_name: null,
     audio_delay_ms: params.audioDelayMs,
     has_audio: params.hasAudio ?? true,
-    audio_channels: targetChannels,
-    audio_sample_rate_hz: params.audioQuality?.sampleRateHz ?? 48000,
-    audio_bit_depth: params.audioQuality?.bitDepth ?? 24,
-    audio_codec: params.audioQuality?.recordingCodec ?? 'aac',
     // Respeita o bitrate AAC configurado para a transmissão (ex: 160 kbps recomendado pela Twitch)
-    audio_bitrate_kbps:
-      params.broadcastConfig.audioBitrateKbps ?? params.audioQuality?.recordingBitrateKbps ?? 160,
+    audio_bitrate_kbps: params.broadcastConfig.audioBitrateKbps,
     encoder: params.broadcastConfig.encoder,
     bitrate_kbps: params.broadcastConfig.bitrateKbps,
     fps: params.broadcastConfig.fps,
     width,
     height,
     targets: params.platforms.map((p) => ({
-      id: p.id,
       name: p.name,
       enabled: p.enabled,
       rtmp_url: p.rtmpUrl.trim(),
@@ -605,7 +589,6 @@ export function buildTauriBroadcastPayload(params: {
             params.recordingConfig.filenamePattern,
             params.recordingConfig.format
           ),
-          split_audio_tracks: params.recordingConfig.splitAudioTracks,
         }
       : null,
   };
@@ -653,81 +636,6 @@ export function pickBestStreamRecorderMimeType(
 export function computeLocalIngestBitrateBps(outputBitrateKbps: number): number {
   const safeKbps = Number.isFinite(outputBitrateKbps) ? Math.max(1500, outputBitrateKbps) : 6000;
   return Math.min(14_000_000, Math.max(8_000_000, Math.round(safeKbps * 1500)));
-}
-
-export interface TauriTextOverlayPayload {
-  id: string;
-  label: string;
-  text: string;
-  visible: boolean;
-  x_percent: number;
-  y_percent: number;
-  font_size: number;
-  text_color: string;
-  bg_color: string;
-  bg_opacity: number;
-}
-
-/**
- * Converte camadas de texto do formato camelCase (UI) para o contrato snake_case
- * esperado pelo comando Rust `sync_overlays` no Tauri.
- */
-export function buildTauriOverlayPayload(
-  overlays: TextOverlay[],
-  telemetry: CaptureTelemetry
-): TauriTextOverlayPayload[] {
-  return overlays
-    .filter((o) => o.visible)
-    .map((o) => {
-      const clamped = clampOverlayPosition(o.xPercent, o.yPercent);
-      const fontSize = Math.min(96, Math.max(10, Math.round(Number(o.fontSize) || 24)));
-      const bgOpacity = Math.min(1, Math.max(0, Number(o.bgOpacity ?? 0.72)));
-      return {
-        id: String(o.id || ''),
-        label: String(o.label || ''),
-        text: resolveOverlayTokens(o.text, telemetry),
-        visible: Boolean(o.visible),
-        x_percent: Number(clamped.xPercent),
-        y_percent: Number(clamped.yPercent),
-        font_size: fontSize,
-        text_color: String(o.textColor || '#FFFFFF'),
-        bg_color: String(o.bgColor || '#09090B'),
-        bg_opacity: Number(bgOpacity.toFixed(2)),
-      };
-    });
-}
-
-/**
- * Resolve nomes reais de dispositivos de vídeo e áudio detectados pelo sistema
- * para enviar ao motor FFmpeg nativo em vez de rótulos genéricos.
- */
-export function resolveTauriBroadcastDeviceNames(params: {
-  videoDevices: Array<{ deviceId: string; label: string }>;
-  audioInputs: Array<{ deviceId: string; label: string; isElgato?: boolean }>;
-  selectedAudioInputId?: string;
-}): { videoDeviceName?: string; audioDeviceName?: string } {
-  const realVideo =
-    params.videoDevices.find((d) => isCaptureVideoDevice(d.label)) ??
-    params.videoDevices.find((d) => d.label.trim().length > 0);
-
-  const selectedAudio = params.selectedAudioInputId
-    ? params.audioInputs.find(
-        (a) =>
-          a.deviceId === params.selectedAudioInputId &&
-          !isLoopbackAudioInput(a.label, a.deviceId)
-      )
-    : undefined;
-  const fallbackAudio =
-    selectedAudio ??
-    params.audioInputs.find((a) => a.isElgato && !isLoopbackAudioInput(a.label, a.deviceId)) ??
-    params.audioInputs.find(
-      (a) => isElgatoAudioDevice(a.label) && !isLoopbackAudioInput(a.label, a.deviceId)
-    );
-
-  return {
-    videoDeviceName: realVideo?.label.trim() || undefined,
-    audioDeviceName: fallbackAudio?.label.trim() || undefined,
-  };
 }
 
 export function formatMemoryGb(mb: number): string {
@@ -1061,20 +969,6 @@ export function formatAudioSampleRate(hz: number): string {
   if (hz >= 192000) return '192 kHz';
   if (hz >= 96000) return '96 kHz';
   return `${Math.round((hz || 48000) / 1000)} kHz`;
-}
-
-export function getAudioCodecLabel(codec: AudioRecordingCodec): string {
-  switch (codec) {
-    case 'pcm_24':
-      return 'PCM 24-bit (Bruto)';
-    case 'flac':
-      return 'FLAC (Lossless)';
-    case 'opus':
-      return 'Opus (Surround/Alta Eficiência)';
-    case 'aac':
-    default:
-      return 'AAC (Compatível)';
-  }
 }
 
 export function normalizeAudioCapabilities(params: {
@@ -1741,15 +1635,6 @@ export function formatScreenShareSourceLabel(
       : 'Monitor Inteiro';
   }
   return `${prefix}: ${clean.length > 48 ? `${clean.slice(0, 45)}...` : clean}`;
-}
-
-export function resolveActiveVideoSource(params: {
-  screenShareActive: boolean;
-  hasCaptureSignal: boolean;
-}): 'screen' | 'capture' | 'standby' {
-  if (params.screenShareActive) return 'screen';
-  if (params.hasCaptureSignal) return 'capture';
-  return 'standby';
 }
 
 export function computeScreenShareDrawRect(

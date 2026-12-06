@@ -8,7 +8,6 @@ import {
   buildScreenShareConstraints,
   buildSharpenKernel,
   buildTauriBroadcastPayload,
-  buildTauriOverlayPayload,
   calculateGoalProgress,
   clampOverlayPosition,
   clampTrimRange,
@@ -55,13 +54,11 @@ import {
   pickBestStreamRecorderMimeType,
   pickPreferredVirtualOutput,
   renameGalleryFileName,
-  resolveActiveVideoSource,
   resolveCanvasDimensions,
   resolveDlssPresetPatch,
   resolveOverlayTokens,
   resolvePreferredCaptureDeviceId,
   resolveSafeCaptureAudioInput,
-  resolveTauriBroadcastDeviceNames,
   snapRefreshRateHz,
   updatePeakHold,
   upsertStreamerOverlayLayer,
@@ -974,10 +971,6 @@ test('screen share helpers and 4-corner webcam presets resolve accurately', () =
   assert.equal(formatScreenShareSourceLabel('monitor', 'screen:0:0'), 'Monitor Inteiro');
   assert.equal(formatScreenShareSourceLabel('browser', 'YouTube - Live'), 'Aba: YouTube - Live');
 
-  assert.equal(resolveActiveVideoSource({ screenShareActive: true, hasCaptureSignal: true }), 'screen');
-  assert.equal(resolveActiveVideoSource({ screenShareActive: false, hasCaptureSignal: true }), 'capture');
-  assert.equal(resolveActiveVideoSource({ screenShareActive: false, hasCaptureSignal: false }), 'standby');
-
   assert.equal(
     isAppInStandby({ hasCaptureSignal: false, isRecording: false, isStreamingLive: false, screenShareActive: true }),
     false
@@ -989,75 +982,6 @@ test('screen share helpers and 4-corner webcam presets resolve accurately', () =
   assert.equal(rect43.dw, 960);
   assert.equal(rect43.dx, 160);
   assert.equal(rect43.dy, 0);
-});
-
-test('buildTauriOverlayPayload serializes snake_case fields for Rust sync_overlays and resolves device names', () => {
-  const payload = buildTauriOverlayPayload(
-    [
-      {
-        id: 'ov-1',
-        label: 'Meta',
-        text: 'FPS {{fps}} · {{meta}}',
-        visible: true,
-        xPercent: 12.5,
-        yPercent: 84,
-        fontSize: 22,
-        fontFamily: 'Plus Jakarta Sans',
-        textColor: '#F8FAFC',
-        bgColor: '#09090B',
-        bgOpacity: 0.75,
-      },
-      {
-        id: 'ov-hidden',
-        label: 'Oculta',
-        text: 'Ignorar',
-        visible: false,
-        xPercent: 5,
-        yPercent: 5,
-        fontSize: 18,
-        fontFamily: 'Plus Jakarta Sans',
-        textColor: '#FFFFFF',
-        bgColor: '#000000',
-        bgOpacity: 0.5,
-      },
-    ],
-    {
-      uptimeSec: 120,
-      fps: 60,
-      bitrateKbps: 6000,
-      goalSummary: 'Meta: R$ 150 / R$ 500 (30%)',
-    }
-  );
-
-  assert.equal(payload.length, 1);
-  assert.deepEqual(payload[0], {
-    id: 'ov-1',
-    label: 'Meta',
-    text: 'FPS 60 · Meta: R$ 150 / R$ 500 (30%)',
-    visible: true,
-    x_percent: 12.5,
-    y_percent: 84,
-    font_size: 22,
-    text_color: '#F8FAFC',
-    bg_color: '#09090B',
-    bg_opacity: 0.75,
-  });
-  assert.equal('xPercent' in payload[0], false);
-
-  const resolved = resolveTauriBroadcastDeviceNames({
-    videoDevices: [
-      { deviceId: 'cam-1', label: 'Logitech C920 Webcam' },
-      { deviceId: 'cap-1', label: 'Game Capture HD60 S+' },
-    ],
-    audioInputs: [
-      { deviceId: 'default', label: 'Padrão - Stereo Mix (Realtek)', isElgato: false },
-      { deviceId: 'elg-aud', label: 'Digital Audio Interface (Game Capture HD60 S+)', isElgato: true },
-    ],
-    selectedAudioInputId: 'elg-aud',
-  });
-
-  assert.equal(resolved.videoDeviceName, 'Game Capture HD60 S+');
-  assert.equal(resolved.audioDeviceName, 'Digital Audio Interface (Game Capture HD60 S+)');
 });
 
 test('buildTauriBroadcastPayload propagates has_audio and pickBestStreamRecorderMimeType respects audio tracks', () => {
@@ -1111,21 +1035,10 @@ test('buildTauriBroadcastPayload propagates has_audio and pickBestStreamRecorder
       bitrateKbps: 16000,
       splitAudioTracks: false,
     },
-    audioQuality: {
-      channelLayout: 'auto',
-      sampleRateHz: 48000,
-      bitDepth: 24,
-      recordingCodec: 'opus',
-      recordingBitrateKbps: 320,
-      directLpcmPassthrough: true,
-      headphoneDownmixStereo: true,
-      zeroLatencyMode: false,
-    },
     audioDelayMs: 0,
     hasAudio: true,
   });
   assert.equal(audioPayload.has_audio, true);
-  // Bitrate de áudio da live (160 kbps) deve prevalecer sobre o bitrate de gravação local (320 kbps)
   assert.equal(audioPayload.audio_bitrate_kbps, 160);
 
   assert.deepEqual(parseBroadcastResolution('1920x1080'), { width: 1920, height: 1080 });
