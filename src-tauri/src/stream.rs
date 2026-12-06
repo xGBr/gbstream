@@ -185,6 +185,10 @@ pub struct BroadcastConfig {
     pub mic_device_name: Option<String>,
     #[serde(default)]
     pub audio_delay_ms: i32,
+    /// "flv": a interface já envia H.264 + AAC (GPU via WebCodecs) e o FFmpeg só repassa.
+    /// Qualquer outro valor: WebM composto que o FFmpeg precisa recodificar.
+    #[serde(default)]
+    pub ingest_format: String,
     #[serde(default = "default_has_audio", alias = "hasAudio")]
     pub has_audio: bool,
     #[serde(default = "default_audio_channels")]
@@ -514,7 +518,10 @@ impl StreamManager {
         .await;
         append_diag(&self.diag_log, format!("[init] Versão: {}", ffmpeg_ver)).await;
 
+        let passthrough = config.ingest_format == "flv";
         let requested_encoder = match config.encoder.trim() {
+            // No repasse direto não há recodificação, então não há encoder para testar
+            _ if passthrough => "copy".to_string(),
             "h264_nvenc" | "h264_qsv" | "h264_amf" | "h264_videotoolbox" | "libx264" => {
                 config.encoder.trim().to_string()
             }
@@ -643,6 +650,15 @@ impl StreamManager {
             }
         }
 
+        if passthrough {
+            effective_encoder = "webcodecs-gpu".to_string();
+            append_diag(
+                &self.diag_log,
+                "[init] Repasse direto: H.264/AAC codificados no WebView2, FFmpeg sem recodificar.".to_string(),
+            )
+            .await;
+        }
+
         let target_urls: Vec<String> = enabled_targets
             .iter()
             .map(|t| format_rtmp_target_url(&t.rtmp_url, &t.stream_key))
@@ -707,90 +723,101 @@ impl StreamManager {
             "warning".to_string(),
             "-progress".to_string(),
             "pipe:1".to_string(),
-            "-fflags".to_string(),
-            "+discardcorrupt".to_string(),
-            "-f".to_string(),
-            "matroska".to_string(),
-            "-i".to_string(),
-            ingest_tcp_url.clone(),
         ];
-
-        // Plataformas como YouTube Live exigem faixa de áudio AAC 48kHz; gera silêncio em tempo real (-re) se o canvas estiver mudo
-        let has_audio = config.has_audio;
-        let audio_map = if has_audio {
-            "0:a:0"
+        if passthrough {
+            ffmpeg_args.extend(
+                ["-analyzeduration", "1000000", "-probesize", "2000000", "-f", "flv", "-i"]
+                    .map(String::from),
+            );
         } else {
-            ffmpeg_args.extend([
-                "-re".to_string(),
-                "-f".to_string(),
-                "lavfi".to_string(),
-                "-i".to_string(),
-                "anullsrc=r=48000:cl=stereo".to_string(),
-            ]);
-            "1:a:0"
-        };
+            ffmpeg_args.extend(["-fflags", "+discardcorrupt", "-f", "matroska", "-i"].map(String::from));
+        }
+        ffmpeg_args.push(ingest_tcp_url.clone());
 
         let out_w = (config.width.clamp(320, 3840) / 2) * 2;
         let out_h = (config.height.clamp(240, 2160) / 2) * 2;
-        let scale_filter = format!(
-            "scale={}:{}:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad={}:{}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
-            out_w, out_h, out_w, out_h
-        );
-        ffmpeg_args.extend(["-vf".to_string(), scale_filter]);
-
-        if has_audio && config.audio_delay_ms > 0 {
-            let delay_ms = config.audio_delay_ms.min(2000);
-            ffmpeg_args.extend([
-                "-af".to_string(),
-                format!("adelay={}|{}", delay_ms, delay_ms),
-            ]);
-        }
-
         let fps = config.fps.clamp(15, 120);
         let bitrate_kbps = config.bitrate_kbps.clamp(1000, 50_000);
-        let bitrate = format!("{}k", bitrate_kbps);
-        // Buffer 1x bitrate mantém CBR rígido sem picos de banda (recomendado pela Twitch)
-        let bufsize = format!("{}k", bitrate_kbps);
-        let gop = (fps * 2).to_string();
-        let fps_str = fps.to_string();
-        let audio_bitrate = format!("{}k", config.audio_bitrate_kbps.clamp(96, 320));
+        let has_audio = passthrough || config.has_audio;
 
-        ffmpeg_args.extend(["-c:v".to_string(), effective_encoder.clone()]);
-        for extra in encoder_extra_args {
-            ffmpeg_args.push(extra.to_string());
-        }
+        if passthrough {
+            ffmpeg_args.extend(
+                ["-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-max_muxing_queue_size", "1024"]
+                    .map(String::from),
+            );
+        } else {
+            // Plataformas como YouTube Live exigem faixa de áudio AAC 48kHz; gera silêncio em tempo real (-re) se o canvas estiver mudo
+            let audio_map = if has_audio {
+                "0:a:0"
+            } else {
+                ffmpeg_args.extend([
+                    "-re".to_string(),
+                    "-f".to_string(),
+                    "lavfi".to_string(),
+                    "-i".to_string(),
+                    "anullsrc=r=48000:cl=stereo".to_string(),
+                ]);
+                "1:a:0"
+            };
 
-        ffmpeg_args.extend([
-            "-r".to_string(),
-            fps_str,
-            "-b:v".to_string(),
-            bitrate.clone(),
-            "-maxrate".to_string(),
-            bitrate,
-            "-bufsize".to_string(),
-            bufsize,
-            "-g".to_string(),
-            gop,
-            "-pix_fmt".to_string(),
-            "yuv420p".to_string(),
-            "-c:a".to_string(),
-            "aac".to_string(),
-            "-b:a".to_string(),
-            audio_bitrate,
-            "-ac".to_string(),
-            "2".to_string(),
-            "-ar".to_string(),
-            "48000".to_string(),
-            "-map".to_string(),
-            "0:v:0".to_string(),
-            "-map".to_string(),
-            audio_map.to_string(),
-            "-max_muxing_queue_size".to_string(),
-            "1024".to_string(),
-        ]);
+            let scale_filter = format!(
+                "scale={}:{}:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad={}:{}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+                out_w, out_h, out_w, out_h
+            );
+            ffmpeg_args.extend(["-vf".to_string(), scale_filter]);
 
-        if !has_audio {
-            ffmpeg_args.push("-shortest".to_string());
+            if has_audio && config.audio_delay_ms > 0 {
+                let delay_ms = config.audio_delay_ms.min(2000);
+                ffmpeg_args.extend([
+                    "-af".to_string(),
+                    format!("adelay={}|{}", delay_ms, delay_ms),
+                ]);
+            }
+
+            let bitrate = format!("{}k", bitrate_kbps);
+            // Buffer 1x bitrate mantém CBR rígido sem picos de banda (recomendado pela Twitch)
+            let bufsize = format!("{}k", bitrate_kbps);
+            let gop = (fps * 2).to_string();
+            let fps_str = fps.to_string();
+            let audio_bitrate = format!("{}k", config.audio_bitrate_kbps.clamp(96, 320));
+
+            ffmpeg_args.extend(["-c:v".to_string(), effective_encoder.clone()]);
+            for extra in encoder_extra_args {
+                ffmpeg_args.push(extra.to_string());
+            }
+
+            ffmpeg_args.extend([
+                "-r".to_string(),
+                fps_str,
+                "-b:v".to_string(),
+                bitrate.clone(),
+                "-maxrate".to_string(),
+                bitrate,
+                "-bufsize".to_string(),
+                bufsize,
+                "-g".to_string(),
+                gop,
+                "-pix_fmt".to_string(),
+                "yuv420p".to_string(),
+                "-c:a".to_string(),
+                "aac".to_string(),
+                "-b:a".to_string(),
+                audio_bitrate,
+                "-ac".to_string(),
+                "2".to_string(),
+                "-ar".to_string(),
+                "48000".to_string(),
+                "-map".to_string(),
+                "0:v:0".to_string(),
+                "-map".to_string(),
+                audio_map.to_string(),
+                "-max_muxing_queue_size".to_string(),
+                "1024".to_string(),
+            ]);
+
+            if !has_audio {
+                ffmpeg_args.push("-shortest".to_string());
+            }
         }
 
         let single_rtmp_only = enabled_targets.len() == 1 && !has_local_recording;
@@ -815,9 +842,10 @@ impl StreamManager {
                 })
                 .collect::<Vec<_>>()
                 .join("|");
+            if !passthrough {
+                ffmpeg_args.extend(["-flags", "+global_header"].map(String::from));
+            }
             ffmpeg_args.extend([
-                "-flags".to_string(),
-                "+global_header".to_string(),
                 "-f".to_string(),
                 "tee".to_string(),
                 tee_arg,
@@ -1084,7 +1112,7 @@ impl StreamManager {
                                 append_diag(
                                     &diag_ref,
                                     format!(
-                                        "[stream] Primeiro bloco WebM encaminhado ao FFmpeg ({} bytes).",
+                                        "[stream] Primeiro bloco encaminhado ao FFmpeg ({} bytes).",
                                         data.len()
                                     ),
                                 )

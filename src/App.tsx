@@ -1,4 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { probeLiveEncoder, startLiveEncoder } from './utils/liveEncoder';
+import type { BroadcastStream } from './utils/liveAudioMix';
 import { PreviewCanvas } from './components/PreviewCanvas';
 import { StudioInspectorSidebar } from './components/StudioInspectorSidebar';
 import { TopBar } from './components/TopBar';
@@ -309,6 +311,7 @@ export default function App() {
   const streamStatsTimerRef = useRef<number | null>(null);
   const streamWsRef = useRef<WebSocket | null>(null);
   const streamRecorderRef = useRef<MediaRecorder | null>(null);
+  const liveEncoderRef = useRef<{ stop: () => void } | null>(null);
   const twitchIrcWsRef = useRef<WebSocket | null>(null);
 
   const isTauriEnv =
@@ -1173,7 +1176,10 @@ export default function App() {
       }
       streamRecorderRef.current = null;
     }
+    liveEncoderRef.current?.stop();
+    liveEncoderRef.current = null;
     if (liveSourceStreamRef.current) {
+      (liveSourceStreamRef.current as BroadcastStream).releaseBroadcast?.();
       try {
         // Encerra apenas a faixa de vídeo sintética do canvas (nunca encerra áudio compartilhado da placa/tela)
         liveSourceStreamRef.current.getVideoTracks().forEach((track) => track.stop());
@@ -1333,6 +1339,7 @@ export default function App() {
         return;
       }
       liveSourceStreamRef.current = sourceStream;
+      const { broadcastCanvas, renderBroadcastFrame } = sourceStream as BroadcastStream;
       const hasAudio = sourceStream.getAudioTracks().length > 0;
       appendStreamLog(
         'INFO',
@@ -1361,12 +1368,36 @@ export default function App() {
           audioDeviceName: resolvedDevices.audioDeviceName,
           hasAudio,
         });
+        // Caminho preferido: GPU codifica uma única vez e o FFmpeg só repassa ao RTMP
+        const encoderSettings = {
+          width: targetDims.width,
+          height: targetDims.height,
+          fps: streamBroadcastConfig.fps,
+          videoBitrateKbps: streamBroadcastConfig.bitrateKbps,
+          audioBitrateKbps: streamBroadcastConfig.audioBitrateKbps,
+        };
+        const probe =
+          streamBroadcastConfig.encoder === 'libx264'
+            ? { reason: 'encoder CPU (libx264) selecionado' }
+            : !broadcastCanvas
+            ? { reason: 'canvas dedicado indisponível' }
+            : await probeLiveEncoder(encoderSettings);
+        const directConfigs = 'configs' in probe ? probe.configs : null;
+        appendStreamLog(
+          directConfigs ? 'INFO' : 'WARN',
+          'encoder',
+          directConfigs
+            ? `Pipeline direto ativo (WebCodecs ${directConfigs.video.codec}, GPU, ${directConfigs.video.bitrateMode}).`
+            : `Pipeline direto indisponível (${'reason' in probe ? probe.reason : ''}); usando modo compatibilidade.`
+        );
         const status = await tauriInvoke<{
           active?: boolean;
           encoder?: string;
           ingest_ws_url?: string;
           ingestWsUrl?: string;
-        }>('start_multistream', { config: payload });
+        }>('start_multistream', {
+          config: { ...payload, ingest_format: directConfigs ? 'flv' : 'webm' },
+        });
 
         const ingestWsUrl = status?.ingest_ws_url ?? status?.ingestWsUrl;
         const activeEncoder = status?.encoder || streamBroadcastConfig.encoder;
@@ -1379,6 +1410,47 @@ export default function App() {
         if (ingestWsUrl) {
           const ws = new WebSocket(ingestWsUrl);
           streamWsRef.current = ws;
+
+          const startDirectEncoder = () => {
+            if (liveEncoderRef.current || !directConfigs || !broadcastCanvas) return;
+            const abort = (message: string) => {
+              appendStreamLog('ERROR', 'encoder', message);
+              stopLiveWebRelay();
+              void tauriInvoke('stop_multistream').catch(() => undefined);
+              setIsStreamingLive(false);
+              setStreamStatusMessage(null);
+              setStreamError(message);
+            };
+            let lastKbps = encoderSettings.videoBitrateKbps;
+            try {
+              liveEncoderRef.current = startLiveEncoder({
+                canvas: broadcastCanvas,
+                renderFrame: renderBroadcastFrame,
+                audioTrack: sourceStream.getAudioTracks()[0],
+                configs: directConfigs,
+                settings: encoderSettings,
+                socket: ws,
+                onFatal: abort,
+                onStats: (s) => {
+                  appendStreamLog(
+                    s.backlogSeconds > 1 ? 'WARN' : 'INFO',
+                    'stats',
+                    `video=${s.videoFps}fps | bitrate=${s.bitrateKbps}/${s.targetKbps}kbps | enviado=${s.sentKbps}kbps | fila=${s.queuedKb}KB (${s.backlogSeconds.toFixed(1)}s) | descartados=${s.droppedFrames}`
+                  );
+                  if (s.bitrateKbps !== lastKbps) {
+                    lastKbps = s.bitrateKbps;
+                    setStreamStatusMessage(
+                      s.bitrateKbps < s.targetKbps
+                        ? `Upload insuficiente: bitrate reduzido automaticamente para ${s.bitrateKbps} kbps.`
+                        : `Conexão recuperada: bitrate de volta a ${s.bitrateKbps} kbps.`
+                    );
+                  }
+                },
+              });
+            } catch (err) {
+              abort(`Falha ao iniciar encoder: ${err instanceof Error ? err.message : String(err)}`);
+            }
+          };
 
           const startNativeRecorder = () => {
             if (streamRecorderRef.current) return;
@@ -1462,7 +1534,8 @@ export default function App() {
 
           ws.onopen = () => {
             appendStreamLog('INFO', 'ws', 'Conexão WebSocket local aberta com motor FFmpeg.');
-            startNativeRecorder();
+            // O encoder direto só começa no "ready", para não nascer com fila acumulada
+            if (!directConfigs) startNativeRecorder();
           };
 
           ws.onmessage = (evt) => {
@@ -1470,7 +1543,8 @@ export default function App() {
               const msg = JSON.parse(evt.data);
               if (msg.type === 'ready') {
                 appendStreamLog('INFO', 'ws', 'Motor FFmpeg confirmou canal TCP pronto (ready).');
-                startNativeRecorder();
+                if (directConfigs) startDirectEncoder();
+                else startNativeRecorder();
               } else if (msg.type === 'error') {
                 const errMsg = msg.message || 'Falha durante a transmissão nativa FFmpeg.';
                 appendStreamLog('ERROR', 'ffmpeg', errMsg);

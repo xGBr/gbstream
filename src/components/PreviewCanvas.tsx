@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createLiveAudioMix, type BroadcastStream, type LiveMixSource } from '../utils/liveAudioMix';
 import {
   AlertTriangle,
   Camera,
@@ -236,7 +237,17 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const broadcastCtxRef = useRef<CanvasRenderingContext2D | null>(null);
   const broadcastVideoTrackRef = useRef<MediaStreamTrack | null>(null);
   const broadcastTargetFpsRef = useRef<number>(60);
-  const drawFrameRef = useRef<((timeMs: number) => void) | null>(null);
+  /** Último quadro pedido pelo encoder direto; enquanto recente, ele é o único relógio de desenho. */
+  const encoderDrawMsRef = useRef<number>(-Infinity);
+  const micConfigRef = useRef(micConfig);
+  micConfigRef.current = micConfig;
+  const zeroLatencyDelaySecRef = useRef(0);
+  // No modo Latência Zero a placa ignora o DelayNode; a live ainda respeita o atraso configurado
+  zeroLatencyDelaySecRef.current = audioQuality.zeroLatencyMode
+    ? Math.min(2, Math.max(0, audioDelayMs) / 1000)
+    : 0;
+  const liveMixRef = useRef<{ stop: () => void } | null>(null);
+  const drawFrameRef = useRef<((timeMs: number, fromEncoder?: boolean) => void) | null>(null);
   const lastDrawMsRef = useRef<number>(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const screenVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -786,16 +797,49 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       drawFrameRef.current?.(performance.now());
 
       const tracks = [...vStream.getVideoTracks()];
-      const audioTrack =
-        broadcastDestStreamRef.current?.getAudioTracks()[0] ??
-        shareDestStreamRef.current?.getAudioTracks()[0] ??
-        destAudioStreamRef.current?.getAudioTracks()[0] ??
-        screenStreamRef.current?.getAudioTracks()[0] ??
-        micStreamRef.current?.getAudioTracks()[0];
-      if (audioTrack && audioTrack.readyState === 'live' && audioTrack.enabled) {
-        tracks.push(audioTrack);
+      liveMixRef.current?.stop();
+      liveMixRef.current = null;
+      const mix = createLiveAudioMix(() => {
+        const sources: LiveMixSource[] = [];
+        const captureTrack = broadcastDestStreamRef.current?.getAudioTracks()[0];
+        if (captureTrack) {
+          sources.push({ track: captureTrack, gain: 1, delaySec: zeroLatencyDelaySecRef.current });
+        }
+        // Tela e microfone só entram aqui quando ainda não passam pelo mixer da placa
+        const screenRouted =
+          Boolean(captureTrack) &&
+          screenAudioSourceRef.current?.context === audioCtxRef.current;
+        const screenTrack =
+          screenStreamRef.current?.getAudioTracks()[0] ??
+          (captureTrack ? undefined : shareDestStreamRef.current?.getAudioTracks()[0]);
+        if (screenTrack && !screenRouted) sources.push({ track: screenTrack, gain: 1 });
+        const micTrack = micStreamRef.current?.getAudioTracks()[0];
+        if (micTrack && !(captureTrack && micGainNodeRef.current)) {
+          const mic = micConfigRef.current;
+          sources.push({
+            track: micTrack,
+            gain: mic.muted ? 0 : Math.min(1.5, Math.max(0, mic.gain / 100)),
+          });
+        }
+        return sources;
+      });
+      liveMixRef.current = mix;
+      if (mix) tracks.push(mix.track);
+
+      const result: BroadcastStream = new MediaStream(tracks);
+      if (captureCanvas === broadcastCanvasRef.current) {
+        result.broadcastCanvas = captureCanvas;
+        result.renderBroadcastFrame = () => {
+          const now = performance.now();
+          encoderDrawMsRef.current = now;
+          drawFrameRef.current?.(now, true);
+        };
       }
-      return new MediaStream(tracks);
+      result.releaseBroadcast = () => {
+        mix?.stop();
+        if (liveMixRef.current === mix) liveMixRef.current = null;
+      };
+      return result;
     };
     return () => {
       broadcastStreamGetterRef.current = null;
@@ -1877,7 +1921,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
     let rafId = 0;
 
-    const drawFrame = (timeMs: number) => {
+    const drawFrame = (timeMs: number, fromEncoder = false) => {
+      // Evita dois relógios desenhando fora de fase (causa engasgos na live)
+      if (!fromEncoder && timeMs - encoderDrawMsRef.current < 250) return;
+
       const hasActiveBroadcastCanvas = Boolean(
         broadcastCanvasRef.current &&
           broadcastCtxRef.current &&
@@ -1888,7 +1935,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
       // Quando em segundo plano/aba Streamer durante live, limita ao FPS da live para evitar
       // desperdício de 144/165Hz num stream de 60fps.
-      if (streamingNow && !isStudioTabActiveRef.current) {
+      if (!fromEncoder && streamingNow && !isStudioTabActiveRef.current) {
         const minBroadcastGap = Math.max(7, 1000 / Math.max(30, broadcastTargetFpsRef.current) - 1.5);
         if (timeMs - lastDrawMsRef.current < minBroadcastGap) {
           return;
@@ -1939,7 +1986,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           sVid.play().catch(() => undefined);
         }
         activeCtx.imageSmoothingEnabled = true;
-        activeCtx.imageSmoothingQuality = 'medium';
+        activeCtx.imageSmoothingQuality = streamingNow ? 'high' : 'medium';
         if ('filter' in activeCtx) {
           activeCtx.filter = 'none';
         }
@@ -1961,7 +2008,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         const fg = frameGenConfigRef.current;
         const enh = enhancementsRef.current;
         activeCtx.imageSmoothingEnabled = true;
-        activeCtx.imageSmoothingQuality = 'medium';
+        activeCtx.imageSmoothingQuality = streamingNow ? 'high' : 'medium';
 
         // Durante live em modo baixa latência, ignora apenas o filtro SVG pesado (<feConvolveMatrix>)
         // mantendo brilho/contraste/saturação acelerados por GPU para cravar 60fps estáveis.

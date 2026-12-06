@@ -982,6 +982,18 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
                       },
                     },
                     {
+                      id: 'upload-limitado',
+                      label: 'Upload Limitado',
+                      sub: '720p · 60fps · 3000 kbps',
+                      patch: {
+                        encoder: 'h264_nvenc' as StreamEncoder,
+                        resolution: '1280x720' as const,
+                        fps: 60 as const,
+                        bitrateKbps: 3000,
+                        audioBitrateKbps: 160 as const,
+                      },
+                    },
+                    {
                       id: 'youtube-qhd',
                       label: 'YouTube 1440p60 Pro',
                       sub: '1440p · 60fps · 18000 kbps',
