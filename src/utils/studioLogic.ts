@@ -613,12 +613,12 @@ export function pickBestStreamRecorderMimeType(
 
   const candidates = hasAudio
     ? [
-        'video/webm;codecs=h264,opus',
         'video/webm;codecs=vp8,opus',
         'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=h264,opus',
         'video/webm',
       ]
-    : ['video/webm;codecs=h264', 'video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm'];
+    : ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm;codecs=h264', 'video/webm'];
 
   return candidates.find((mime) => check(mime)) ?? 'video/webm';
 }

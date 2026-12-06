@@ -1115,16 +1115,22 @@ test('buildTauriBroadcastPayload propagates has_audio and pickBestStreamRecorder
   assert.equal(audioPayload.has_audio, true);
 
   assert.equal(
+    pickBestStreamRecorderMimeType(
+      true,
+      (m) => m === 'video/webm;codecs=vp8,opus' || m === 'video/webm;codecs=h264,opus'
+    ),
+    'video/webm;codecs=vp8,opus'
+  );
+  assert.equal(
     pickBestStreamRecorderMimeType(true, (m) => m === 'video/webm;codecs=h264,opus'),
     'video/webm;codecs=h264,opus'
   );
   assert.equal(
-    pickBestStreamRecorderMimeType(true, (m) => m === 'video/webm;codecs=vp8,opus'),
-    'video/webm;codecs=vp8,opus'
-  );
-  assert.equal(
-    pickBestStreamRecorderMimeType(false, (m) => m === 'video/webm;codecs=h264' || m === 'video/webm;codecs=h264,opus'),
-    'video/webm;codecs=h264'
+    pickBestStreamRecorderMimeType(
+      false,
+      (m) => m === 'video/webm;codecs=vp8' || m === 'video/webm;codecs=vp8,opus'
+    ),
+    'video/webm;codecs=vp8'
   );
   assert.equal(
     pickBestStreamRecorderMimeType(false, () => false),

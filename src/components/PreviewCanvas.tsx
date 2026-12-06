@@ -443,6 +443,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   useEffect(() => {
     isStreamingLiveRef.current = isStreamingLive;
+    if (isStreamingLive) {
+      forceStandbyRedrawRef.current = true;
+    }
   }, [isStreamingLive]);
 
   const activeCaptureDeviceLabel = useMemo(() => {
@@ -721,6 +724,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     broadcastStreamGetterRef.current = (targetFps: number) => {
       const canvas = canvasRef.current;
       if (!canvas || typeof canvas.captureStream !== 'function') return null;
+      if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+        void audioCtxRef.current.resume().catch(() => undefined);
+      }
+      if (canvas.width <= 0 || canvas.height <= 0) {
+        canvas.width = 1280;
+        canvas.height = 720;
+      }
+      forceStandbyRedrawRef.current = true;
       const vStream = canvas.captureStream(targetFps);
       const tracks = [...vStream.getVideoTracks()];
       const audioTrack =
@@ -729,7 +740,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         destAudioStreamRef.current?.getAudioTracks()[0] ??
         screenStreamRef.current?.getAudioTracks()[0] ??
         micStreamRef.current?.getAudioTracks()[0];
-      if (audioTrack && audioTrack.readyState === 'live') tracks.push(audioTrack);
+      if (audioTrack && audioTrack.readyState === 'live' && audioTrack.enabled) {
+        tracks.push(audioTrack);
+      }
       return new MediaStream(tracks);
     };
     return () => {
@@ -1804,8 +1817,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     let rafId = 0;
     let lastDraw = 0;
 
-    const renderFrame = (timeMs: number) => {
-      rafId = requestAnimationFrame(renderFrame);
+    const drawFrame = (timeMs: number) => {
       const isLiveScreen = Boolean(
         screenShareActiveRef.current &&
           screenVideoRef.current &&
@@ -1822,7 +1834,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         ) {
           return;
         }
-        const standbyIntervalMs = draggingIdRef.current ? 33 : 1000;
+        const standbyIntervalMs =
+          draggingIdRef.current || isStreamingLiveRef.current ? 33 : 1000;
         if (!forceStandbyRedrawRef.current && timeMs - lastDraw < standbyIntervalMs) {
           return;
         }
@@ -2265,8 +2278,25 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     };
 
+    const renderFrame = (timeMs: number) => {
+      rafId = requestAnimationFrame(renderFrame);
+      drawFrame(timeMs);
+    };
+
     rafId = requestAnimationFrame(renderFrame);
-    return () => cancelAnimationFrame(rafId);
+    const bgHeartbeat = window.setInterval(() => {
+      if (
+        (isStreamingLiveRef.current || isRecordingRef.current) &&
+        performance.now() - lastDraw >= 45
+      ) {
+        drawFrame(performance.now());
+      }
+    }, 50);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearInterval(bgHeartbeat);
+    };
   }, [
     captureProfile.pixelFormat,
     canvasDims.width,

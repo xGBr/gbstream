@@ -1258,14 +1258,19 @@ export default function App() {
             ) {
               recorderOptions.mimeType = mime;
             }
-            const recorder = new MediaRecorder(sourceStream, recorderOptions);
+            let sentFirstChunk = false;
+            let recorder: MediaRecorder;
+            try {
+              recorder = new MediaRecorder(sourceStream, recorderOptions);
+            } catch {
+              recorder = new MediaRecorder(sourceStream);
+            }
             recorder.ondataavailable = (chunkEvt) => {
-              if (
-                chunkEvt.data.size > 0 &&
-                ws.readyState === WebSocket.OPEN &&
-                ws.bufferedAmount < 4 * 1024 * 1024
-              ) {
-                ws.send(chunkEvt.data);
+              if (chunkEvt.data.size > 0 && ws.readyState === WebSocket.OPEN) {
+                if (!sentFirstChunk || ws.bufferedAmount < 4 * 1024 * 1024) {
+                  sentFirstChunk = true;
+                  ws.send(chunkEvt.data);
+                }
               }
             };
             recorder.onerror = () => {
@@ -2227,10 +2232,11 @@ export default function App() {
 
       <main className="flex-1 flex flex-col min-h-0">
         <div
+          aria-hidden={activeTab !== 'studio'}
           className={
             activeTab === 'studio'
               ? 'w-full flex-1 min-h-0 flex flex-col lg:flex-row bg-[#06090E]'
-              : 'hidden'
+              : 'fixed top-0 left-0 w-[640px] h-[360px] -z-50 opacity-[0.001] pointer-events-none overflow-hidden'
           }
         >
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
@@ -2304,7 +2310,7 @@ export default function App() {
             />
           </div>
 
-          {telemetrySidebarOpen && (
+          {activeTab === 'studio' && telemetrySidebarOpen && (
             <StudioInspectorSidebar
               activeTab={studioInspectorTab}
               onSelectTab={setStudioInspectorTab}

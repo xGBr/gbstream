@@ -1,4 +1,4 @@
-use anyhow::{anyhow, bail, Result};
+use anyhow::{bail, Result};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -454,16 +454,23 @@ impl StreamManager {
             }
         }
 
-        // Abre porta loopback efêmera para receber o fluxo WebM composto diretamente do WebView2
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let port = listener.local_addr()?.port();
-        let ingest_ws_url = format!("ws://127.0.0.1:{}", port);
+        // Abre duas portas loopback efêmeras:
+        // 1) WebSocket para o WebView2 enviar os blocos WebM compostos
+        // 2) TCP puro para o FFmpeg ler via `-f matroska -i tcp://127.0.0.1:<porta>`
+        // Isso evita totalmente problemas do pipe:0/stdin no subsistema GUI do Windows.
+        let ws_listener = TcpListener::bind("127.0.0.1:0").await?;
+        let ws_port = ws_listener.local_addr()?.port();
+        let ingest_ws_url = format!("ws://127.0.0.1:{}", ws_port);
+
+        let ingest_listener = TcpListener::bind("127.0.0.1:0").await?;
+        let ingest_port = ingest_listener.local_addr()?.port();
+        let ingest_tcp_url = format!("tcp://127.0.0.1:{}", ingest_port);
 
         let mut cmd = Command::new(&ffmpeg_bin);
         #[cfg(target_os = "windows")]
         cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
 
-        cmd.stdin(Stdio::piped())
+        cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
 
@@ -475,8 +482,10 @@ impl StreamManager {
             "+genpts",
             "-thread_queue_size",
             "1024",
+            "-f",
+            "matroska",
             "-i",
-            "pipe:0",
+            &ingest_tcp_url,
         ]);
 
         // Plataformas como YouTube Live exigem faixa de áudio AAC 48kHz; gera silêncio limpo se o canvas estiver mudo
@@ -484,12 +493,7 @@ impl StreamManager {
         let audio_map = if has_audio {
             "0:a:0"
         } else {
-            cmd.args([
-                "-f",
-                "lavfi",
-                "-i",
-                "anullsrc=channel_layout=stereo:sample_rate=48000",
-            ]);
+            cmd.args(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]);
             "1:a:0"
         };
 
@@ -589,11 +593,6 @@ impl StreamManager {
             }
         };
 
-        let mut ffmpeg_stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| anyhow!("Falha ao abrir pipe de vídeo (stdin) para o FFmpeg."))?;
-
         let last_stderr_lines: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         if let Some(stderr) = child.stderr.take() {
             let err_store = Arc::clone(&last_stderr_lines);
@@ -604,7 +603,7 @@ impl StreamManager {
                     if !trimmed.is_empty() {
                         let mut guard = err_store.lock().await;
                         guard.push(trimmed);
-                        if guard.len() > 20 {
+                        if guard.len() > 24 {
                             guard.remove(0);
                         }
                     }
@@ -623,10 +622,9 @@ impl StreamManager {
         let err_ref = Arc::clone(&last_stderr_lines);
 
         let ws_task = tokio::spawn(async move {
-            let accepted = match timeout(Duration::from_secs(15), listener.accept()).await {
+            let ws_accepted = match timeout(Duration::from_secs(15), ws_listener.accept()).await {
                 Ok(Ok((tcp_stream, _addr))) => tcp_stream,
                 _ => {
-                    drop(ffmpeg_stdin);
                     let mut guard = child_ref.lock().await;
                     if let Some(mut c) = guard.take() {
                         let _ = c.kill().await;
@@ -635,10 +633,9 @@ impl StreamManager {
                 }
             };
 
-            let ws_stream = match accept_async(accepted).await {
+            let ws_stream = match accept_async(ws_accepted).await {
                 Ok(ws) => ws,
                 Err(_) => {
-                    drop(ffmpeg_stdin);
                     let mut guard = child_ref.lock().await;
                     if let Some(mut c) = guard.take() {
                         let _ = c.kill().await;
@@ -648,6 +645,56 @@ impl StreamManager {
             };
 
             let (mut ws_tx, mut ws_rx) = ws_stream.split();
+
+            // Aguarda o FFmpeg conectar na porta TCP local de entrada
+            let mut ffmpeg_tcp = match timeout(Duration::from_secs(8), ingest_listener.accept()).await
+            {
+                Ok(Ok((stream, _addr))) => stream,
+                _ => {
+                    let exit_status = {
+                        let mut guard = child_ref.lock().await;
+                        if let Some(mut c) = guard.take() {
+                            match timeout(Duration::from_secs(1), c.wait()).await {
+                                Ok(Ok(status)) => Some(status),
+                                _ => {
+                                    let _ = c.kill().await;
+                                    None
+                                }
+                            }
+                        } else {
+                            None
+                        }
+                    };
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    let detail = {
+                        let guard = err_ref.lock().await;
+                        let start = guard.len().saturating_sub(5);
+                        guard[start..].join(" | ")
+                    };
+                    let code_str = exit_status
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| "sem conexão TCP local".to_string());
+                    let msg = if detail.is_empty() {
+                        format!(
+                            "FFmpeg encerrou antes de abrir o canal de vídeo ({}).",
+                            code_str
+                        )
+                    } else {
+                        format!("FFmpeg encerrou ({}): {}", code_str, detail)
+                    };
+                    let _ = ws_tx
+                        .send(Message::Text(
+                            serde_json::json!({ "type": "error", "message": msg })
+                                .to_string()
+                                .into(),
+                        ))
+                        .await;
+                    let _ = ws_tx.close().await;
+                    return;
+                }
+            };
+            let _ = ffmpeg_tcp.set_nodelay(true);
+
             let _ = ws_tx
                 .send(Message::Text(
                     serde_json::json!({ "type": "ready" }).to_string().into(),
@@ -661,8 +708,7 @@ impl StreamManager {
                 }
                 match msg_result {
                     Ok(Message::Binary(data)) => {
-                        if !data.is_empty() && ffmpeg_stdin.write_all(data.as_ref()).await.is_err()
-                        {
+                        if !data.is_empty() && ffmpeg_tcp.write_all(data.as_ref()).await.is_err() {
                             write_failed = true;
                             break;
                         }
@@ -683,8 +729,8 @@ impl StreamManager {
                 }
             }
 
-            let _ = ffmpeg_stdin.shutdown().await;
-            drop(ffmpeg_stdin);
+            let _ = ffmpeg_tcp.shutdown().await;
+            drop(ffmpeg_tcp);
 
             let intentional_stop = stop_flag.load(Ordering::Relaxed);
             let exit_status = {
@@ -712,7 +758,8 @@ impl StreamManager {
                 tokio::time::sleep(Duration::from_millis(120)).await;
                 let detail = {
                     let guard = err_ref.lock().await;
-                    guard.last().cloned().unwrap_or_default()
+                    let start = guard.len().saturating_sub(5);
+                    guard[start..].join(" | ")
                 };
                 if write_failed || exit_status.map(|s| !s.success()).unwrap_or(false) {
                     let code_str = exit_status
