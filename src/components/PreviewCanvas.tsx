@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FrameInterpolator } from '../utils/frameInterpolator';
 import { createLiveAudioMix, type BroadcastStream, type LiveMixSource } from '../utils/liveAudioMix';
 import {
   AlertTriangle,
@@ -290,6 +291,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const lastVideoTimeRef = useRef<number>(-1);
   const lastVideoChangeMsRef = useRef<number>(0);
   const hasPrevFrameRef = useRef<boolean>(false);
+  const sourceIntervalMsRef = useRef<number>(0);
+  useEffect(() => () => {
+    frameInterpolatorRef.current?.dispose();
+    frameInterpolatorRef.current = null;
+  }, []);
+  const frameInterpolatorRef = useRef<FrameInterpolator | null>(null);
+  const interpolatorFailedRef = useRef<boolean>(false);
   const hudTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -2045,16 +2053,26 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           }
           const prevC = prevFrameCanvasRef.current;
           const currC = currFrameCanvasRef.current;
-          if (prevC.width !== w || prevC.height !== h) {
+          if (prevC.width !== w || prevC.height !== h || currC.width !== w || currC.height !== h) {
             prevC.width = w;
             prevC.height = h;
-            hasPrevFrameRef.current = false;
-          }
-          if (currC.width !== w || currC.height !== h) {
             currC.width = w;
             currC.height = h;
             hasPrevFrameRef.current = false;
+            frameInterpolatorRef.current?.dispose();
+            frameInterpolatorRef.current = null;
           }
+
+          // Interpolador com compensação de movimento (GPU). Se o WebGL2 falhar, usa mistura simples.
+          if (fg.method !== 'temporal_blend' && !frameInterpolatorRef.current && !interpolatorFailedRef.current) {
+            try {
+              frameInterpolatorRef.current = new FrameInterpolator(w, h, fg.motionQuality);
+            } catch {
+              interpolatorFailedRef.current = true;
+            }
+          }
+          const interp = fg.method === 'temporal_blend' ? null : frameInterpolatorRef.current;
+          if (interp) interp.quality = fg.motionQuality;
 
           const vidTime = vid.currentTime;
           if (vidTime !== lastVideoTimeRef.current) {
@@ -2065,6 +2083,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 prevCtx.clearRect(0, 0, w, h);
                 prevCtx.drawImage(currC, 0, 0, w, h);
                 hasPrevFrameRef.current = true;
+                // Intervalo real entre quadros novos da fonte (média suavizada)
+                const gap = timeMs - lastVideoChangeMsRef.current;
+                if (gap > 4 && gap < 250) {
+                  sourceIntervalMsRef.current =
+                    sourceIntervalMsRef.current > 0
+                      ? sourceIntervalMsRef.current * 0.85 + gap * 0.15
+                      : gap;
+                }
               }
               currCtx.clearRect(0, 0, w, h);
               currCtx.drawImage(
@@ -2078,36 +2104,34 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 w,
                 h
               );
+              interp?.push(currC);
             }
             lastVideoTimeRef.current = vidTime;
             lastVideoChangeMsRef.current = timeMs;
+          }
+
+          // A fonte já entrega (quase) a taxa alvo: não há o que gerar, mostra o quadro real
+          const sourceInterval = sourceIntervalMsRef.current;
+          const targetFps = Math.max(15, effectiveFpsRef.current);
+          const sourceFps = sourceInterval > 0 ? 1000 / sourceInterval : 0;
+          const needsGeneration = hasPrevFrameRef.current && sourceFps > 0 && sourceFps < targetFps * 0.95;
+          if (!needsGeneration) {
             activeCtx.drawImage(currC, 0, 0, w, h);
-          } else if (hasPrevFrameRef.current) {
-            const intervalMs = 1000 / Math.max(15, effectiveFpsRef.current);
-            const rawProgress = Math.min(
-              0.88,
-              Math.max(0.18, (timeMs - lastVideoChangeMsRef.current) / intervalMs)
-            );
-            const blendAlpha =
-              fg.autoHudLock || fg.edgeProtection
-                ? 0.42 + rawProgress * 0.5
-                : rawProgress;
-            activeCtx.drawImage(prevC, 0, 0, w, h);
-            activeCtx.globalAlpha = blendAlpha;
-            activeCtx.drawImage(currC, 0, 0, w, h);
-            activeCtx.globalAlpha = 1;
           } else {
-            activeCtx.drawImage(
-              vid,
-              cropRect.sx,
-              cropRect.sy,
-              cropRect.sw,
-              cropRect.sh,
-              0,
-              0,
-              w,
-              h
+            // Exibe o intervalo [anterior → atual] com um quadro de atraso, na ordem temporal correta
+            const progress = Math.min(
+              1,
+              Math.max(0, (timeMs - lastVideoChangeMsRef.current) / sourceInterval)
             );
+            if (interp && interp.ready) {
+              interp.render(progress);
+              activeCtx.drawImage(interp.canvas, 0, 0, w, h);
+            } else {
+              activeCtx.drawImage(prevC, 0, 0, w, h);
+              activeCtx.globalAlpha = progress;
+              activeCtx.drawImage(currC, 0, 0, w, h);
+              activeCtx.globalAlpha = 1;
+            }
           }
         } else {
           activeCtx.drawImage(

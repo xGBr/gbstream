@@ -474,6 +474,7 @@ test('evaluateFrameGenPlan computes adaptive capping, monitor warnings and laten
   const disabled = evaluateFrameGenPlan({ ...base, enabled: false }, 60, 144);
   assert.equal(disabled.outputFps, 60);
   assert.equal(disabled.estimatedLatencyMs, 0);
+  assert.equal(exceeding.estimatedLatencyMs, 17);
 
   assert.equal(buildSharpenKernel(0), '0 0 0 0 1 0 0 0 0');
   assert.equal(buildSharpenKernel(100), '0 -0.85 0 -0.85 4.4 -0.85 0 -0.85 0');
