@@ -30,7 +30,7 @@ import type {
   CaptureProfile,
   CaptureTelemetry,
   ConsoleGameProfile,
-  DlssFilterPresetId,
+  FilterPresetId,
   FacecamConfig,
   FrameGenConfig,
   GalleryMediaItem,
@@ -51,13 +51,13 @@ import type {
 } from '../types/studio';
 import {
   DEFAULT_HOTKEY_BINDINGS,
-  DLSS_FILTER_PRESETS,
+  FILTER_PRESETS,
   IMAGE_PRESET_OPTIONS,
   INITIAL_AUDIO_METER_LEVELS,
 } from '../utils/defaultState';
 import {
   buildCanvasFilterString,
-  buildDlssFilterPipeline,
+  buildImageFilterPipeline,
   buildRecordingFileName,
   buildScreenShareConstraints,
   clampOverlayPosition,
@@ -154,7 +154,7 @@ interface PreviewCanvasProps {
   hotkeyBindings?: HotkeyBindings;
   consoleProfiles?: ConsoleGameProfile[];
   activeConsoleProfileId?: string | null;
-  onApplyDlssPreset?: (presetId: DlssFilterPresetId) => void;
+  onApplyFilterPreset?: (presetId: FilterPresetId) => void;
   onApplyConsoleProfile?: (profileId: string) => void;
   onOpenProPresetManager?: () => void;
   screenShareState?: ScreenShareState;
@@ -228,7 +228,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   hotkeyBindings = DEFAULT_HOTKEY_BINDINGS,
   consoleProfiles = [],
   activeConsoleProfileId = null,
-  onApplyDlssPreset,
+  onApplyFilterPreset,
   onApplyConsoleProfile,
   onOpenProPresetManager,
   screenShareState,
@@ -420,9 +420,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   const [fullscreenPresetsOpen, setFullscreenPresetsOpen] = useState(false);
 
-  const dlssPipeline = useMemo(
+  const imageFilterPipeline = useMemo(
     () =>
-      buildDlssFilterPipeline({
+      buildImageFilterPipeline({
         sharpness: enhancements.sharpness,
         antiAliasing: enhancements.antiAliasing,
         clarityBoost: enhancements.clarityBoost,
@@ -433,19 +433,19 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const combinedCanvasFilter = useMemo(() => {
     const baseFilter = buildCanvasFilterString({
       brightness: imageConfig.brightness,
-      contrast: imageConfig.contrast + dlssPipeline.clarityContrastDeltaPct,
-      saturate: imageConfig.saturate + dlssPipeline.claritySaturateDeltaPct,
+      contrast: imageConfig.contrast + imageFilterPipeline.clarityContrastDeltaPct,
+      saturate: imageConfig.saturate + imageFilterPipeline.claritySaturateDeltaPct,
     });
-    const sharpFilter = dlssPipeline.useSvgFilter ? 'url(#capiview-sharpen)' : '';
+    const sharpFilter = imageFilterPipeline.useSvgFilter ? 'url(#capiview-sharpen)' : '';
     if (baseFilter === 'none') return sharpFilter || 'none';
     return sharpFilter ? `${baseFilter} ${sharpFilter}` : baseFilter;
   }, [
     imageConfig.brightness,
     imageConfig.contrast,
     imageConfig.saturate,
-    dlssPipeline.clarityContrastDeltaPct,
-    dlssPipeline.claritySaturateDeltaPct,
-    dlssPipeline.useSvgFilter,
+    imageFilterPipeline.clarityContrastDeltaPct,
+    imageFilterPipeline.claritySaturateDeltaPct,
+    imageFilterPipeline.useSvgFilter,
   ]);
 
   const combinedCanvasFilterRef = useRef<string>(combinedCanvasFilter);
@@ -2233,13 +2233,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         const activePresetLabel =
           IMAGE_PRESET_OPTIONS.find((p) => p.id === imageConfigRef.current.preset)?.label ??
           'Personalizado';
-        const activeDlssLabel =
-          DLSS_FILTER_PRESETS.find((p) => p.id === enhancementsRef.current.dlssPreset)?.label ??
+        const activeFilterLabel =
+          FILTER_PRESETS.find((p) => p.id === enhancementsRef.current.dlssPreset)?.label ??
           'VANILLA';
         activeCtx.fillStyle = 'rgba(34, 211, 238, 0.88)';
         activeCtx.font = '500 12px "JetBrains Mono", monospace';
         activeCtx.fillText(
-          `Filtro: ${activeDlssLabel} · Cor: ${activePresetLabel} · Nitidez ${enhancementsRef.current.sharpness}%`,
+          `Filtro: ${activeFilterLabel} · Cor: ${activePresetLabel} · Nitidez ${enhancementsRef.current.sharpness}%`,
           lw / 2,
           lh / 2 + 92
         );
@@ -2855,28 +2855,28 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       aria-label="Monitor da Placa de Captura"
       className="flex-1 min-h-0 flex flex-col bg-black"
     >
-      {/* Filtro SVG GPU para Antiserrilhado (FXAA-style) + Nitidez Adaptativa DLSS 5 */}
+      {/* Filtro SVG GPU para Antiserrilhado (FXAA-style) + Nitidez Adaptativa */}
       <svg className="sr-only" aria-hidden="true">
         <defs>
           <filter id="capiview-sharpen">
-            {dlssPipeline.blurStdDeviation > 0 ? (
+            {imageFilterPipeline.blurStdDeviation > 0 ? (
               <>
                 <feGaussianBlur
                   in="SourceGraphic"
-                  stdDeviation={dlssPipeline.blurStdDeviation}
+                  stdDeviation={imageFilterPipeline.blurStdDeviation}
                   result="aaSmooth"
                 />
                 <feConvolveMatrix
                   in="aaSmooth"
                   order="3"
-                  kernelMatrix={dlssPipeline.sharpenKernel}
+                  kernelMatrix={imageFilterPipeline.sharpenKernel}
                   preserveAlpha="true"
                 />
               </>
             ) : (
               <feConvolveMatrix
                 order="3"
-                kernelMatrix={dlssPipeline.sharpenKernel}
+                kernelMatrix={imageFilterPipeline.sharpenKernel}
                 preserveAlpha="true"
               />
             )}
@@ -3368,7 +3368,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           </div>
         )}
 
-        {/* Barra flutuante estilo player + menu Predefinições DLSS 5 em Tela Cheia */}
+        {/* Barra flutuante estilo player + menu de Predefinições em Tela Cheia */}
         {isFullscreen && (
           <FullscreenOsdDock
             visible={showFullscreenHud}
@@ -3405,16 +3405,16 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             overlaysHidden={overlaysHidden}
             hdmiGain={hdmiGain}
             hdmiMuted={hdmiMuted}
-            activeDlssPreset={enhancements.dlssPreset}
+            activeFilterPreset={enhancements.dlssPreset}
             consoleProfiles={consoleProfiles}
             activeConsoleProfileId={activeConsoleProfileId}
             hotkeyBindings={hotkeyBindings}
-            onSelectDlssPreset={(presetId) => {
-              if (onApplyDlssPreset) {
-                onApplyDlssPreset(presetId);
+            onSelectFilterPreset={(presetId) => {
+              if (onApplyFilterPreset) {
+                onApplyFilterPreset(presetId);
               } else {
                 onUpdateEnhancements({ dlssPreset: presetId });
-                const meta = DLSS_FILTER_PRESETS.find((p) => p.id === presetId);
+                const meta = FILTER_PRESETS.find((p) => p.id === presetId);
                 if (meta) {
                   showToast(`Predefinição ativa: ${meta.label}`);
                 }

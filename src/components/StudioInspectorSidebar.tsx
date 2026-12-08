@@ -37,7 +37,7 @@ import type {
   CapturePixelFormat,
   CaptureProfile,
   ConsoleGameProfile,
-  DlssFilterPresetId,
+  FilterPresetId,
   FacecamConfig,
   FacecamCorner,
   FrameGenConfig,
@@ -61,7 +61,7 @@ import {
   DEFAULT_FRAME_GEN_CONFIG,
   DEFAULT_IMAGE_CONFIG,
   DEFAULT_STUDIO_ENHANCEMENTS,
-  DLSS_FILTER_PRESETS,
+  FILTER_PRESETS,
   HOTKEY_ACTION_LABELS,
   IMAGE_PRESET_OPTIONS,
 } from '../utils/defaultState';
@@ -90,7 +90,7 @@ interface StudioInspectorSidebarProps {
   onUpdateCaptureProfile: (patch: Partial<CaptureProfile>) => void;
   enhancements: StudioEnhancementsConfig;
   onUpdateEnhancements: (patch: Partial<StudioEnhancementsConfig>) => void;
-  onApplyDlssPreset: (presetId: DlssFilterPresetId) => void;
+  onApplyFilterPreset: (presetId: FilterPresetId) => void;
   onResetQuality: () => void;
 
   // Color
@@ -262,7 +262,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   onUpdateCaptureProfile,
   enhancements,
   onUpdateEnhancements,
-  onApplyDlssPreset,
+  onApplyFilterPreset,
   onResetQuality,
   imageConfig,
   onChangeImageConfig,
@@ -899,9 +899,9 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
               </button>
             </div>
 
-            {/* Predefinições DLSS 5 & Filtros de Escala */}
+            {/* Predefinições de filtros de imagem e nitidez */}
             <div
-              data-testid="sidebar-dlss-presets-section"
+              data-testid="sidebar-filter-presets-section"
               className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5"
             >
               <div className="flex items-center justify-between gap-2">
@@ -911,23 +911,23 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                     aria-hidden="true"
                   />
                   <h2 className="text-xs font-semibold text-zinc-100">
-                    Filtros DLSS 5 &amp; Escala
+                    Filtros de Imagem &amp; Nitidez
                   </h2>
                 </div>
                 <span className="text-[10px] font-mono text-teal-300">
-                  {DLSS_FILTER_PRESETS.find((p) => p.id === enhancements.dlssPreset)?.badge ?? '60 FPS'}
+                  {FILTER_PRESETS.find((p) => p.id === enhancements.dlssPreset)?.badge ?? '60 FPS'}
                 </span>
               </div>
 
               <div className="space-y-1">
-                {DLSS_FILTER_PRESETS.map((preset) => {
+                {FILTER_PRESETS.map((preset) => {
                   const active = enhancements.dlssPreset === preset.id;
                   return (
                     <button
                       key={preset.id}
                       type="button"
-                      data-testid={`sidebar-dlss-preset-${preset.id}`}
-                      onClick={() => onApplyDlssPreset(preset.id)}
+                      data-testid={`sidebar-filter-preset-${preset.id}`}
+                      onClick={() => onApplyFilterPreset(preset.id)}
                       title={preset.description}
                       className={`w-full px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
                         active
@@ -1002,7 +1002,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 </div>
                 <input
                   type="range"
-                  aria-label="Clareza e micro-contraste do filtro DLSS"
+                  aria-label="Clareza e micro-contraste do filtro de imagem"
                   min={0}
                   max={100}
                   step={5}

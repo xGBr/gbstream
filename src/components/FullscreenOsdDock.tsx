@@ -19,11 +19,11 @@ import {
 } from 'lucide-react';
 import type {
   ConsoleGameProfile,
-  DlssFilterPresetId,
+  FilterPresetId,
   HotkeyBindings,
   VideoFitMode,
 } from '../types/studio';
-import { DLSS_FILTER_PRESETS } from '../utils/defaultState';
+import { FILTER_PRESETS } from '../utils/defaultState';
 import { formatUptime } from '../utils/studioLogic';
 
 interface FullscreenOsdDockProps {
@@ -44,11 +44,11 @@ interface FullscreenOsdDockProps {
   overlaysHidden: boolean;
   hdmiGain: number;
   hdmiMuted: boolean;
-  activeDlssPreset: DlssFilterPresetId;
+  activeFilterPreset: FilterPresetId;
   consoleProfiles: ConsoleGameProfile[];
   activeConsoleProfileId: string | null;
   hotkeyBindings: HotkeyBindings;
-  onSelectDlssPreset: (presetId: DlssFilterPresetId) => void;
+  onSelectFilterPreset: (presetId: FilterPresetId) => void;
   onSelectConsoleProfile?: (profileId: string) => void;
   onOpenProPresetManager?: () => void;
   onToggleCaptureConnection: () => void;
@@ -81,11 +81,11 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
   overlaysHidden,
   hdmiGain,
   hdmiMuted,
-  activeDlssPreset,
+  activeFilterPreset,
   consoleProfiles,
   activeConsoleProfileId,
   hotkeyBindings,
-  onSelectDlssPreset,
+  onSelectFilterPreset,
   onSelectConsoleProfile,
   onOpenProPresetManager,
   onToggleCaptureConnection,
@@ -102,8 +102,8 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
   const dockRef = useRef<HTMLDivElement | null>(null);
 
   const activePresetMeta =
-    DLSS_FILTER_PRESETS.find((preset) => preset.id === activeDlssPreset) ??
-    DLSS_FILTER_PRESETS[1];
+    FILTER_PRESETS.find((preset) => preset.id === activeFilterPreset) ??
+    FILTER_PRESETS[1];
 
   useEffect(() => {
     if (!presetsMenuOpen) return;
@@ -147,11 +147,11 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
           : 'opacity-0 translate-y-2 pointer-events-none'
       }`}
     >
-      {/* Popover flutuante de Predefinições (estilo menu DLSS 5 acima do dock) */}
+      {/* Popover flutuante de Predefinições (acima do dock) */}
       {presetsMenuOpen && (
         <div
           role="menu"
-          aria-label="Predefinições de vídeo e filtros DLSS 5"
+          aria-label="Predefinições de vídeo e filtros de imagem"
           data-testid="fullscreen-presets-menu"
           className="absolute bottom-[calc(100%+12px)] right-4 md:right-[156px] z-40 w-[296px] max-h-[70vh] flex flex-col rounded-2xl bg-[#1A1B26]/96 backdrop-blur-xl border border-white/[0.11] shadow-[0_24px_60px_rgba(0,0,0,0.78)] overflow-hidden"
         >
@@ -163,16 +163,16 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
           </div>
 
           <div className="px-2 pb-2 space-y-0.5 overflow-y-auto">
-            {DLSS_FILTER_PRESETS.map((preset) => {
-              const isSelected = preset.id === activeDlssPreset;
+            {FILTER_PRESETS.map((preset) => {
+              const isSelected = preset.id === activeFilterPreset;
               return (
                 <button
                   key={preset.id}
                   type="button"
                   role="menuitemradio"
                   aria-checked={isSelected}
-                  data-testid={`fullscreen-dlss-preset-${preset.id}`}
-                  onClick={() => onSelectDlssPreset(preset.id)}
+                  data-testid={`fullscreen-filter-preset-${preset.id}`}
+                  onClick={() => onSelectFilterPreset(preset.id)}
                   title={preset.description}
                   className={`w-full px-3 py-2 rounded-lg flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
                     isSelected
@@ -290,7 +290,7 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
             data-testid="fullscreen-list-menu-btn"
             aria-label="Abrir lista de predefinições"
             aria-expanded={presetsMenuOpen}
-            title="Abrir menu de predefinições e filtros DLSS 5"
+            title="Abrir menu de predefinições e filtros de imagem"
             onClick={onTogglePresetsMenu}
             className={`w-9 h-9 rounded-lg border flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
               presetsMenuOpen
@@ -427,7 +427,7 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
           </div>
         </div>
 
-        {/* Direita: Chip de Predefinição DLSS 5, Volume, Reconectar, Tela Cheia e Overlays */}
+        {/* Direita: Chip de Predefinição de filtro, Volume, Reconectar, Tela Cheia e Overlays */}
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
@@ -445,7 +445,7 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
             <span
               aria-hidden="true"
               className={`w-2 h-2 rounded-full shrink-0 ${
-                activeDlssPreset === 'vanilla'
+                activeFilterPreset === 'vanilla'
                   ? 'bg-zinc-400'
                   : 'bg-teal-400 shadow-[0_0_8px_rgba(45,212,191,0.75)]'
               }`}

@@ -45,7 +45,7 @@ import type {
   CaptureTelemetry,
   ChatAlertConfig,
   ConsoleGameProfile,
-  DlssFilterPresetId,
+  FilterPresetId,
   DonationGoalConfig,
   FacecamConfig,
   FrameGenConfig,
@@ -94,7 +94,7 @@ import {
   DEFAULT_STREAM_PLATFORMS,
   DEFAULT_STUDIO_ENHANCEMENTS,
   DEFAULT_VIDEO_CROP_CONFIG,
-  DLSS_FILTER_PRESETS,
+  FILTER_PRESETS,
   HOTKEY_PRESETS,
   IMAGE_PRESET_OPTIONS,
   INITIAL_AUDIO_METER_LEVELS,
@@ -117,7 +117,7 @@ import {
   parseBroadcastResolution,
   pickBestStreamRecorderMimeType,
   pickPreferredVirtualOutput,
-  resolveDlssPresetPatch,
+  resolveFilterPresetPatch,
   snapRefreshRateHz,
   upsertStreamerOverlayLayer,
   validateBroadcastTargets,
@@ -1880,12 +1880,12 @@ export default function App() {
     [consoleProfiles, hdrSupport.supported, showHotkeyNotice]
   );
 
-  // Predefinições DLSS 5 & Antiserrilhado (sincronizado entre Tela Cheia e Modo Pro)
-  const handleApplyDlssPreset = useCallback(
-    (presetId: DlssFilterPresetId) => {
-      const resolved = resolveDlssPresetPatch(
+  // Predefinições de nitidez e antisserrilhado (sincronizado entre Tela Cheia e Modo Pro)
+  const handleApplyFilterPreset = useCallback(
+    (presetId: FilterPresetId) => {
+      const resolved = resolveFilterPresetPatch(
         presetId,
-        DLSS_FILTER_PRESETS,
+        FILTER_PRESETS,
         IMAGE_PRESET_OPTIONS
       );
       if (!resolved) return;
@@ -2545,7 +2545,7 @@ export default function App() {
               hotkeyBindings={hotkeyBindings}
               consoleProfiles={consoleProfiles}
               activeConsoleProfileId={activeConsoleProfileId}
-              onApplyDlssPreset={handleApplyDlssPreset}
+              onApplyFilterPreset={handleApplyFilterPreset}
               onApplyConsoleProfile={handleApplyConsoleProfile}
               onOpenProPresetManager={handleOpenProPresetManager}
               screenShareState={screenShareState}
@@ -2573,7 +2573,7 @@ export default function App() {
               onUpdateEnhancements={(patch) =>
                 setStudioEnhancements((prev) => ({ ...prev, ...patch }))
               }
-              onApplyDlssPreset={handleApplyDlssPreset}
+              onApplyFilterPreset={handleApplyFilterPreset}
               onResetQuality={() => {
                 setStudioEnhancements((prev) => ({
                   ...prev,

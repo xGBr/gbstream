@@ -5,8 +5,8 @@ import type {
   AudioQualityConfig,
   AudioRecordingCodec,
   CaptureTelemetry,
-  DlssFilterPresetId,
-  DlssFilterPresetOption,
+  FilterPresetId,
+  FilterPresetOption,
   DonationGoalConfig,
   FacecamConfig,
   FacecamCorner,
@@ -780,7 +780,7 @@ export function buildSharpenKernel(sharpness: number): string {
   return `0 ${edge} 0 ${edge} ${center} ${edge} 0 ${edge} 0`;
 }
 
-export interface DlssFilterPipelineSpec {
+export interface ImageFilterPipelineSpec {
   useSvgFilter: boolean;
   blurStdDeviation: number;
   sharpenKernel: string;
@@ -789,11 +789,11 @@ export interface DlssFilterPipelineSpec {
   aaLabel: string;
 }
 
-export function buildDlssFilterPipeline(params: {
+export function buildImageFilterPipeline(params: {
   sharpness: number;
   antiAliasing: AntiAliasingLevel;
   clarityBoost: number;
-}): DlssFilterPipelineSpec {
+}): ImageFilterPipelineSpec {
   const clampedSharp = Math.min(100, Math.max(0, Number(params.sharpness) || 0));
   const clampedClarity = Math.min(100, Math.max(0, Number(params.clarityBoost) || 0));
   const blurStdDeviation =
@@ -835,9 +835,9 @@ export function buildDlssFilterPipeline(params: {
   };
 }
 
-export function resolveDlssPresetPatch(
-  presetId: DlssFilterPresetId,
-  presets: ReadonlyArray<DlssFilterPresetOption>,
+export function resolveFilterPresetPatch(
+  presetId: FilterPresetId,
+  presets: ReadonlyArray<FilterPresetOption>,
   imagePresets: ReadonlyArray<{
     id: string;
     brightness: number;
@@ -845,7 +845,7 @@ export function resolveDlssPresetPatch(
     saturate: number;
   }>
 ): {
-  preset: DlssFilterPresetOption;
+  preset: FilterPresetOption;
   enhancementsPatch: Partial<StudioEnhancementsConfig>;
   frameGenPatch: Partial<FrameGenConfig>;
   imageConfigPatch: ImageAdjustmentConfig;

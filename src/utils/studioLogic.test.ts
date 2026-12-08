@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildCanvasFilterString,
   buildDefaultOverlayResetPatch,
-  buildDlssFilterPipeline,
+  buildImageFilterPipeline,
   buildRecordingFileName,
   buildScreenShareConstraints,
   buildSharpenKernel,
@@ -55,7 +55,7 @@ import {
   pickPreferredVirtualOutput,
   renameGalleryFileName,
   resolveCanvasDimensions,
-  resolveDlssPresetPatch,
+  resolveFilterPresetPatch,
   resolveOverlayTokens,
   resolvePreferredCaptureDeviceId,
   resolveSafeCaptureAudioInput,
@@ -68,7 +68,7 @@ import {
 } from './studioLogic';
 import {
   DEFAULT_HOTKEY_BINDINGS,
-  DLSS_FILTER_PRESETS,
+  FILTER_PRESETS,
   HOTKEY_PRESETS,
   DEFAULT_IMAGE_CONFIG,
   IMAGE_PRESET_OPTIONS,
@@ -903,17 +903,17 @@ test('evaluateZeroLatencyPlan bypasses extra audio buffers when capture card is 
   assert.ok(activePlan.bypassedStages.length >= 3);
 });
 
-test('DLSS 5 filter presets and multi-stage anti-aliasing pipeline resolve accurately', () => {
-  assert.equal(DLSS_FILTER_PRESETS.length, 5);
+test('Image filter presets and multi-stage anti-aliasing pipeline resolve accurately', () => {
+  assert.equal(FILTER_PRESETS.length, 5);
 
-  const vanillaPatch = resolveDlssPresetPatch('vanilla', DLSS_FILTER_PRESETS, IMAGE_PRESET_OPTIONS);
+  const vanillaPatch = resolveFilterPresetPatch('vanilla', FILTER_PRESETS, IMAGE_PRESET_OPTIONS);
   assert.ok(vanillaPatch);
   assert.equal(vanillaPatch.enhancementsPatch.sharpness, 0);
   assert.equal(vanillaPatch.enhancementsPatch.antiAliasing, 'off');
   assert.equal(vanillaPatch.frameGenPatch.enabled, false);
   assert.equal(vanillaPatch.imageConfigPatch.preset, 'original');
 
-  const vanillaPipe = buildDlssFilterPipeline({
+  const vanillaPipe = buildImageFilterPipeline({
     sharpness: vanillaPatch.enhancementsPatch.sharpness ?? 0,
     antiAliasing: vanillaPatch.enhancementsPatch.antiAliasing ?? 'off',
     clarityBoost: vanillaPatch.enhancementsPatch.clarityBoost ?? 0,
@@ -922,9 +922,9 @@ test('DLSS 5 filter presets and multi-stage anti-aliasing pipeline resolve accur
   assert.equal(vanillaPipe.blurStdDeviation, 0);
   assert.equal(vanillaPipe.clarityContrastDeltaPct, 0);
 
-  const off60Patch = resolveDlssPresetPatch('dlss5_off_60fps', DLSS_FILTER_PRESETS, IMAGE_PRESET_OPTIONS);
+  const off60Patch = resolveFilterPresetPatch('dlss5_off_60fps', FILTER_PRESETS, IMAGE_PRESET_OPTIONS);
   assert.ok(off60Patch);
-  assert.equal(off60Patch.preset.label, 'DLSS 5 OFF 60 FPS');
+  assert.equal(off60Patch.preset.label, 'Fiel à Captura 60 FPS');
   assert.equal(off60Patch.frameGenPatch.enabled, false);
   assert.equal(off60Patch.enhancementsPatch.antiAliasing, 'subtle');
   // 60 FPS não pode alterar cor: preset Original e nenhum ganho de contraste/saturação por "clareza"
@@ -933,7 +933,7 @@ test('DLSS 5 filter presets and multi-stage anti-aliasing pipeline resolve accur
     [off60Patch.imageConfigPatch.brightness, off60Patch.imageConfigPatch.contrast, off60Patch.imageConfigPatch.saturate],
     [100, 100, 100]
   );
-  const off60Pipe = buildDlssFilterPipeline({
+  const off60Pipe = buildImageFilterPipeline({
     sharpness: off60Patch.enhancementsPatch.sharpness ?? 0,
     antiAliasing: off60Patch.enhancementsPatch.antiAliasing ?? 'off',
     clarityBoost: off60Patch.enhancementsPatch.clarityBoost ?? 0,
@@ -941,20 +941,20 @@ test('DLSS 5 filter presets and multi-stage anti-aliasing pipeline resolve accur
   assert.equal(off60Pipe.clarityContrastDeltaPct, 0);
   assert.equal(off60Pipe.claritySaturateDeltaPct, 0);
 
-  const dlssOnPatch = resolveDlssPresetPatch('dlss5_on', DLSS_FILTER_PRESETS, IMAGE_PRESET_OPTIONS);
-  assert.ok(dlssOnPatch);
-  assert.equal(dlssOnPatch.preset.label, 'DLSS 5 ON');
-  assert.equal(dlssOnPatch.frameGenPatch.enabled, true);
-  assert.equal(dlssOnPatch.frameGenPatch.multiplier, 2);
-  assert.equal(dlssOnPatch.imageConfigPatch.preset, 'original');
+  const sharpFgPatch = resolveFilterPresetPatch('dlss5_on', FILTER_PRESETS, IMAGE_PRESET_OPTIONS);
+  assert.ok(sharpFgPatch);
+  assert.equal(sharpFgPatch.preset.label, 'Nitidez + Frame Gen 2X');
+  assert.equal(sharpFgPatch.frameGenPatch.enabled, true);
+  assert.equal(sharpFgPatch.frameGenPatch.multiplier, 2);
+  assert.equal(sharpFgPatch.imageConfigPatch.preset, 'original');
 
-  const lvl2AaPatch = resolveDlssPresetPatch('dlss_lvl2_aa', DLSS_FILTER_PRESETS, IMAGE_PRESET_OPTIONS);
+  const lvl2AaPatch = resolveFilterPresetPatch('dlss_lvl2_aa', FILTER_PRESETS, IMAGE_PRESET_OPTIONS);
   assert.ok(lvl2AaPatch);
-  assert.equal(lvl2AaPatch.preset.label, 'dlss nv 2 antiserrilhado');
+  assert.equal(lvl2AaPatch.preset.label, 'Nitidez Alta + Antisserrilhado');
   assert.equal(lvl2AaPatch.enhancementsPatch.antiAliasing, 'strong');
   assert.equal(lvl2AaPatch.frameGenPatch.enabled, true);
 
-  const lvl2AaPipe = buildDlssFilterPipeline({
+  const lvl2AaPipe = buildImageFilterPipeline({
     sharpness: lvl2AaPatch.enhancementsPatch.sharpness ?? 0,
     antiAliasing: lvl2AaPatch.enhancementsPatch.antiAliasing ?? 'off',
     clarityBoost: lvl2AaPatch.enhancementsPatch.clarityBoost ?? 0,

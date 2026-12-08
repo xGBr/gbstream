@@ -6,7 +6,7 @@ import type {
   CaptureProfile,
   ChatAlertConfig,
   ConsoleGameProfile,
-  DlssFilterPresetOption,
+  FilterPresetOption,
   DonationGoalConfig,
   FacecamConfig,
   FrameGenConfig,
@@ -106,13 +106,14 @@ export const DEFAULT_FRAME_GEN_CONFIG: FrameGenConfig = {
   motionQuality: 'medium',
 };
 
-export const DLSS_FILTER_PRESETS: DlssFilterPresetOption[] = [
+/** Os ids ('dlss5_on' etc.) ficam como estão porque já estão salvos nas configurações dos usuários. */
+export const FILTER_PRESETS: FilterPresetOption[] = [
   {
     id: 'dlss5_on',
-    label: 'DLSS 5 ON',
-    shortLabel: 'DLSS 5 ON',
-    description: 'Super-Resolução adaptativa + Frame Gen 2X com proteção de HUD e bordas.',
-    badge: '2X · SR',
+    label: 'Nitidez + Frame Gen 2X',
+    shortLabel: 'NITIDEZ + FG',
+    description: 'Nitidez adaptativa, suavização de bordas e Frame Gen 2X com proteção de HUD e bordas.',
+    badge: '2X · FG',
     sharpness: 52,
     antiAliasing: 'smart',
     clarityBoost: 42,
@@ -126,8 +127,8 @@ export const DLSS_FILTER_PRESETS: DlssFilterPresetOption[] = [
   },
   {
     id: 'dlss5_off_60fps',
-    label: 'DLSS 5 OFF 60 FPS',
-    shortLabel: 'DLSS 5 OFF...',
+    label: 'Fiel à Captura 60 FPS',
+    shortLabel: 'FIEL 60 FPS',
     description: '60 FPS nativos sem Frame Gen e sem correção de cor: imagem fiel à placa de captura.',
     badge: '60 FPS',
     sharpness: 28,
@@ -160,10 +161,10 @@ export const DLSS_FILTER_PRESETS: DlssFilterPresetOption[] = [
   },
   {
     id: 'dlss_lvl2',
-    label: 'DLSS NIVEL 2',
-    shortLabel: 'DLSS NV 2',
-    description: 'Reconstrução agressiva de detalhes Nível 2 + Frame Gen 2X Performance.',
-    badge: 'NV 2',
+    label: 'Nitidez Alta + Frame Gen',
+    shortLabel: 'NITIDEZ ALTA',
+    description: 'Realce forte de detalhes com cores vívidas e Frame Gen 2X em modo Performance.',
+    badge: 'ALTA',
     sharpness: 74,
     antiAliasing: 'off',
     clarityBoost: 60,
@@ -177,10 +178,10 @@ export const DLSS_FILTER_PRESETS: DlssFilterPresetOption[] = [
   },
   {
     id: 'dlss_lvl2_aa',
-    label: 'dlss nv 2 antiserrilhado',
-    shortLabel: 'DLSS NV 2 AA',
-    description: 'Reconstrução Nível 2 com suavização de bordas (FXAA) contra serrilhados.',
-    badge: 'NV 2 · AA',
+    label: 'Nitidez Alta + Antisserrilhado',
+    shortLabel: 'ALTA + AA',
+    description: 'Realce forte de detalhes com suavização de bordas (FXAA) contra serrilhados e Frame Gen 2X.',
+    badge: 'ALTA · AA',
     sharpness: 64,
     antiAliasing: 'strong',
     clarityBoost: 48,

@@ -60,7 +60,7 @@ const CATEGORY_META: Array<{
   {
     id: 'studio',
     title: 'Vídeo, Filtros & Atalhos',
-    description: 'Perfis de console, filtros de cor/DLSS 5, Frame Gen, crop e atalhos',
+    description: 'Perfis de console, filtros de cor e nitidez, Frame Gen, crop e atalhos',
     Icon: SlidersHorizontal,
   },
 ];

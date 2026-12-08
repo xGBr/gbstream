@@ -42,7 +42,7 @@ export interface FrameGenConfig {
   motionQuality: 'low' | 'medium' | 'high';
 }
 
-export type DlssFilterPresetId =
+export type FilterPresetId =
   | 'dlss5_on'
   | 'dlss5_off_60fps'
   | 'vanilla'
@@ -51,8 +51,8 @@ export type DlssFilterPresetId =
 
 export type AntiAliasingLevel = 'off' | 'subtle' | 'smart' | 'strong';
 
-export interface DlssFilterPresetOption {
-  id: DlssFilterPresetId;
+export interface FilterPresetOption {
+  id: FilterPresetId;
   label: string;
   shortLabel: string;
   description: string;
@@ -71,7 +71,8 @@ export interface DlssFilterPresetOption {
 
 export interface StudioEnhancementsConfig {
   sharpness: number;
-  dlssPreset: DlssFilterPresetId;
+  /** Nome do campo mantido por compatibilidade com configurações já salvas. */
+  dlssPreset: FilterPresetId;
   antiAliasing: AntiAliasingLevel;
   clarityBoost: number;
   lowLatencyMode: boolean;
