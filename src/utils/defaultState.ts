@@ -53,10 +53,10 @@ export const IMAGE_PRESET_OPTIONS: Array<{
   {
     id: 'full_range',
     label: 'Expansão RGB (16–235 → 0–255)',
-    description: 'Corrige sinal HDMI em faixa limitada (Limited RGB) para preto e branco puros.',
-    brightness: 100,
-    contrast: 117,
-    saturate: 108,
+    description: 'Corrige sinal HDMI em faixa limitada (Limited RGB): 16 vira preto e 235 vira branco, sem mexer na saturação.',
+    brightness: 102,
+    contrast: 115,
+    saturate: 100,
   },
   {
     id: 'samsung_odyssey',
@@ -84,11 +84,12 @@ export const IMAGE_PRESET_OPTIONS: Array<{
   },
 ];
 
+/** Padrão fiel à placa de captura: nenhuma correção de cor até o usuário pedir. */
 export const DEFAULT_IMAGE_CONFIG: ImageAdjustmentConfig = {
-  preset: 'switch2_deep',
-  brightness: 96,
-  contrast: 124,
-  saturate: 116,
+  preset: 'original',
+  brightness: 100,
+  contrast: 100,
+  saturate: 100,
 };
 
 export const DEFAULT_FRAME_GEN_CONFIG: FrameGenConfig = {
@@ -121,24 +122,24 @@ export const DLSS_FILTER_PRESETS: DlssFilterPresetOption[] = [
     frameGenPerformanceMode: false,
     frameGenAutoHudLock: true,
     frameGenEdgeProtection: true,
-    imagePreset: 'switch2_deep',
+    imagePreset: 'original',
   },
   {
     id: 'dlss5_off_60fps',
     label: 'DLSS 5 OFF 60 FPS',
     shortLabel: 'DLSS 5 OFF...',
-    description: '60 FPS nativos sem Frame Gen, nitidez equilibrada e menor latência.',
+    description: '60 FPS nativos sem Frame Gen e sem correção de cor: imagem fiel à placa de captura.',
     badge: '60 FPS',
     sharpness: 28,
     antiAliasing: 'subtle',
-    clarityBoost: 20,
+    clarityBoost: 0,
     lowLatencyMode: true,
     frameGenEnabled: false,
     frameGenMultiplier: 2,
     frameGenPerformanceMode: false,
     frameGenAutoHudLock: true,
     frameGenEdgeProtection: true,
-    imagePreset: 'switch2_deep',
+    imagePreset: 'original',
   },
   {
     id: 'vanilla',

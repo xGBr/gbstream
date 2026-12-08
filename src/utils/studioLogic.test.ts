@@ -70,6 +70,7 @@ import {
   DEFAULT_HOTKEY_BINDINGS,
   DLSS_FILTER_PRESETS,
   HOTKEY_PRESETS,
+  DEFAULT_IMAGE_CONFIG,
   IMAGE_PRESET_OPTIONS,
 } from './defaultState';
 import type { RecordingConfig, StreamBroadcastConfig, StreamPlatformConfig, TextOverlay } from '../types/studio';
@@ -926,12 +927,26 @@ test('DLSS 5 filter presets and multi-stage anti-aliasing pipeline resolve accur
   assert.equal(off60Patch.preset.label, 'DLSS 5 OFF 60 FPS');
   assert.equal(off60Patch.frameGenPatch.enabled, false);
   assert.equal(off60Patch.enhancementsPatch.antiAliasing, 'subtle');
+  // 60 FPS não pode alterar cor: preset Original e nenhum ganho de contraste/saturação por "clareza"
+  assert.equal(off60Patch.imageConfigPatch.preset, 'original');
+  assert.deepEqual(
+    [off60Patch.imageConfigPatch.brightness, off60Patch.imageConfigPatch.contrast, off60Patch.imageConfigPatch.saturate],
+    [100, 100, 100]
+  );
+  const off60Pipe = buildDlssFilterPipeline({
+    sharpness: off60Patch.enhancementsPatch.sharpness ?? 0,
+    antiAliasing: off60Patch.enhancementsPatch.antiAliasing ?? 'off',
+    clarityBoost: off60Patch.enhancementsPatch.clarityBoost ?? 0,
+  });
+  assert.equal(off60Pipe.clarityContrastDeltaPct, 0);
+  assert.equal(off60Pipe.claritySaturateDeltaPct, 0);
 
   const dlssOnPatch = resolveDlssPresetPatch('dlss5_on', DLSS_FILTER_PRESETS, IMAGE_PRESET_OPTIONS);
   assert.ok(dlssOnPatch);
   assert.equal(dlssOnPatch.preset.label, 'DLSS 5 ON');
   assert.equal(dlssOnPatch.frameGenPatch.enabled, true);
   assert.equal(dlssOnPatch.frameGenPatch.multiplier, 2);
+  assert.equal(dlssOnPatch.imageConfigPatch.preset, 'original');
 
   const lvl2AaPatch = resolveDlssPresetPatch('dlss_lvl2_aa', DLSS_FILTER_PRESETS, IMAGE_PRESET_OPTIONS);
   assert.ok(lvl2AaPatch);
@@ -1073,3 +1088,18 @@ test('buildTauriBroadcastPayload propagates has_audio and pickBestStreamRecorder
 });
 
 
+
+test('o padrão é fiel à captura e a expansão RGB limitado→total mapeia 16→0 e 235→255', () => {
+  assert.equal(
+    buildCanvasFilterString(DEFAULT_IMAGE_CONFIG),
+    'none'
+  );
+  const full = IMAGE_PRESET_OPTIONS.find((p) => p.id === 'full_range');
+  assert.ok(full);
+  const b = full.brightness / 100;
+  const c = full.contrast / 100;
+  const map = (code: number) => Math.round(255 * (((code / 255) * b - 0.5) * c + 0.5));
+  assert.ok(Math.abs(map(16) - 0) <= 1, `preto: ${map(16)}`);
+  assert.ok(Math.abs(map(235) - 255) <= 2, `branco: ${map(235)}`);
+  assert.equal(full.saturate, 100);
+});
