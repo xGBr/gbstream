@@ -923,14 +923,8 @@ export function evaluateFrameGenPlan(
   const effectiveMultiplier = Number((outputFps / safeSource).toFixed(2));
   const recommendedMultiplier: 2 | 3 = safeMonitor / safeSource >= 3 ? 3 : 2;
 
-  const baseFrameMs = 1000 / safeSource;
-  const pacingFactor = config.strictPacing ? 1.15 : 0.85;
-  const repairMs = config.framePacingRepair ? 8 : 0;
-  const perfOffset = config.performanceMode ? -2 : 2;
-  const estimatedLatencyMs = Math.max(
-    4,
-    Math.round(baseFrameMs * pacingFactor + repairMs + perfOffset)
-  );
+  // O quadro gerado fica entre dois quadros reais, então o atraso é exatamente um intervalo da fonte.
+  const estimatedLatencyMs = Math.round(1000 / safeSource);
 
   const warningText = exceedsMonitor
     ? `Taxa alvo (${requestedFps} fps) excede os ${safeMonitor} Hz do monitor; reduza para ${recommendedMultiplier}X ou ative Multiplicador Adaptativo para menor latência.`
