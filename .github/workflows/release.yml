@@ -5,6 +5,10 @@ on:
     branches:
       - main
       - master
+    # Só documentação não gera um novo release
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
     tags:
       - "v*"
   workflow_dispatch:

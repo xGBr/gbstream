@@ -4,9 +4,9 @@
 
 # CapiView
 
-**Central moderna de captura USB/HDMI, mixagem de áudio em tempo real, gravação local e transmissão multi-plataforma.**
+**Estúdio para placa de captura USB/HDMI: preview de baixa latência, gravação local, replay instantâneo e transmissão ao vivo para várias plataformas.**
 
-*Capture · Record · Stream — feito com identidade brasileira e foco em baixa latência.*
+*Capture · Record · Stream — feito com identidade brasileira.*
 
 <p>
   <img src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=0B0F17" alt="React 19" />
@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/Tauri-2.0_Desktop-FFC131?style=for-the-badge&logo=tauri&logoColor=0B0F17" alt="Tauri 2 Desktop" />
 </p>
 
-[Recursos](#-principais-recursos) · [Capturas de Tela](#-capturas-de-tela) · [Atalhos de Teclado](#-atalhos-globais-de-teclado) · [Como Executar](#-como-executar-localmente) · [Build Desktop (Tauri)](#-build-desktop-windows--tauri-2) · [Arquitetura](#-estrutura-do-projeto)
+[Download](#download) · [Recursos](#principais-recursos) · [Limitações](#o-que-cada-recurso-faz-de-verdade) · [Atalhos](#atalhos-de-teclado) · [Como Executar](#como-executar-localmente) · [Releases](#como-os-releases-são-gerados) · [Estrutura](#estrutura-do-projeto)
 
 </div>
 
@@ -24,76 +24,126 @@
 
 ## Sobre o Projeto
 
-O **CapiView** é um estúdio completo para placas de captura USB/HDMI (Elgato, AverMedia, placas UVC 3.0/HDMI 2.1 e câmeras USB) projetado para jogadores, criadores de conteúdo e streamers que querem **visualizar o console em tela cheia com baixa latência**, **mixar jogo e microfone com precisão**, **gravar clipes instantâneos** e **transmitir ao vivo simultaneamente** sem a complexidade excessiva de múltiplos softwares abertos.
+O **CapiView** é um estúdio para placas de captura USB/HDMI (Elgato, AverMedia, placas UVC e câmeras USB). Serve para quem quer **ver o console com baixa latência**, **gravar e salvar clipes** e **transmitir ao vivo** sem manter vários programas abertos.
+
+O app desktop é feito com **Tauri 2** (Rust + WebView). O vídeo é capturado e composto no front-end (React + Canvas), codificado em H.264 pela GPU (WebCodecs) e enviado ao **FFmpeg** embutido, que publica via RTMP/RTMPS.
+
+---
+
+## Download
+
+Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbstream/releases)** com os instaladores:
+
+| Sistema | Arquivos |
+| :--- | :--- |
+| **Windows x64** (recomendado) | `.exe` (NSIS) e `.msi` |
+| **Windows x86** (32 bits) | `.exe` e `.msi` |
+| **Linux x64** | `.deb`, `.rpm` e `.AppImage` |
+| **Linux ARM64** | `.deb`, `.rpm` e `.AppImage` |
+
+- **Windows:** o FFmpeg já vai dentro do instalador. No x86, o FFmpeg embutido é de 64 bits e só funciona em Windows 64 bits; num Windows realmente de 32 bits, instale o FFmpeg no sistema.
+- **Linux:** o FFmpeg **não** vai embutido; instale pelo gerenciador de pacotes (`sudo apt install ffmpeg`). O `.deb` o recomenda como dependência. A transmissão direta pela GPU depende de WebCodecs, que o WebKitGTK ainda não oferece por completo, então no Linux o app tende a usar o modo de compatibilidade, que re-codifica com FFmpeg e usa mais CPU. Os pacotes Linux são compilados automaticamente, mas **ainda não foram validados com uma placa de captura real**.
+- O app instalado avisa quando há um release mais novo e abre a página de download.
 
 ---
 
 ## Principais Recursos
 
-### Vídeo, Captura & Frame Generation
-- **Captura USB/HDMI Plug-and-Play:** Detecção automática do nome real da placa de captura, seletor de resolução (`Nativo`, `4K`, `1440p`, `1080p`, `720p`), taxa de quadros (`Auto`, `60`, `120`, `144 fps`), formato UVC (`NV12`, `YUY2`, `MJPEG`) e botão **Forçar Reconexão** em 1 clique caso o sinal caia.
-- **Frame Generation no Preview:** Interpolação Temporal em tempo real (e perfis prontos para Fluxo Óptico GPU / Lossless Scaling no desktop), multiplicadores **2X / 3X / 4X**, Multiplicador Adaptativo ao Hz do monitor, **Reparo de Frame Pacing (30 fps)**, **Proteção de HUD (Auto HUD Lock)** e **Proteção de Bordas (Edge Guard)**.
-- **Perfis por Console / Jogo:** Troque em 1 clique entre perfis prontos (*Console 4K / HDR*, *Portátil / 1080p60*, *Retrô 4:3 / Overscan*) ou salve seus próprios perfis personalizados com resolução, cor, Frame Gen, enquadramento e recorte.
-- **Correção de Cor & HDR10:** Presets universais (*Preto Profundo*, *Expansão RGB 16–235 → 0–255*, *Alto Contraste*, *Vívido*, *Original*), controles finos de brilho/contraste/saturação, nitidez 3×3 (*Sharpening*) e detecção automática de monitor HDR10 / Wide Gamut P3.
-- **Facecam (Picture-in-Picture) & Recorte (Crop / Overscan):** Sobreposição de webcam independente em qualquer um dos 4 cantos com tamanho, cantos arredondados, espelhamento e borda personalizável, além de corte fino nas 4 bordas para remover tarjas pretas ou overscan de consoles retrô.
+### Vídeo e captura
+- **Captura plug-and-play:** detecção do nome real da placa, resolução (`Nativo`, `4K`, `1440p`, `1080p`, `720p`), taxa de quadros (`Auto`, `60`, `120`, `144 fps`), formato UVC (`NV12`, `YUY2`, `MJPEG`) e botão **Forçar Reconexão**.
+- **Cor fiel à captura:** o preset *Original* não altera a imagem. Há também *Expansão RGB 16–235 → 0–255*, *Preto Profundo*, *Alto Contraste* e *Vívido*, além de brilho, contraste e saturação manuais.
+- **Nitidez e Clareza:** realce 3×3 ajustável (*Nitidez*) e um ajuste de contraste/saturação (*Clareza*).
+- **Geração de quadros (Frame Gen):** cria quadros intermediários quando a fonte entrega menos FPS que o alvo (por exemplo 30 → 60). Veja os detalhes e limites [abaixo](#o-que-cada-recurso-faz-de-verdade).
+- **Perfis por console/jogo:** troque em 1 clique entre perfis prontos (*Console 4K*, *Portátil 1080p60*, *Retrô 4:3*) ou salve os seus.
+- **Facecam (PiP) e recorte:** webcam em qualquer canto, com tamanho, bordas e espelhamento, e corte fino nas 4 bordas para remover tarjas pretas e overscan.
+- **Cenas com atalho:** **Jogo**, **Só conversa** (silencia o som do jogo e mantém o microfone) e **Volto já** (cobre a imagem, inclusive na live, e silencia tudo). Botões no topo do preview ou `Alt+1/2/3`.
 
-### Mesa de Mixagem & Áudio Avançado
-- **Mesa de Mixagem em Tempo Real:** Console de 4 canais (**Áudio do Jogo HDMI**, **Microfone**, **Saída 2 Aux** e **Master & Limiter**) com **medidores VU segmentados em dBFS**, marcador **Peak Hold**, controle de ganho individual com atalho de `0 dB (100%)`, **Mudo**, **Solo**, **Retorno no Fone**, **Filtro de Ruído** e modo **Testar VU** para calibração.
-- **Compressor / Limiter Anti-Clip:** Proteção dinâmica via Web Audio (`DynamicsCompressorNode`) com ajuste de *Threshold* (`-20` a `-1 dB`), medidor de redução de ganho (*GR*) em tempo real e proteção dedicada para o microfone.
-- **Saída 2 Independente (Live / OBS ou Chamada de Voz):** Roteamento limpo para cabos virtuais (*VB-Cable*, *VoiceMeeter*, *Wave Link*) com guia passo a passo integrado e ajuste de **Sincronia Áudio / Vídeo (0–250 ms)**.
-- **Surround 5.1 / 7.1 & Áudio Hi-Res:** Detecção de capacidades do hardware da placa de captura com suporte configurável até **7.1 canais**, **96 / 192 kHz**, **24-bit** e codecs **AAC**, **Opus**, **FLAC** e **PCM 24-bit** (com recomendação inteligente de contêiner MKV e fallback automático).
+### Áudio (simplificado)
+- **Onde você escuta:** lista de saídas como o próprio Windows as reporta (*Padrão do Windows*, caixas, fones, TV/HDMI, cabos virtuais), com botão **Testar som**. Só muda o que você ouve; a live e a gravação não são afetadas.
+- **Som do console:** entrada da placa, volume, mudo, retorno no PC e medidor de nível.
+- **Microfone:** dispositivo, volume, mudo, redução de ruído/eco e medidor.
+- **Avançado (recolhido por padrão):** sincronia som/imagem (0–250 ms), **Latência zero** e qualidade da gravação em 3 opções (*Compatível* AAC 192, *Padrão* Opus 320, *Sem perdas* FLAC, que exige MKV).
 
-### Streaming, Gravação & Galeria
-- **Modo Streamer Multi-Plataforma:** Transmissão simultânea para **Twitch**, **YouTube Live**, **Kick** e **TikTok LIVE** via RTMP/RTMPS (com diagnóstico de servidores, FFmpeg no backend/desktop, metas de doação, alertas visuais/sonoros e integração com Chat IRC da Twitch).
-- **Sobreposições Editáveis no Palco:** Camadas arrastáveis com variáveis dinâmicas (`{{fps}}`, `{{res}}`, `{{cpu}}`, `{{ram}}`, `{{meta}}`, `{{ultimo_alerta}}`, `{{tempo}}`).
-- **Gravação Local & Replay Instantâneo:** Gravação em **MKV** ou **MP4** com escolha de pasta, padrão de nome automático, buffer circular de **Replay Instantâneo** (15s–120s) e captura de **Screenshots PNG**.
-- **Galeria Integrada de Clipes e Screenshots:** Revise suas gravações, clipes de replay e capturas de tela dentro do próprio app, filtre por tipo, busque por nome, renomeie arquivos, apare início/fim de vídeos e exporte ou baixe em um clique.
-- **Segurança contra Desconfiguração:** Botões **Redefinir** presentes em cada módulo (Cor, Qualidade, Crop, Frame Gen, Sincronia, Mixer, Limiter, Facecam, Atalhos e Overlays).
+### Transmissão, gravação e galeria
+- **Multi-plataforma:** Twitch, YouTube Live, Kick e TikTok LIVE via RTMP/RTMPS, com diagnóstico de servidores, metas de doação, alertas e chat da Twitch.
+- **Pipeline direto por GPU:** codificação H.264/AAC no próprio app (WebCodecs) e envio ao FFmpeg em modo `-c copy`, com **bitrate adaptativo** conforme o upload medido.
+- **Teste de upload:** mede seu upload (servidor de teste da Cloudflare) e sugere resolução e bitrate que a conexão sustenta.
+- **Reconexão automática:** se a rede ou o FFmpeg cair, tenta de novo até 5 vezes (3 s, 6 s, 12 s, 24 s, 30 s); *Parar* cancela.
+- **Diagnóstico ao vivo:** o overlay de performance mostra FPS da fonte, FPS e bitrate da live, quadros descartados e fila de envio, com aviso do que está limitando. O resumo da sessão vai para o log exportável.
+- **Sobreposições editáveis** com variáveis (`{{fps}}`, `{{res}}`, `{{cpu}}`, `{{ram}}`, `{{meta}}`, `{{ultimo_alerta}}`, `{{tempo}}`).
+- **Gravação local** em MKV ou MP4, **Replay Instantâneo** (buffer circular) e **screenshots PNG**.
+- **Galeria integrada:** revise, renomeie, apare e exporte gravações, clipes e capturas.
+- **Backup de configurações:** exporta e importa seus ajustes (configurações antigas são convertidas automaticamente).
+
+---
+
+## O que cada recurso faz de verdade
+
+Para evitar nomes que prometem mais do que entregam:
+
+| Recurso | O que realmente faz | Limite |
+| :--- | :--- | :--- |
+| **Frame Gen: Movimento compensado** | Estima o movimento de blocos 16×16 entre dois quadros reais e desenha o quadro intermediário na GPU (WebGL2). Cai na mistura simples onde a estimativa falha. | Adiciona 1 quadro da fonte de latência. Movimentos muito rápidos melhoram pouco; pode haver artefatos em bordas. Se a fonte já entrega ≥ 95% do alvo, não gera nada. |
+| **Frame Gen: Mistura simples** | Sobrepõe dois quadros reais (fantasma em movimento). | Mais leve, qualidade menor. |
+| **Nitidez** | Kernel de realce 3×3 real. | Desligado durante a live no modo de baixa latência. |
+| **Antisserrilhado** | Desfoque gaussiano leve + realce. | **Não é FXAA**: suaviza de forma grosseira. |
+| **HDR** | Coloca o preview no espaço de cor Display-P3 quando o monitor reporta HDR. | **Não captura nem transmite HDR**: live e gravação são SDR (H.264 8 bits). |
+| **Latência zero** | Pula o atraso de sincronia, o limitador e os filtros de voz do navegador na captura. | Os milissegundos exibidos são estimativas por fórmula, não medições. |
+| **CPU/RAM no overlay** | No app instalado, são estimativas (atraso do navegador e memória do JavaScript). | Medição real do sistema só no modo de desenvolvimento (`npm run dev`). |
+| **Encoder (NVENC/QSV/AMF)** | Vale no modo de compatibilidade (FFmpeg). | No pipeline direto, o navegador escolhe o codificador de GPU; a escolha na lista não muda isso. |
 
 ---
 
 ## Capturas de Tela
 
-### Estúdio de Captura USB & Painel Frame Gen
+> As capturas abaixo são do app durante o desenvolvimento e podem mostrar detalhes que mudaram (por exemplo, a tela de áudio foi simplificada).
+
+### Estúdio de Captura e painel Frame Gen
 <p align="center">
-  <img src="docs/images/studio-framegen.png" alt="Estúdio de Captura USB e Frame Generation no CapiView" width="100%" />
+  <img src="docs/images/studio-framegen.png" alt="Estúdio de captura USB e Frame Gen do CapiView" width="100%" />
 </p>
 
-### Mesa de Mixagem em Tempo Real (VU Meters em dBFS, Solo, Mudo & Limiter)
-<p align="center">
-  <img src="docs/images/audio-mixer.png" alt="Mesa de Mixagem de Áudio com medidores VU em tempo real no CapiView" width="100%" />
-</p>
-
-### Modo Streamer Multi-Plataforma & Galeria Integrada
+### Modo Streamer e Galeria
 
 <table>
   <tr>
     <td width="50%" align="center">
       <strong>Modo Streamer (Twitch, YouTube, Kick &amp; TikTok)</strong><br /><br />
-      <img src="docs/images/streamer-mode.png" alt="Modo Streamer Multi-Plataforma do CapiView" width="100%" />
+      <img src="docs/images/streamer-mode.png" alt="Modo Streamer do CapiView" width="100%" />
     </td>
     <td width="50%" align="center">
-      <strong>Galeria Integrada de Clipes &amp; Screenshots</strong><br /><br />
-      <img src="docs/images/gallery-view.png" alt="Galeria Integrada de Clipes e Screenshots do CapiView" width="100%" />
+      <strong>Galeria de clipes &amp; screenshots</strong><br /><br />
+      <img src="docs/images/gallery-view.png" alt="Galeria do CapiView" width="100%" />
     </td>
   </tr>
 </table>
 
 ---
 
-## Atalhos Globais de Teclado
+## Atalhos de Teclado
 
-Todos os atalhos podem ser personalizados na aba **Tela** do painel lateral do Studio (com detecção automática de conflitos e botão de redefinição):
+Todos são personalizáveis no painel do Studio (com detecção de conflitos e botão de redefinição). `F1` ou `?` abre a lista completa. Padrões:
 
-| Ação | Atalho Padrão | Descrição |
-| :--- | :---: | :--- |
-| **Iniciar / Parar Gravação** | `Alt + R` | Inicia ou finaliza a gravação local MKV/MP4 |
-| **Salvar Clipe (Replay)** | `Alt + C` | Salva o buffer do Replay Instantâneo direto na Galeria |
-| **Capturar Screenshot (PNG)** | `Alt + S` | Captura um quadro instantâneo em PNG e envia à Galeria |
-| **Mutar / Desmutar Captura** | `Alt + M` | Silencia ou reativa o áudio do jogo (HDMI/USB) |
-| **Mutar / Desmutar Microfone** | `Alt + Shift + M` | Silencia ou reativa rapidamente o microfone |
-| **Forçar Reconexão da Placa** | `Alt + K` | Reinicia o stream USB/HDMI caso o sinal da placa trave |
-| **Alternar Tela Cheia** | `Alt + F` | Entra ou sai do modo tela cheia no monitor do Studio |
+| Ação | Atalho |
+| :--- | :---: |
+| Iniciar / parar gravação | `F9` |
+| Salvar clipe do replay | `F10` |
+| Tela cheia | `F11` |
+| Screenshot (PNG) | `Alt + S` |
+| Conectar / desconectar placa | `Alt + V` |
+| Forçar reconexão da placa | `Alt + Shift + R` |
+| Iniciar / parar transmissão | `Alt + L` |
+| Silenciar som do jogo | `Alt + M` |
+| Silenciar microfone | `Alt + Shift + M` |
+| Latência zero | `Alt + Z` |
+| Frame Gen liga/desliga | `Alt + G` |
+| Replay instantâneo liga/desliga | `Alt + Shift + C` |
+| Ajustar / preencher a tela | `Alt + A` |
+| Mostrar / ocultar sobreposições | `Alt + O` |
+| Mostrar / ocultar painel lateral | `Alt + B` |
+| Cena **Jogo** / **Só conversa** / **Volto já** | `Alt + 1` / `Alt + 2` / `Alt + 3` |
+
+Há também os perfis de atalhos *NVIDIA ShadowPlay* e *Teclas F2–F11 (1 mão)*.
 
 ---
 
@@ -101,11 +151,12 @@ Todos os atalhos podem ser personalizados na aba **Tela** do painel lateral do S
 
 | Camada | Tecnologias |
 | :--- | :--- |
-| **Interface & Estado** | React 19, TypeScript, Tailwind CSS v4, Lucide Icons |
-| **Vídeo & Áudio em Tempo Real** | HTML5 Canvas 2D, MediaDevices (UVC/UAC), Web Audio API (`AnalyserNode`, `DynamicsCompressorNode`, `DelayNode`), MediaRecorder |
-| **Servidor Local & Streaming** | Node.js, Express, WebSocket (`ws`), integração FFmpeg RTMP/RTMPS |
-| **App Desktop Nativo** | Tauri 2 (Rust) com instalador Windows (NSIS / WiX) e telemetria real de CPU/RAM |
-| **Build & Qualidade** | Vite 8, TypeScript (`tsc --noEmit`), Node Test Runner (`node:test`) |
+| **Interface** | React 19, TypeScript, Tailwind CSS v4, Lucide Icons |
+| **Vídeo e áudio** | Canvas 2D, WebGL2 (interpolação de quadros), MediaDevices (UVC/UAC), Web Audio API, WebCodecs (H.264/AAC), MediaRecorder |
+| **Backend nativo** | Tauri 2 (Rust): captura, ponte WebSocket → TCP → FFmpeg, comandos IPC |
+| **Streaming** | FFmpeg (RTMP/RTMPS), muxer FLV próprio, bitrate adaptativo |
+| **Servidor de desenvolvimento** | Node.js, Express, `ws` (apenas no modo `npm run dev`) |
+| **Qualidade** | `tsc --noEmit`, Node Test Runner, `cargo test` e `clippy`, CI no GitHub Actions |
 
 ---
 
@@ -113,87 +164,72 @@ Todos os atalhos podem ser personalizados na aba **Tela** do painel lateral do S
 
 ### Pré-requisitos
 - **Node.js** 20+
-- *(Opcional)* **FFmpeg** instalado no `PATH` para transmissão RTMP/RTMPS direta
-- *(Opcional)* **Rust + Cargo** para gerar o executável desktop via Tauri 2
+- **FFmpeg** no `PATH` (para transmitir em modo de desenvolvimento)
+- *(Opcional, para o app desktop)* **Rust + Cargo**. No Linux, instale também `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libasound2-dev`, `libssl-dev`, `libxdo-dev` e `patchelf`.
 
-### 1. Clonar e instalar dependências
+### Instalar e rodar
 ```bash
-git clone https://github.com/SEU_USUARIO/capiview.git
-cd capiview
+git clone https://github.com/xGBr/gbstream.git
+cd gbstream
 npm install
+npm run dev        # http://localhost:3000
 ```
 
-### 2. Iniciar o servidor de desenvolvimento
+### Scripts
 ```bash
-npm run dev
+npm run dev        # Servidor Express + Vite na porta 3000
+npm run build      # Bundle de produção em /dist
+npm run lint       # Checagem de tipos (tsc --noEmit)
+npm test           # Testes unitários (node:test via tsx)
+npm run preview    # Pré-visualiza o build
 ```
-Acesse no navegador em **`http://localhost:3000`**.
 
-### 3. Scripts disponíveis
+### App desktop (Tauri)
 ```bash
-npm run dev       # Inicia o servidor Express + Vite na porta 3000
-npm run build     # Gera o bundle de produção em /dist
-npm run lint      # Validação de tipos TypeScript (tsc --noEmit)
-npm run preview   # Pré-visualiza o build de produção
+npx @tauri-apps/cli dev     # modo desenvolvimento nativo
+npx @tauri-apps/cli build   # instalador da sua plataforma
+(cd src-tauri && cargo test && cargo clippy -- -D warnings)
 ```
 
 ---
 
-## Testes Automatizados
+## Como os Releases são Gerados
 
-A lógica pura do estúdio (telemetria, Frame Generation, plano de áudio Surround/Hi-Res, mixer de áudio e VU meters, geometria de Crop/Facecam, atalhos, validação de gravação e streaming) é coberta por testes unitários determinísticos:
-
-```bash
-npx tsx --test src/utils/*.test.ts
-(cd src-tauri && cargo test)
-```
-
----
-
-## Build Desktop (Windows / Tauri 2)
-
-O projeto já inclui a estrutura completa do **Tauri 2** em `src-tauri/` (incluindo workflow de release em `.github/workflows/release.yml` para gerar instaladores Windows `.exe` / `.msi`):
-
-```bash
-# Modo desenvolvimento nativo (requer Rust toolchain instalada)
-npx @tauri-apps/cli dev
-
-# Gerar instalador nativo de produção
-npx @tauri-apps/cli build
-```
+- **CI** (`.github/workflows/ci.yml`): em PRs e branches, roda tipos, testes, build do front-end, `clippy` e `cargo test`.
+- **Release** (`.github/workflows/release.yml`): em cada push na `main` (e em tags `v*`), compila as 4 plataformas em paralelo, **só se `tsc` e os testes passarem**, e publica tudo em uma Release com a tag `v<versão>-build.<número>`. Se um alvo secundário (Linux ou Windows x86) falhar, o Windows x64 ainda é publicado.
+- Disparo manual (*Run workflow*) com a opção **publicar** desmarcada compila tudo sem criar Release, útil para testar.
 
 ---
 
 ## Estrutura do Projeto
 
 ```text
-capiview/
-├── docs/
-│   └── images/                  # Capturas de tela e arte oficial para o README
-├── public/
-│   └── assets/                  # Mascote Capivara e recursos estáticos
+gbstream/
+├── .github/workflows/        # ci.yml e release.yml (Windows x64/x86, Linux x64/ARM64)
+├── docs/images/              # Capturas e arte do README
+├── public/assets/            # Mascote e recursos estáticos
 ├── src/
 │   ├── components/
-│   │   ├── TopBar.tsx                   # Barra superior + animação capivara em standby
-│   │   ├── PreviewCanvas.tsx            # Palco de vídeo, Web Audio DSP, Facecam PiP e Replay
-│   │   ├── StudioInspectorSidebar.tsx   # Abas Qualidade, Frame Gen, Cor, Áudio e Tela
-│   │   ├── AudioMixerConsole.tsx        # Mesa de mixagem 4 canais com VU Meters em tempo real
-│   │   ├── AudioSettingsView.tsx        # Configurações completas de som, Saída 2 e Surround
-│   │   ├── StreamerModeView.tsx         # Central de live multi-plataforma, metas e alertas
-│   │   ├── OverlaysView.tsx             # Editor visual de sobreposições e tokens
-│   │   ├── RecordingView.tsx            # Configuração de gravação local MKV/MP4
-│   │   └── MediaGalleryView.tsx         # Galeria integrada com busca, renomeação e trim
-│   ├── hooks/
-│   │   └── useSystemPerformance.ts      # Monitoramento de CPU, RAM e FPS real
-│   ├── types/
-│   │   └── studio.ts                    # Contratos TypeScript da aplicação
+│   │   ├── PreviewCanvas.tsx            # Palco: vídeo, áudio, facecam, replay, cenas e overlay de diagnóstico
+│   │   ├── StudioInspectorSidebar.tsx   # Painel do Studio: qualidade, Frame Gen, cor, tela
+│   │   ├── AudioSettingsView.tsx        # Tela de som simplificada (saída, console, microfone, avançado)
+│   │   ├── StreamerModeView.tsx         # Central de live: encoder, upload, metas e alertas
+│   │   ├── StreamBroadcastSection.tsx   # Plataformas, chaves e diagnóstico de servidores
+│   │   ├── OverlaysView.tsx · RecordingView.tsx · MediaGalleryView.tsx · ...
+│   ├── hooks/useSystemPerformance.ts    # FPS de render e CPU/RAM (ver tabela de limites)
+│   ├── types/studio.ts                  # Tipos da aplicação
 │   └── utils/
-│       ├── defaultState.ts              # Presets, perfis de console e valores padrão
-│       ├── studioLogic.ts               # Regras puras de vídeo, áudio, mixer e streaming
-│       ├── liveEncoder.ts               # Encoder H.264/AAC por GPU (WebCodecs) + bitrate dinâmico
-│       └── studioLogic.test.ts          # Testes unitários da lógica do estúdio
-├── src-tauri/                   # Backend Rust / Tauri 2: captura, transmissão (src/stream/*) e comandos IPC
-├── server.ts                    # Servidor Express + bridge WebSocket/FFmpeg RTMP
+│       ├── frameInterpolator.ts         # Interpolação com compensação de movimento (WebGL2)
+│       ├── frameGenRenderer.ts          # Decide quando gerar quadros e desenha o resultado
+│       ├── liveEncoder.ts · flvMuxer.ts · adaptiveBitrate.ts · liveAudioMix.ts   # Pipeline direto H.264/AAC
+│       ├── liveDiagnostics.ts           # Saúde da live, resumo da sessão e backoff de reconexão
+│       ├── uploadTest.ts                # Teste de upload e recomendação de bitrate
+│       ├── simpleAudio.ts               # Lista de saídas do Windows e qualidade de áudio simples
+│       ├── updateCheck.ts               # Aviso de nova versão (GitHub Releases)
+│       ├── studioLogic.ts · defaultState.ts · settingsBackup.ts · streamDiagnostics.ts
+│       └── *.test.ts                    # Testes unitários
+├── src-tauri/                # Rust: captura, stream/* (FFmpeg, ponte, diagnóstico) e comandos IPC
+├── server.ts                 # Servidor Express do modo de desenvolvimento
 └── package.json
 ```
 
