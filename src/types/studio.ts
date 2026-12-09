@@ -86,15 +86,6 @@ export interface AudioOutputDevice {
   isVirtualCable?: boolean;
 }
 
-export type ShareAudioMode = 'stream' | 'teamspeak';
-
-export interface ShareAudioConfig {
-  enabled: boolean;
-  mode: ShareAudioMode;
-  outputId: string;
-  gain: number;
-}
-
 export type StreamerAlertType = 'follow' | 'sub' | 'donation' | 'chat';
 
 export interface StreamerAlertEvent {

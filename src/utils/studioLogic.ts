@@ -3,7 +3,6 @@ import type {
   AudioChannelLayout,
   AudioHardwareCapabilities,
   AudioQualityConfig,
-  AudioRecordingCodec,
   CaptureTelemetry,
   FilterPresetId,
   FilterPresetOption,

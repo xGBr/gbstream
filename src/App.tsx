@@ -64,7 +64,6 @@ import type {
   RecordingSession,
   ScreenShareDisplaySurface,
   ScreenShareState,
-  ShareAudioConfig,
   StreamBroadcastConfig,
   StreamerAlertEvent,
   StreamerAlertType,
@@ -122,7 +121,6 @@ import {
   normalizeAudioCapabilities,
   parseBroadcastResolution,
   pickBestStreamRecorderMimeType,
-  pickPreferredVirtualOutput,
   resolveFilterPresetPatch,
   snapRefreshRateHz,
   upsertStreamerOverlayLayer,
@@ -147,7 +145,6 @@ const STORAGE_KEYS = {
   micConfig: 'pulsecast.micConfig.v1',
   hdrEnabled: 'pulsecast.hdrEnabled.v1',
   imageConfig: 'pulsecast.imageConfig.v1',
-  shareConfig: 'pulsecast.shareConfig.v1',
   donationGoal: 'pulsecast.donationGoal.v1',
   chatAlertConfig: 'pulsecast.chatAlertConfig.v1',
   streamerAlerts: 'pulsecast.streamerAlerts.v1',
@@ -253,15 +250,6 @@ export default function App() {
   );
   const [audioOutputStatus, setAudioOutputStatus] = useState<string | null>(null);
   const [isScanningOutputs, setIsScanningOutputs] = useState(false);
-  const [shareConfig, setShareConfig] = useState<ShareAudioConfig>(() => {
-    const saved = loadSaved<Partial<ShareAudioConfig>>(STORAGE_KEYS.shareConfig, {});
-    return {
-      enabled: Boolean(saved.enabled),
-      mode: saved.mode === 'teamspeak' ? 'teamspeak' : 'stream',
-      outputId: saved.outputId ?? '',
-      gain: typeof saved.gain === 'number' ? saved.gain : 85,
-    };
-  });
   const [audioQuality, setAudioQuality] = useState<AudioQualityConfig>(() => ({
     ...DEFAULT_AUDIO_QUALITY_CONFIG,
     ...loadSaved<Partial<AudioQualityConfig>>(STORAGE_KEYS.audioQuality, {}),
@@ -269,7 +257,6 @@ export default function App() {
   const [audioCapabilities, setAudioCapabilities] = useState<AudioHardwareCapabilities>(
     DEFAULT_AUDIO_CAPABILITIES
   );
-  const [isProbingAudioCaps, setIsProbingAudioCaps] = useState(false);
 
   // Modo Streamer: Metas de Doações & Alertas de Chat integrados às sobreposições
   const [donationGoal, setDonationGoal] = useState<DonationGoalConfig>(() =>
@@ -541,7 +528,6 @@ export default function App() {
   usePersistToStorage(STORAGE_KEYS.hotkeyBindings, hotkeyBindings);
   usePersistToStorage(STORAGE_KEYS.hdrEnabled, hdrEnabled);
   usePersistToStorage(STORAGE_KEYS.imageConfig, imageConfig);
-  usePersistToStorage(STORAGE_KEYS.shareConfig, shareConfig);
   usePersistToStorage(STORAGE_KEYS.audioQuality, audioQuality);
   usePersistToStorage(STORAGE_KEYS.donationGoal, donationGoal);
   usePersistToStorage(STORAGE_KEYS.chatAlertConfig, chatAlertConfig);
@@ -745,18 +731,9 @@ export default function App() {
       setSelectedAudioOutputId((prev) =>
         collectedOutputs.some((d) => d.deviceId === prev)
           ? prev
-          : collectedOutputs[0].deviceId
+          : collectedOutputs.find((d) => d.deviceId === 'default')?.deviceId ??
+            collectedOutputs[0].deviceId
       );
-      const preferredVirtual = pickPreferredVirtualOutput(collectedOutputs);
-      setShareConfig((prev) => {
-        if (prev.outputId && collectedOutputs.some((d) => d.deviceId === prev.outputId)) {
-          return prev;
-        }
-        return {
-          ...prev,
-          outputId: preferredVirtual?.deviceId ?? collectedOutputs[0].deviceId,
-        };
-      });
     } catch {
       setAudioOutputStatus('Não foi possível verificar saídas de áudio.');
     } finally {
@@ -764,140 +741,6 @@ export default function App() {
     }
   }, []);
 
-  const probeAudioHardwareCapabilities = useCallback(async () => {
-    setIsProbingAudioCaps(true);
-    try {
-      const tauriInternals = (
-        window as unknown as {
-          __TAURI_INTERNALS__?: { invoke?: <T>(cmd: string) => Promise<T> };
-        }
-      ).__TAURI_INTERNALS__;
-
-      if (tauriInternals?.invoke) {
-        try {
-          const inv = await tauriInternals.invoke<{
-            audio_devices?: Array<{
-              name: string;
-              is_elgato_uac: boolean;
-              sample_rate_hz: number;
-              max_channels?: number;
-              max_sample_rate_hz?: number;
-            }>;
-          }>('list_capture_devices');
-          const nativeAudioInputs = inv?.audio_devices ?? [];
-          if (nativeAudioInputs.length > 0) {
-            const preferredNative =
-              nativeAudioInputs.find((d) => d.is_elgato_uac) ?? nativeAudioInputs[0];
-            setAudioCapabilities(
-              normalizeAudioCapabilities({
-                deviceLabel: preferredNative.name,
-                maxChannels: preferredNative.max_channels ?? 2,
-                activeChannels: preferredNative.max_channels ?? 2,
-                maxSampleRateHz:
-                  preferredNative.max_sample_rate_hz ?? preferredNative.sample_rate_hz,
-                activeSampleRateHz: preferredNative.sample_rate_hz,
-                maxSampleSizeBits: 24,
-                source: 'tauri',
-              })
-            );
-            return;
-          }
-        } catch {
-          // Segue para detecção via navegador
-        }
-      }
-
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setAudioCapabilities(
-          normalizeAudioCapabilities({
-            deviceLabel: 'Navegador sem captura de áudio',
-            maxChannels: 2,
-            activeChannels: 2,
-            maxSampleRateHz: 48000,
-            activeSampleRateHz: 48000,
-            maxSampleSizeBits: 16,
-            source: 'browser',
-          })
-        );
-        return;
-      }
-
-      const targetDevice = audioInputs.find((d) => d.deviceId === selectedAudioInputId);
-      const probeConstraints: MediaTrackConstraints = {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-        channelCount: { ideal: 8 },
-        sampleRate: { ideal: 192000 },
-        sampleSize: { ideal: 24 },
-      };
-
-      let probeStream: MediaStream | null = null;
-      try {
-        probeStream = await navigator.mediaDevices.getUserMedia({
-          video: false,
-          audio: selectedAudioInputId
-            ? { ...probeConstraints, deviceId: { exact: selectedAudioInputId } }
-            : probeConstraints,
-        });
-      } catch {
-        try {
-          probeStream = await navigator.mediaDevices.getUserMedia({
-            video: false,
-            audio: true,
-          });
-        } catch {
-          probeStream = null;
-        }
-      }
-
-      if (probeStream) {
-        try {
-          const track = probeStream.getAudioTracks()[0];
-          const caps =
-            track && typeof track.getCapabilities === 'function'
-              ? (track.getCapabilities() as {
-                  channelCount?: { max?: number };
-                  sampleRate?: { max?: number };
-                  sampleSize?: { max?: number };
-                })
-              : undefined;
-          const settings =
-            track && typeof track.getSettings === 'function'
-              ? track.getSettings()
-              : undefined;
-
-          setAudioCapabilities(
-            normalizeAudioCapabilities({
-              deviceLabel: track?.label || targetDevice?.label || 'Entrada de Áudio Ativa',
-              maxChannels: caps?.channelCount?.max ?? settings?.channelCount ?? 2,
-              activeChannels: settings?.channelCount ?? 2,
-              maxSampleRateHz: caps?.sampleRate?.max ?? settings?.sampleRate ?? 48000,
-              activeSampleRateHz: settings?.sampleRate ?? 48000,
-              maxSampleSizeBits: caps?.sampleSize?.max ?? settings?.sampleSize ?? 24,
-              source: 'browser',
-            })
-          );
-        } finally {
-          probeStream.getTracks().forEach((t) => t.stop());
-        }
-      } else {
-        setAudioCapabilities(
-          normalizeAudioCapabilities({
-            deviceLabel: targetDevice?.label || 'Permissão de áudio não concedida',
-            maxChannels: 2,
-            activeChannels: 2,
-            maxSampleRateHz: 48000,
-            activeSampleRateHz: 48000,
-            maxSampleSizeBits: 16,
-            source: 'browser',
-          })
-        );
-      }
-    } finally {
-      setIsProbingAudioCaps(false);
-    }
-  }, [audioInputs, selectedAudioInputId]);
 
   useEffect(() => {
     scanAudioDevices(false);
@@ -1018,24 +861,9 @@ export default function App() {
 
       if (chatAlertConfig.soundAlert) {
         playAlertChime(selectedAudioOutputId);
-        if (
-          shareConfig.enabled &&
-          shareConfig.mode === 'stream' &&
-          shareConfig.outputId &&
-          shareConfig.outputId !== selectedAudioOutputId
-        ) {
-          playAlertChime(shareConfig.outputId);
-        }
       }
     },
-    [
-      chatAlertConfig,
-      playAlertChime,
-      selectedAudioOutputId,
-      shareConfig.enabled,
-      shareConfig.mode,
-      shareConfig.outputId,
-    ]
+    [chatAlertConfig, playAlertChime, selectedAudioOutputId]
   );
 
   const handleTriggerAlert = useCallback(
@@ -1087,12 +915,6 @@ export default function App() {
       });
       return next;
     });
-    setShareConfig((prev) => ({
-      ...prev,
-      enabled: true,
-      mode: 'stream',
-      gain: prev.gain < 70 ? 85 : prev.gain,
-    }));
   }, []);
 
   const handleUpdatePlatform = useCallback(
@@ -2367,7 +2189,6 @@ export default function App() {
         selectedAudioInputId,
         selectedAudioOutputId,
         micConfig,
-        shareConfig,
         audioQuality,
         audioLimiterConfig,
         audioDelayMs: captureProfile.audioDelayMs,
@@ -2403,7 +2224,6 @@ export default function App() {
     selectedAudioInputId,
     selectedAudioOutputId,
     micConfig,
-    shareConfig,
     audioQuality,
     audioLimiterConfig,
     captureProfile,
@@ -2438,7 +2258,6 @@ export default function App() {
       [STORAGE_KEYS.hotkeyBindings, hotkeyBindings],
       [STORAGE_KEYS.hdrEnabled, hdrEnabled],
       [STORAGE_KEYS.imageConfig, imageConfig],
-      [STORAGE_KEYS.shareConfig, shareConfig],
       [STORAGE_KEYS.audioQuality, audioQuality],
       [STORAGE_KEYS.donationGoal, donationGoal],
       [STORAGE_KEYS.chatAlertConfig, chatAlertConfig],
@@ -2477,7 +2296,6 @@ export default function App() {
     hotkeyBindings,
     hdrEnabled,
     imageConfig,
-    shareConfig,
     audioQuality,
     donationGoal,
     chatAlertConfig,
@@ -2514,7 +2332,6 @@ export default function App() {
         setSelectedAudioInputId(settings.audio.selectedAudioInputId);
         setSelectedAudioOutputId(settings.audio.selectedAudioOutputId);
         setMicConfig(settings.audio.micConfig);
-        setShareConfig(settings.audio.shareConfig);
         setAudioQuality(settings.audio.audioQuality);
         setAudioLimiterConfig(settings.audio.audioLimiterConfig);
         setCaptureProfile((prev) => ({
@@ -2661,9 +2478,6 @@ export default function App() {
               audioDelayMs={captureProfile.audioDelayMs}
               selectedAudioInputId={selectedAudioInputId}
               audioOutputId={selectedAudioOutputId}
-              shareEnabled={shareConfig.enabled}
-              shareOutputId={shareConfig.outputId}
-              shareGain={shareConfig.gain}
               overlaysHidden={overlaysHidden}
               hdrEnabled={hdrEnabled}
               hdrSupport={hdrSupport}
@@ -2767,22 +2581,11 @@ export default function App() {
               hdmiMuted={hdmiMuted}
               hdmiMonitor={hdmiMonitor}
               audioDelayMs={captureProfile.audioDelayMs}
-              shareConfig={shareConfig}
               onChangeHdmiGain={setHdmiGain}
               onToggleHdmiMute={() => setHdmiMuted((v) => !v)}
               onToggleHdmiMonitor={() => setHdmiMonitor((v) => !v)}
               onChangeAudioDelay={(ms) =>
                 setCaptureProfile((prev) => ({ ...prev, audioDelayMs: ms }))
-              }
-              onToggleShareEnabled={() =>
-                setShareConfig((prev) => ({ ...prev, enabled: !prev.enabled }))
-              }
-              onChangeShareMode={(mode) =>
-                setShareConfig((prev) => ({
-                  ...prev,
-                  mode,
-                  gain: mode === 'stream' && prev.gain < 70 ? 85 : prev.gain,
-                }))
               }
               onOpenFullAudioSettings={() => setActiveTab('audio')}
               micConfig={micConfig}
@@ -2868,7 +2671,7 @@ export default function App() {
             donationGoal={donationGoal}
             chatAlertConfig={chatAlertConfig}
             alerts={streamerAlerts}
-            shareConfig={shareConfig}
+            selectedAudioOutputId={selectedAudioOutputId}
             audioOutputs={audioOutputs}
             onUpdateDonationGoal={(patch) =>
               setDonationGoal((prev) => ({ ...prev, ...patch }))
@@ -3010,7 +2813,6 @@ export default function App() {
 
         {activeTab === 'audio' && (
           <AudioSettingsView
-            hasCaptureSignal={hasCaptureSignal}
             hdmiGain={hdmiGain}
             hdmiMuted={hdmiMuted}
             hdmiMonitor={hdmiMonitor}
@@ -3024,17 +2826,11 @@ export default function App() {
             selectedAudioOutputId={selectedAudioOutputId}
             audioOutputStatus={audioOutputStatus}
             isScanningOutputs={isScanningOutputs}
-            shareConfig={shareConfig}
             audioQuality={audioQuality}
-            audioCapabilities={audioCapabilities}
-            isProbingAudioCaps={isProbingAudioCaps}
             recordingFormat={recordingConfig.format}
+            audioMeterLevels={audioMeterLevels}
             onUpdateAudioQuality={(patch) =>
               setAudioQuality((prev) => ({ ...prev, ...patch }))
-            }
-            onProbeAudioCapabilities={probeAudioHardwareCapabilities}
-            onResetAudioQuality={() =>
-              setAudioQuality({ ...DEFAULT_AUDIO_QUALITY_CONFIG })
             }
             onSwitchRecordingToMkv={() =>
               setRecordingConfig((prev) => ({ ...prev, format: 'mkv' }))
@@ -3051,40 +2847,6 @@ export default function App() {
             }
             onSelectAudioOutput={setSelectedAudioOutputId}
             onVerifyAudioOutputs={() => scanAudioDevices(true)}
-            onToggleShareEnabled={() =>
-              setShareConfig((prev) => ({ ...prev, enabled: !prev.enabled }))
-            }
-            onChangeShareMode={(mode) =>
-              setShareConfig((prev) => ({
-                ...prev,
-                mode,
-                gain: mode === 'stream' && prev.gain < 70 ? 85 : prev.gain,
-              }))
-            }
-            onSelectShareOutput={(outputId) =>
-              setShareConfig((prev) => ({ ...prev, outputId }))
-            }
-            onChangeShareGain={(gain) =>
-              setShareConfig((prev) => ({ ...prev, gain }))
-            }
-            onResetCaptureAudio={() => {
-              setHdmiGain(90);
-              setHdmiMuted(false);
-              setHdmiMonitor(true);
-              const preferredIn = audioInputs.find((d) => d.isElgato);
-              setSelectedAudioInputId(preferredIn?.deviceId ?? '');
-            }}
-            onResetMicConfig={() => setMicConfig({ ...DEFAULT_MIC_CONFIG })}
-            onResetPrimaryOutput={() => setSelectedAudioOutputId('default')}
-            onResetShareOutput={() => {
-              const preferredVirtual = pickPreferredVirtualOutput(audioOutputs);
-              setShareConfig({
-                enabled: false,
-                mode: 'stream',
-                outputId: preferredVirtual?.deviceId ?? audioOutputs[0]?.deviceId ?? 'default',
-                gain: 85,
-              });
-            }}
             onResetAllAudio={() => {
               setHdmiGain(90);
               setHdmiMuted(false);
@@ -3093,25 +2855,9 @@ export default function App() {
               setSelectedAudioInputId(preferredIn?.deviceId ?? '');
               setMicConfig({ ...DEFAULT_MIC_CONFIG });
               setSelectedAudioOutputId('default');
-              const preferredVirtual = pickPreferredVirtualOutput(audioOutputs);
-              setShareConfig({
-                enabled: false,
-                mode: 'stream',
-                outputId: preferredVirtual?.deviceId ?? audioOutputs[0]?.deviceId ?? 'default',
-                gain: 85,
-              });
               setCaptureProfile((prev) => ({ ...prev, audioDelayMs: 0 }));
               setAudioQuality({ ...DEFAULT_AUDIO_QUALITY_CONFIG });
-              setAudioLimiterConfig({ ...DEFAULT_AUDIO_LIMITER_CONFIG });
             }}
-            audioLimiterConfig={audioLimiterConfig}
-            audioMeterLevels={audioMeterLevels}
-            onUpdateAudioLimiter={(patch) =>
-              setAudioLimiterConfig((prev) => ({ ...prev, ...patch }))
-            }
-            onResetAudioLimiter={() =>
-              setAudioLimiterConfig({ ...DEFAULT_AUDIO_LIMITER_CONFIG })
-            }
           />
         )}
 

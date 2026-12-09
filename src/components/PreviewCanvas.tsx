@@ -80,7 +80,6 @@ import {
   formatMemoryGb,
   formatScreenShareSourceLabel,
   getRequestedChannelCount,
-  isSameAudioOutputDevice,
   mapPointerToCanvasPercent,
   normalizeAudioCapabilities,
   resolveCanvasDimensions,
@@ -106,9 +105,6 @@ interface PreviewCanvasProps {
   audioDelayMs: number;
   selectedAudioInputId: string;
   audioOutputId: string;
-  shareEnabled: boolean;
-  shareOutputId: string;
-  shareGain: number;
   overlaysHidden: boolean;
   hdrEnabled: boolean;
   hdrSupport: { supported: boolean; label: string };
@@ -189,9 +185,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   audioDelayMs,
   selectedAudioInputId,
   audioOutputId,
-  shareEnabled,
-  shareOutputId,
-  shareGain,
   overlaysHidden,
   hdrEnabled,
   hdrSupport,
@@ -271,7 +264,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const facecamStreamRef = useRef<MediaStream | null>(null);
   const facecamCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const monitorAudioRef = useRef<HTMLAudioElement | null>(null);
-  const shareAudioRef = useRef<HTMLAudioElement | null>(null);
   const videoStreamRef = useRef<MediaStream | null>(null);
   const audioStreamRef = useRef<MediaStream | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -280,12 +272,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const micAnalyserRef = useRef<AnalyserNode | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
-  const shareGainNodeRef = useRef<GainNode | null>(null);
   const delayNodeRef = useRef<DelayNode | null>(null);
   const hdmiLimiterNodeRef = useRef<DynamicsCompressorNode | null>(null);
   const hdmiAnalyserRef = useRef<AnalyserNode | null>(null);
   const destAudioStreamRef = useRef<MediaStream | null>(null);
-  const shareDestStreamRef = useRef<MediaStream | null>(null);
+  const fallbackAudioStreamRef = useRef<MediaStream | null>(null);
   const broadcastDestStreamRef = useRef<MediaStream | null>(null);
   const broadcastAudioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -538,26 +529,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       ? Math.min(1.5, Math.max(0, hdmiGain / 100))
       : 0;
 
-    // Bloqueia reprodução simultânea na Saída 2 se ela apontar para o mesmo fone/caixa da Saída 1
-    const shareBlockedBySameOutput =
-      shareEnabled &&
-      shouldPlayMonitor &&
-      isSameAudioOutputDevice(audioOutputId, shareOutputId);
-    const shouldPlayShare = shareEnabled && hasSignal && !shareBlockedBySameOutput;
-    const targetShareGain = shouldPlayShare
-      ? Math.min(1.5, Math.max(0, shareGain / 100))
-      : 0;
-
     if (gainNodeRef.current && audioCtxRef.current) {
       gainNodeRef.current.gain.setTargetAtTime(
         targetMonitorGain,
-        audioCtxRef.current.currentTime,
-        0.015
-      );
-    }
-    if (shareGainNodeRef.current && audioCtxRef.current) {
-      shareGainNodeRef.current.gain.setTargetAtTime(
-        targetShareGain,
         audioCtxRef.current.currentTime,
         0.015
       );
@@ -581,28 +555,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         monitorAudioRef.current.play().catch(() => undefined);
       }
     }
-    if (shareAudioRef.current) {
-      shareAudioRef.current.muted = !shouldPlayShare;
-      shareAudioRef.current.volume = 1;
-      if (
-        shouldPlayShare &&
-        shareAudioRef.current.srcObject &&
-        shareAudioRef.current.paused
-      ) {
-        shareAudioRef.current.play().catch(() => undefined);
-      }
-    }
     applyAudioElementSink(monitorAudioRef.current, audioOutputId);
-    applyAudioElementSink(shareAudioRef.current, shareOutputId);
   }, [
     hdmiMonitor,
     hdmiMuted,
     hdmiGain,
     audioDelayMs,
     audioOutputId,
-    shareEnabled,
-    shareOutputId,
-    shareGain,
     hasSignal,
     applyAudioElementSink,
   ]);
@@ -842,7 +801,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           screenAudioSourceRef.current?.context === audioCtxRef.current;
         const screenTrack =
           screenStreamRef.current?.getAudioTracks()[0] ??
-          (captureTrack ? undefined : shareDestStreamRef.current?.getAudioTracks()[0]);
+          (captureTrack ? undefined : fallbackAudioStreamRef.current?.getAudioTracks()[0]);
         if (screenTrack && !screenRouted) sources.push({ track: screenTrack, gain: 1 });
         const micTrack = micStreamRef.current?.getAudioTracks()[0];
         if (micTrack && !(captureTrack && micGainNodeRef.current)) {
@@ -913,19 +872,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       audioCtxRef.current = null;
     }
     gainNodeRef.current = null;
-    shareGainNodeRef.current = null;
     delayNodeRef.current = null;
     hdmiLimiterNodeRef.current = null;
     hdmiAnalyserRef.current = null;
     destAudioStreamRef.current = null;
-    shareDestStreamRef.current = null;
+    fallbackAudioStreamRef.current = null;
     broadcastDestStreamRef.current = null;
     broadcastAudioDestRef.current = null;
     if (monitorAudioRef.current) {
       monitorAudioRef.current.srcObject = null;
-    }
-    if (shareAudioRef.current) {
-      shareAudioRef.current.srcObject = null;
     }
     onAudioMeterLevels?.(INITIAL_AUDIO_METER_LEVELS);
   }, [stopMicPipeline, onAudioMeterLevels]);
@@ -1190,9 +1145,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         hdmiAnalyser.smoothingTimeConstant = zeroLatencyActive ? 0.5 : 0.65;
 
         const gain = ctx.createGain();
-        const shareGainNode = ctx.createGain();
         const dest = ctx.createMediaStreamDestination();
-        const shareDest = ctx.createMediaStreamDestination();
         const broadcastDest = ctx.createMediaStreamDestination();
         const captureBroadcastGain = ctx.createGain();
         captureBroadcastGain.gain.value = 1;
@@ -1221,15 +1174,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         }
 
         const shouldPlayMonitor = hdmiMonitor && !hdmiMuted;
-        const shareBlockedBySameOutput =
-          shareEnabled &&
-          shouldPlayMonitor &&
-          isSameAudioOutputDevice(audioOutputId, shareOutputId);
-        const shouldPlayShare = shareEnabled && !shareBlockedBySameOutput;
         gain.gain.value = shouldPlayMonitor ? Math.min(1.5, Math.max(0, hdmiGain / 100)) : 0;
-        shareGainNode.gain.value = shouldPlayShare
-          ? Math.min(1.5, Math.max(0, shareGain / 100))
-          : 0;
 
         let delay: DelayNode | null = null;
         let limiter: DynamicsCompressorNode | null = null;
@@ -1239,8 +1184,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           source.connect(hdmiAnalyser);
           source.connect(gain);
           gain.connect(dest);
-          source.connect(shareGainNode);
-          shareGainNode.connect(shareDest);
           source.connect(captureBroadcastGain);
           captureBroadcastGain.connect(broadcastDest);
         } else {
@@ -1271,20 +1214,16 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           limiter.connect(hdmiAnalyser);
           limiter.connect(gain);
           gain.connect(dest);
-          limiter.connect(shareGainNode);
-          shareGainNode.connect(shareDest);
           limiter.connect(captureBroadcastGain);
           captureBroadcastGain.connect(broadcastDest);
         }
 
         audioCtxRef.current = ctx;
         gainNodeRef.current = gain;
-        shareGainNodeRef.current = shareGainNode;
         delayNodeRef.current = delay;
         hdmiLimiterNodeRef.current = limiter;
         hdmiAnalyserRef.current = hdmiAnalyser;
         destAudioStreamRef.current = dest.stream;
-        shareDestStreamRef.current = shareDest.stream;
         broadcastDestStreamRef.current = broadcastDest.stream;
         broadcastAudioDestRef.current = broadcastDest;
 
@@ -1297,24 +1236,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             await monitorAudioRef.current.play().catch(() => undefined);
           }
         }
-        if (shareAudioRef.current) {
-          shareAudioRef.current.srcObject = shareDest.stream;
-          shareAudioRef.current.muted = !shouldPlayShare;
-          shareAudioRef.current.volume = 1;
-          await applyAudioElementSink(shareAudioRef.current, shareOutputId);
-          if (shouldPlayShare) {
-            await shareAudioRef.current.play().catch(() => undefined);
-          }
-        }
       } catch {
         const shouldPlayMonitor = hdmiMonitor && !hdmiMuted;
-        const shareBlockedBySameOutput =
-          shareEnabled &&
-          shouldPlayMonitor &&
-          isSameAudioOutputDevice(audioOutputId, shareOutputId);
-        const shouldPlayShare = shareEnabled && !shareBlockedBySameOutput;
         destAudioStreamRef.current = aStream;
-        shareDestStreamRef.current = aStream;
+        fallbackAudioStreamRef.current = aStream;
         if (monitorAudioRef.current) {
           monitorAudioRef.current.srcObject = aStream;
           monitorAudioRef.current.muted = !shouldPlayMonitor;
@@ -1322,15 +1247,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           await applyAudioElementSink(monitorAudioRef.current, audioOutputId);
           if (shouldPlayMonitor) {
             await monitorAudioRef.current.play().catch(() => undefined);
-          }
-        }
-        if (shareAudioRef.current) {
-          shareAudioRef.current.srcObject = aStream;
-          shareAudioRef.current.muted = !shouldPlayShare;
-          shareAudioRef.current.volume = Math.min(1, Math.max(0, shareGain / 100));
-          await applyAudioElementSink(shareAudioRef.current, shareOutputId);
-          if (shouldPlayShare) {
-            await shareAudioRef.current.play().catch(() => undefined);
           }
         }
       }
@@ -1351,9 +1267,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       hdmiGain,
       audioDelayMs,
       audioOutputId,
-      shareEnabled,
-      shareOutputId,
-      shareGain,
       applyAudioElementSink,
       onAudioCaptureStatus,
       onAudioCapabilitiesDetected,
@@ -1416,8 +1329,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           micLimiter.connect(micAnalyser);
           if (broadcastAudioDestRef.current) {
             micLimiter.connect(broadcastAudioDestRef.current);
-          } else if (shareGainNodeRef.current) {
-            micLimiter.connect(shareGainNodeRef.current);
           }
           micGainNodeRef.current = micGain;
           micLimiterNodeRef.current = micLimiter;
@@ -3187,7 +3098,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         className="fixed top-0 left-0 w-2 h-2 opacity-[0.01] pointer-events-none -z-50"
       />
       <audio ref={monitorAudioRef} autoPlay playsInline className="hidden" />
-      <audio ref={shareAudioRef} autoPlay playsInline className="hidden" />
 
       {/* Palco de vídeo edge-to-edge */}
       <div

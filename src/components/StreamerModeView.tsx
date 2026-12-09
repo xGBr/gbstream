@@ -34,7 +34,6 @@ import type {
   FacecamCorner,
   ScreenShareDisplaySurface,
   ScreenShareState,
-  ShareAudioConfig,
   StreamBroadcastConfig,
   StreamEncoder,
   StreamerAlertEvent,
@@ -67,7 +66,7 @@ interface StreamerModeViewProps {
   donationGoal: DonationGoalConfig;
   chatAlertConfig: ChatAlertConfig;
   alerts: StreamerAlertEvent[];
-  shareConfig: ShareAudioConfig;
+  selectedAudioOutputId: string;
   audioOutputs: AudioOutputDevice[];
   onUpdateDonationGoal: (patch: Partial<DonationGoalConfig>) => void;
   onUpdateChatAlertConfig: (patch: Partial<ChatAlertConfig>) => void;
@@ -157,7 +156,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
   donationGoal,
   chatAlertConfig,
   alerts,
-  shareConfig,
+  selectedAudioOutputId,
   audioOutputs,
   onUpdateDonationGoal,
   onUpdateChatAlertConfig,
@@ -252,9 +251,9 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
   const goalLayerVisible = Boolean(goalLayer?.visible);
   const alertLayerVisible = Boolean(alertLayer?.visible);
 
-  const shareOutputLabel =
-    audioOutputs.find((d) => d.deviceId === shareConfig.outputId)?.label ??
-    'Padrão do Sistema';
+  const outputLabel =
+    audioOutputs.find((d) => d.deviceId === selectedAudioOutputId)?.label ??
+    'Padrão do Windows';
 
   const handleSubmitAlert = (e: React.FormEvent) => {
     e.preventDefault();
@@ -318,26 +317,16 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
         </div>
       </div>
 
-      {/* Resumo rápido de Saída 2 & Sobreposições */}
+      {/* Resumo rápido de saída de som & Sobreposições */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-4 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[11px] text-zinc-400">Saída 2 de Áudio</p>
-            <p className="text-xs font-semibold text-zinc-100 mt-0.5 truncate">
-              {shareConfig.enabled
-                ? `${shareConfig.mode === 'stream' ? 'Live / OBS' : 'Chamada de Voz'} · ${shareConfig.gain}%`
-                : 'Desativada'}
-            </p>
-            <p className="text-[11px] text-zinc-500 truncate mt-0.5" title={shareOutputLabel}>
-              {shareOutputLabel}
+            <p className="text-[11px] text-zinc-400">Saída de som</p>
+            <p className="text-xs font-semibold text-zinc-100 mt-0.5 truncate" title={outputLabel}>
+              {outputLabel}
             </p>
           </div>
-          <Volume2
-            className={`w-5 h-5 shrink-0 ${
-              shareConfig.enabled ? 'text-emerald-400' : 'text-zinc-600'
-            }`}
-            aria-hidden="true"
-          />
+          <Volume2 className="w-5 h-5 shrink-0 text-emerald-400" aria-hidden="true" />
         </div>
 
         <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-4 flex items-center justify-between gap-3">

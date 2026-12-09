@@ -49,8 +49,6 @@ import type {
   ImagePresetId,
   MicInputConfig,
   RecordingFormat,
-  ShareAudioConfig,
-  ShareAudioMode,
   StudioEnhancementsConfig,
   StudioInspectorTab,
   SystemPerformanceMetrics,
@@ -102,13 +100,10 @@ interface StudioInspectorSidebarProps {
   hdmiMuted: boolean;
   hdmiMonitor: boolean;
   audioDelayMs: number;
-  shareConfig: ShareAudioConfig;
   onChangeHdmiGain: (val: number) => void;
   onToggleHdmiMute: () => void;
   onToggleHdmiMonitor: () => void;
   onChangeAudioDelay: (ms: number) => void;
-  onToggleShareEnabled: () => void;
-  onChangeShareMode: (mode: ShareAudioMode) => void;
   onOpenFullAudioSettings: () => void;
   micConfig: MicInputConfig;
   onUpdateMicConfig: (patch: Partial<MicInputConfig>) => void;
@@ -270,13 +265,10 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   hdmiMuted,
   hdmiMonitor,
   audioDelayMs,
-  shareConfig,
   onChangeHdmiGain,
   onToggleHdmiMute,
   onToggleHdmiMonitor,
   onChangeAudioDelay,
-  onToggleShareEnabled,
-  onChangeShareMode,
   onOpenFullAudioSettings,
   micConfig,
   onUpdateMicConfig,
@@ -1684,51 +1676,6 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 {audioQuality.zeroLatencyMode && hasCaptureSignal
                   ? 'Em bypass direto pelo Modo Latência Zero.'
                   : 'Use se o som da placa chegar antes da imagem (ou ao ativar Frame Gen).'}
-              </p>
-            </div>
-
-            {/* Saída 2 rápida */}
-            <div className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 space-y-2.5">
-              <ToggleRow
-                title="Saída 2 (Áudio Secundário)"
-                description="Envia cópia limpa do áudio para cabo virtual, OBS ou chamada sem eco."
-                checked={shareConfig.enabled}
-                onChange={onToggleShareEnabled}
-              />
-
-              <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#080A0E] p-1 border border-white/[0.06]">
-                <button
-                  type="button"
-                  data-testid="inspector-share-mode-stream"
-                  aria-pressed={shareConfig.mode === 'stream'}
-                  onClick={() => onChangeShareMode('stream')}
-                  className={`py-1.5 rounded text-[11px] font-medium cursor-pointer transition-colors ${
-                    shareConfig.mode === 'stream'
-                      ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/35'
-                      : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  Live / OBS
-                </button>
-                <button
-                  type="button"
-                  data-testid="inspector-share-mode-call"
-                  aria-pressed={shareConfig.mode === 'teamspeak'}
-                  onClick={() => onChangeShareMode('teamspeak')}
-                  className={`py-1.5 rounded text-[11px] font-medium cursor-pointer transition-colors ${
-                    shareConfig.mode === 'teamspeak'
-                      ? 'bg-sky-500/20 text-sky-200 border border-sky-500/35'
-                      : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  Chamada de Voz
-                </button>
-              </div>
-
-              <p className="text-[11px] text-zinc-400 leading-relaxed">
-                {shareConfig.mode === 'stream'
-                  ? 'Envia jogo + alertas de live em volume independente para o OBS ou cabo virtual.'
-                  : 'Envia apenas o som limpo do jogo para amigos na call (sem vazar alertas de live).'}
               </p>
             </div>
 
