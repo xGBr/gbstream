@@ -3,7 +3,6 @@ import type {
   AudioChannelLayout,
   AudioHardwareCapabilities,
   AudioQualityConfig,
-  AudioRecordingCodec,
   CaptureTelemetry,
   FilterPresetId,
   FilterPresetOption,
@@ -13,6 +12,7 @@ import type {
   FrameGenConfig,
   HotkeyActionId,
   HotkeyBindings,
+  StudioSceneId,
   ImageAdjustmentConfig,
   RecordingConfig,
   RecordingFormat,
@@ -863,7 +863,7 @@ export function resolveFilterPresetPatch(
   return {
     preset,
     enhancementsPatch: {
-      dlssPreset: preset.id,
+      filterPreset: preset.id,
       sharpness: preset.sharpness,
       antiAliasing: preset.antiAliasing,
       clarityBoost: preset.clarityBoost,
@@ -873,8 +873,6 @@ export function resolveFilterPresetPatch(
       enabled: preset.frameGenEnabled,
       multiplier: preset.frameGenMultiplier,
       performanceMode: preset.frameGenPerformanceMode,
-      autoHudLock: preset.frameGenAutoHudLock,
-      edgeProtection: preset.frameGenEdgeProtection,
     },
     imageConfigPatch: {
       preset: preset.imagePreset,
@@ -1647,4 +1645,41 @@ export function computeScreenShareDrawRect(
   const dx = Math.round((cw - dw) / 2);
   const dy = Math.round((ch - dh) / 2);
   return { dx, dy, dw, dh };
+}
+
+/** Converte configurações de Studio salvas por versões antigas (campo `dlssPreset`). */
+export function migrateStudioEnhancements(
+  raw: Partial<StudioEnhancementsConfig> & { dlssPreset?: FilterPresetId }
+): Partial<StudioEnhancementsConfig> {
+  const { dlssPreset, ...rest } = raw ?? {};
+  if (dlssPreset && !rest.filterPreset) rest.filterPreset = dlssPreset;
+  return rest;
+}
+
+/** Remove opções extintas da Frame Gen e preserva a escolha "Zero Motion" como mistura simples. */
+export function migrateFrameGenConfig(
+  raw: Partial<FrameGenConfig> & { motionSource?: string }
+): Partial<FrameGenConfig> {
+  const {
+    motionSource,
+    strictPacing: _s,
+    framePacingRepair: _f,
+    autoHudLock: _a,
+    edgeProtection: _e,
+    ...rest
+  } = (raw ?? {}) as Partial<FrameGenConfig> & Record<string, unknown>;
+  if (motionSource === 'zero_motion' && rest.method === 'optical_flow_gpu') rest.method = 'temporal_blend';
+  return rest;
+}
+
+export interface SceneAudioState {
+  hdmiMuted: boolean;
+  micMuted: boolean;
+}
+
+/** Áudio que cada cena impõe; a cena "Jogo" devolve o estado guardado antes de sair dela. */
+export function resolveSceneAudio(scene: StudioSceneId, saved: SceneAudioState): SceneAudioState {
+  if (scene === 'chat') return { hdmiMuted: true, micMuted: false };
+  if (scene === 'brb') return { hdmiMuted: true, micMuted: true };
+  return { ...saved };
 }

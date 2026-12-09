@@ -26,6 +26,8 @@ import {
   estimateRecordingSizeMb,
   evaluateAudioCapturePlan,
   evaluateFrameGenPlan,
+  migrateFrameGenConfig,
+  migrateStudioEnhancements,
   evaluateZeroLatencyPlan,
   FACECAM_CORNER_PRESETS,
   findHotkeyConflict,
@@ -56,6 +58,7 @@ import {
   renameGalleryFileName,
   resolveCanvasDimensions,
   resolveFilterPresetPatch,
+  resolveSceneAudio,
   resolveOverlayTokens,
   resolvePreferredCaptureDeviceId,
   resolveSafeCaptureAudioInput,
@@ -448,15 +451,10 @@ test('buildDefaultOverlayResetPatch restores factory or safe defaults for overla
 test('evaluateFrameGenPlan computes adaptive capping, monitor warnings and latency', () => {
   const base = {
     enabled: true,
-    method: 'temporal_blend' as const,
-    motionSource: 'optical_flow' as const,
+    method: 'optical_flow_gpu' as const,
     multiplier: 3 as const,
     performanceMode: false,
-    strictPacing: false,
     adaptiveMultiplier: false,
-    framePacingRepair: false,
-    autoHudLock: true,
-    edgeProtection: true,
     motionQuality: 'medium' as const,
   };
 
@@ -721,12 +719,12 @@ test('hotkey formatting, matching, presets, and conflict detection work cleanly'
   );
   assert.equal(conflict, 'toggleRecording');
 
-  // Every market preset must have 15 unique conflict-free bindings and be detected accurately
+  // Every market preset must have 18 unique conflict-free bindings and be detected accurately
   for (const preset of HOTKEY_PRESETS) {
     const entries = Object.entries(preset.bindings);
-    assert.equal(entries.length, 15, `Preset ${preset.id} should define all 15 actions`);
+    assert.equal(entries.length, 18, `Preset ${preset.id} should define all 18 actions`);
     const uniqueBindings = new Set(entries.map(([, v]) => v.toLowerCase()));
-    assert.equal(uniqueBindings.size, 15, `Preset ${preset.id} must have zero duplicate hotkeys`);
+    assert.equal(uniqueBindings.size, 18, `Preset ${preset.id} must have zero duplicate hotkeys`);
     assert.equal(detectActiveHotkeyPreset(preset.bindings, HOTKEY_PRESETS), preset.id);
   }
 
@@ -1103,4 +1101,33 @@ test('o padrão é fiel à captura e a expansão RGB limitado→total mapeia 16�
   assert.ok(Math.abs(map(16) - 0) <= 1, `preto: ${map(16)}`);
   assert.ok(Math.abs(map(235) - 255) <= 2, `branco: ${map(235)}`);
   assert.equal(full.saturate, 100);
+});
+
+test('migrateStudioEnhancements converte dlssPreset legado para filterPreset', () => {
+  const migrated = migrateStudioEnhancements({ dlssPreset: 'vanilla', sharpness: 30 } as never);
+  assert.equal(migrated.filterPreset, 'vanilla');
+  assert.equal('dlssPreset' in migrated, false);
+  assert.equal(migrated.sharpness, 30);
+  assert.equal(migrateStudioEnhancements({ filterPreset: 'dlss_lvl2', dlssPreset: 'vanilla' } as never).filterPreset, 'dlss_lvl2');
+});
+
+test('migrateFrameGenConfig remove opções extintas e converte Zero Motion', () => {
+  const migrated = migrateFrameGenConfig({
+    method: 'optical_flow_gpu',
+    motionSource: 'zero_motion',
+    strictPacing: true,
+    autoHudLock: true,
+    multiplier: 3,
+  } as never);
+  assert.equal(migrated.method, 'temporal_blend');
+  assert.equal(migrated.multiplier, 3);
+  assert.equal('strictPacing' in migrated, false);
+  assert.equal('motionSource' in migrated, false);
+});
+
+test('resolveSceneAudio aplica o áudio de cada cena e restaura no Jogo', () => {
+  const saved = { hdmiMuted: false, micMuted: true };
+  assert.deepEqual(resolveSceneAudio('chat', saved), { hdmiMuted: true, micMuted: false });
+  assert.deepEqual(resolveSceneAudio('brb', saved), { hdmiMuted: true, micMuted: true });
+  assert.deepEqual(resolveSceneAudio('game', saved), saved);
 });

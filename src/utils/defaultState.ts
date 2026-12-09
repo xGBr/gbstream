@@ -94,15 +94,10 @@ export const DEFAULT_IMAGE_CONFIG: ImageAdjustmentConfig = {
 
 export const DEFAULT_FRAME_GEN_CONFIG: FrameGenConfig = {
   enabled: false,
-  method: 'temporal_blend',
-  motionSource: 'optical_flow',
+  method: 'optical_flow_gpu',
   multiplier: 2,
   performanceMode: false,
-  strictPacing: false,
   adaptiveMultiplier: false,
-  framePacingRepair: false,
-  autoHudLock: true,
-  edgeProtection: true,
   motionQuality: 'medium',
 };
 
@@ -121,8 +116,6 @@ export const FILTER_PRESETS: FilterPresetOption[] = [
     frameGenEnabled: true,
     frameGenMultiplier: 2,
     frameGenPerformanceMode: false,
-    frameGenAutoHudLock: true,
-    frameGenEdgeProtection: true,
     imagePreset: 'original',
   },
   {
@@ -138,8 +131,6 @@ export const FILTER_PRESETS: FilterPresetOption[] = [
     frameGenEnabled: false,
     frameGenMultiplier: 2,
     frameGenPerformanceMode: false,
-    frameGenAutoHudLock: true,
-    frameGenEdgeProtection: true,
     imagePreset: 'original',
   },
   {
@@ -155,8 +146,6 @@ export const FILTER_PRESETS: FilterPresetOption[] = [
     frameGenEnabled: false,
     frameGenMultiplier: 2,
     frameGenPerformanceMode: false,
-    frameGenAutoHudLock: true,
-    frameGenEdgeProtection: true,
     imagePreset: 'original',
   },
   {
@@ -172,8 +161,6 @@ export const FILTER_PRESETS: FilterPresetOption[] = [
     frameGenEnabled: true,
     frameGenMultiplier: 2,
     frameGenPerformanceMode: true,
-    frameGenAutoHudLock: true,
-    frameGenEdgeProtection: true,
     imagePreset: 'vivid',
   },
   {
@@ -189,15 +176,13 @@ export const FILTER_PRESETS: FilterPresetOption[] = [
     frameGenEnabled: true,
     frameGenMultiplier: 2,
     frameGenPerformanceMode: false,
-    frameGenAutoHudLock: true,
-    frameGenEdgeProtection: true,
     imagePreset: 'switch2_deep',
   },
 ];
 
 export const DEFAULT_STUDIO_ENHANCEMENTS: StudioEnhancementsConfig = {
   sharpness: 28,
-  dlssPreset: 'dlss5_off_60fps',
+  filterPreset: 'dlss5_off_60fps',
   antiAliasing: 'subtle',
   clarityBoost: 20,
   lowLatencyMode: true,
@@ -561,6 +546,9 @@ export const DEFAULT_HOTKEY_BINDINGS: HotkeyBindings = {
   toggleInspectorSidebar: 'Alt+B',
   toggleFrameGen: 'Alt+G',
   toggleLiveStream: 'Alt+L',
+  sceneGame: 'Alt+1',
+  sceneChat: 'Alt+2',
+  sceneBrb: 'Alt+3',
 };
 
 export const HOTKEY_PRESETS: Array<{
@@ -595,6 +583,9 @@ export const HOTKEY_PRESETS: Array<{
       toggleInspectorSidebar: 'Alt+B',
       toggleFrameGen: 'Alt+G',
       toggleLiveStream: 'Alt+F8',
+      sceneGame: 'Alt+1',
+      sceneChat: 'Alt+2',
+      sceneBrb: 'Alt+3',
     },
   },
   {
@@ -617,6 +608,9 @@ export const HOTKEY_PRESETS: Array<{
       toggleInspectorSidebar: 'Alt+B',
       toggleFrameGen: 'Alt+G',
       toggleLiveStream: 'Shift+F9',
+      sceneGame: 'Alt+1',
+      sceneChat: 'Alt+2',
+      sceneBrb: 'Alt+3',
     },
   },
 ];
@@ -735,6 +729,24 @@ export const HOTKEY_ACTION_LABELS: Array<{
     category: 'studio',
     label: 'Iniciar / Parar Transmissão ao Vivo',
     description: 'Inicia ou encerra o broadcast configurado no Modo Streamer.',
+  },
+  {
+    id: 'sceneGame',
+    category: 'studio',
+    label: 'Cena: Jogo',
+    description: 'Volta ao normal: restaura o áudio do jogo e do microfone como estavam.',
+  },
+  {
+    id: 'sceneChat',
+    category: 'studio',
+    label: 'Cena: Só conversa',
+    description: 'Silencia o som do jogo e mantém o microfone aberto.',
+  },
+  {
+    id: 'sceneBrb',
+    category: 'studio',
+    label: 'Cena: Volto já',
+    description: 'Cobre a imagem com a tela "Volto já" (inclusive na live) e silencia jogo e microfone.',
   },
 ];
 

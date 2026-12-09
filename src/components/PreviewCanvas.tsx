@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FrameInterpolator } from '../utils/frameInterpolator';
+import { FrameGenRenderer } from '../utils/frameGenRenderer';
+import type { LiveEncoderStats } from '../utils/liveEncoder';
+import { classifyLiveHealth } from '../utils/liveDiagnostics';
 import { createLiveAudioMix, type BroadcastStream, type LiveMixSource } from '../utils/liveAudioMix';
 import {
   AlertTriangle,
@@ -36,6 +38,7 @@ import type {
   FrameGenConfig,
   GalleryMediaItem,
   HotkeyBindings,
+  StudioSceneId,
   ImageAdjustmentConfig,
   ImagePresetId,
   MicInputConfig,
@@ -77,7 +80,6 @@ import {
   formatMemoryGb,
   formatScreenShareSourceLabel,
   getRequestedChannelCount,
-  isSameAudioOutputDevice,
   mapPointerToCanvasPercent,
   normalizeAudioCapabilities,
   resolveCanvasDimensions,
@@ -103,9 +105,6 @@ interface PreviewCanvasProps {
   audioDelayMs: number;
   selectedAudioInputId: string;
   audioOutputId: string;
-  shareEnabled: boolean;
-  shareOutputId: string;
-  shareGain: number;
   overlaysHidden: boolean;
   hdrEnabled: boolean;
   hdrSupport: { supported: boolean; label: string };
@@ -140,6 +139,9 @@ interface PreviewCanvasProps {
   broadcastDrawCountRef?: React.MutableRefObject<number>;
   perfMetrics?: SystemPerformanceMetrics;
   perfOverlayVisible?: boolean;
+  liveStats?: LiveEncoderStats | null;
+  activeScene?: StudioSceneId;
+  onSceneChange?: (scene: StudioSceneId) => void;
   telemetrySidebarOpen?: boolean;
   onToggleTelemetrySidebar?: () => void;
   onSignalChange?: (hasSignal: boolean) => void;
@@ -183,9 +185,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   audioDelayMs,
   selectedAudioInputId,
   audioOutputId,
-  shareEnabled,
-  shareOutputId,
-  shareGain,
   overlaysHidden,
   hdrEnabled,
   hdrSupport,
@@ -214,6 +213,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   broadcastDrawCountRef,
   perfMetrics,
   perfOverlayVisible = false,
+  liveStats = null,
+  activeScene = 'game',
+  onSceneChange,
   telemetrySidebarOpen = false,
   onToggleTelemetrySidebar,
   onSignalChange,
@@ -262,7 +264,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const facecamStreamRef = useRef<MediaStream | null>(null);
   const facecamCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const monitorAudioRef = useRef<HTMLAudioElement | null>(null);
-  const shareAudioRef = useRef<HTMLAudioElement | null>(null);
   const videoStreamRef = useRef<MediaStream | null>(null);
   const audioStreamRef = useRef<MediaStream | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -271,12 +272,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const micAnalyserRef = useRef<AnalyserNode | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
-  const shareGainNodeRef = useRef<GainNode | null>(null);
   const delayNodeRef = useRef<DelayNode | null>(null);
   const hdmiLimiterNodeRef = useRef<DynamicsCompressorNode | null>(null);
   const hdmiAnalyserRef = useRef<AnalyserNode | null>(null);
   const destAudioStreamRef = useRef<MediaStream | null>(null);
-  const shareDestStreamRef = useRef<MediaStream | null>(null);
+  const fallbackAudioStreamRef = useRef<MediaStream | null>(null);
   const broadcastDestStreamRef = useRef<MediaStream | null>(null);
   const broadcastAudioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -285,19 +285,26 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const replayInitChunkRef = useRef<Blob | null>(null);
   const replayRollingChunksRef = useRef<Blob[]>([]);
   const replayMimeRef = useRef<string>('video/webm');
-  const prevFrameCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const currFrameCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const capyLogoImgRef = useRef<HTMLImageElement | null>(null);
-  const lastVideoTimeRef = useRef<number>(-1);
-  const lastVideoChangeMsRef = useRef<number>(0);
-  const hasPrevFrameRef = useRef<boolean>(false);
-  const sourceIntervalMsRef = useRef<number>(0);
-  useEffect(() => () => {
-    frameInterpolatorRef.current?.dispose();
-    frameInterpolatorRef.current = null;
+  const sourceCountRef = useRef(0);
+  const sourceCountLastTimeRef = useRef(-1);
+  const [measuredSourceFps, setMeasuredSourceFps] = useState(0);
+  useEffect(() => {
+    if (!perfOverlayVisible) return;
+    let last = performance.now();
+    const id = window.setInterval(() => {
+      const now = performance.now();
+      setMeasuredSourceFps(Math.round((sourceCountRef.current * 1000) / Math.max(1, now - last)));
+      sourceCountRef.current = 0;
+      last = now;
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [perfOverlayVisible]);
+  const frameGenRendererRef = useRef(new FrameGenRenderer());
+  useEffect(() => {
+    const renderer = frameGenRendererRef.current;
+    return () => renderer.dispose();
   }, []);
-  const frameInterpolatorRef = useRef<FrameInterpolator | null>(null);
-  const interpolatorFailedRef = useRef<boolean>(false);
   const hudTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -522,26 +529,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       ? Math.min(1.5, Math.max(0, hdmiGain / 100))
       : 0;
 
-    // Bloqueia reprodução simultânea na Saída 2 se ela apontar para o mesmo fone/caixa da Saída 1
-    const shareBlockedBySameOutput =
-      shareEnabled &&
-      shouldPlayMonitor &&
-      isSameAudioOutputDevice(audioOutputId, shareOutputId);
-    const shouldPlayShare = shareEnabled && hasSignal && !shareBlockedBySameOutput;
-    const targetShareGain = shouldPlayShare
-      ? Math.min(1.5, Math.max(0, shareGain / 100))
-      : 0;
-
     if (gainNodeRef.current && audioCtxRef.current) {
       gainNodeRef.current.gain.setTargetAtTime(
         targetMonitorGain,
-        audioCtxRef.current.currentTime,
-        0.015
-      );
-    }
-    if (shareGainNodeRef.current && audioCtxRef.current) {
-      shareGainNodeRef.current.gain.setTargetAtTime(
-        targetShareGain,
         audioCtxRef.current.currentTime,
         0.015
       );
@@ -565,28 +555,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         monitorAudioRef.current.play().catch(() => undefined);
       }
     }
-    if (shareAudioRef.current) {
-      shareAudioRef.current.muted = !shouldPlayShare;
-      shareAudioRef.current.volume = 1;
-      if (
-        shouldPlayShare &&
-        shareAudioRef.current.srcObject &&
-        shareAudioRef.current.paused
-      ) {
-        shareAudioRef.current.play().catch(() => undefined);
-      }
-    }
     applyAudioElementSink(monitorAudioRef.current, audioOutputId);
-    applyAudioElementSink(shareAudioRef.current, shareOutputId);
   }, [
     hdmiMonitor,
     hdmiMuted,
     hdmiGain,
     audioDelayMs,
     audioOutputId,
-    shareEnabled,
-    shareOutputId,
-    shareGain,
     hasSignal,
     applyAudioElementSink,
   ]);
@@ -597,6 +572,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const telemetryRef = useRef(telemetry);
   const hasSignalRef = useRef(hasSignal);
   const overlaysHiddenRef = useRef(overlaysHidden);
+  const activeSceneRef = useRef(activeScene);
   const effectiveFpsRef = useRef(effectiveFps);
   const deviceStatusRef = useRef(deviceStatus);
   const imageConfigRef = useRef(imageConfig);
@@ -619,6 +595,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   useEffect(() => {
     overlaysHiddenRef.current = overlaysHidden;
+    activeSceneRef.current = activeScene;
   }, [overlaysHidden]);
 
   useEffect(() => {
@@ -824,7 +801,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           screenAudioSourceRef.current?.context === audioCtxRef.current;
         const screenTrack =
           screenStreamRef.current?.getAudioTracks()[0] ??
-          (captureTrack ? undefined : shareDestStreamRef.current?.getAudioTracks()[0]);
+          (captureTrack ? undefined : fallbackAudioStreamRef.current?.getAudioTracks()[0]);
         if (screenTrack && !screenRouted) sources.push({ track: screenTrack, gain: 1 });
         const micTrack = micStreamRef.current?.getAudioTracks()[0];
         if (micTrack && !(captureTrack && micGainNodeRef.current)) {
@@ -895,19 +872,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       audioCtxRef.current = null;
     }
     gainNodeRef.current = null;
-    shareGainNodeRef.current = null;
     delayNodeRef.current = null;
     hdmiLimiterNodeRef.current = null;
     hdmiAnalyserRef.current = null;
     destAudioStreamRef.current = null;
-    shareDestStreamRef.current = null;
+    fallbackAudioStreamRef.current = null;
     broadcastDestStreamRef.current = null;
     broadcastAudioDestRef.current = null;
     if (monitorAudioRef.current) {
       monitorAudioRef.current.srcObject = null;
-    }
-    if (shareAudioRef.current) {
-      shareAudioRef.current.srcObject = null;
     }
     onAudioMeterLevels?.(INITIAL_AUDIO_METER_LEVELS);
   }, [stopMicPipeline, onAudioMeterLevels]);
@@ -1172,9 +1145,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         hdmiAnalyser.smoothingTimeConstant = zeroLatencyActive ? 0.5 : 0.65;
 
         const gain = ctx.createGain();
-        const shareGainNode = ctx.createGain();
         const dest = ctx.createMediaStreamDestination();
-        const shareDest = ctx.createMediaStreamDestination();
         const broadcastDest = ctx.createMediaStreamDestination();
         const captureBroadcastGain = ctx.createGain();
         captureBroadcastGain.gain.value = 1;
@@ -1203,15 +1174,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         }
 
         const shouldPlayMonitor = hdmiMonitor && !hdmiMuted;
-        const shareBlockedBySameOutput =
-          shareEnabled &&
-          shouldPlayMonitor &&
-          isSameAudioOutputDevice(audioOutputId, shareOutputId);
-        const shouldPlayShare = shareEnabled && !shareBlockedBySameOutput;
         gain.gain.value = shouldPlayMonitor ? Math.min(1.5, Math.max(0, hdmiGain / 100)) : 0;
-        shareGainNode.gain.value = shouldPlayShare
-          ? Math.min(1.5, Math.max(0, shareGain / 100))
-          : 0;
 
         let delay: DelayNode | null = null;
         let limiter: DynamicsCompressorNode | null = null;
@@ -1221,8 +1184,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           source.connect(hdmiAnalyser);
           source.connect(gain);
           gain.connect(dest);
-          source.connect(shareGainNode);
-          shareGainNode.connect(shareDest);
           source.connect(captureBroadcastGain);
           captureBroadcastGain.connect(broadcastDest);
         } else {
@@ -1253,20 +1214,16 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           limiter.connect(hdmiAnalyser);
           limiter.connect(gain);
           gain.connect(dest);
-          limiter.connect(shareGainNode);
-          shareGainNode.connect(shareDest);
           limiter.connect(captureBroadcastGain);
           captureBroadcastGain.connect(broadcastDest);
         }
 
         audioCtxRef.current = ctx;
         gainNodeRef.current = gain;
-        shareGainNodeRef.current = shareGainNode;
         delayNodeRef.current = delay;
         hdmiLimiterNodeRef.current = limiter;
         hdmiAnalyserRef.current = hdmiAnalyser;
         destAudioStreamRef.current = dest.stream;
-        shareDestStreamRef.current = shareDest.stream;
         broadcastDestStreamRef.current = broadcastDest.stream;
         broadcastAudioDestRef.current = broadcastDest;
 
@@ -1279,24 +1236,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             await monitorAudioRef.current.play().catch(() => undefined);
           }
         }
-        if (shareAudioRef.current) {
-          shareAudioRef.current.srcObject = shareDest.stream;
-          shareAudioRef.current.muted = !shouldPlayShare;
-          shareAudioRef.current.volume = 1;
-          await applyAudioElementSink(shareAudioRef.current, shareOutputId);
-          if (shouldPlayShare) {
-            await shareAudioRef.current.play().catch(() => undefined);
-          }
-        }
       } catch {
         const shouldPlayMonitor = hdmiMonitor && !hdmiMuted;
-        const shareBlockedBySameOutput =
-          shareEnabled &&
-          shouldPlayMonitor &&
-          isSameAudioOutputDevice(audioOutputId, shareOutputId);
-        const shouldPlayShare = shareEnabled && !shareBlockedBySameOutput;
         destAudioStreamRef.current = aStream;
-        shareDestStreamRef.current = aStream;
+        fallbackAudioStreamRef.current = aStream;
         if (monitorAudioRef.current) {
           monitorAudioRef.current.srcObject = aStream;
           monitorAudioRef.current.muted = !shouldPlayMonitor;
@@ -1304,15 +1247,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           await applyAudioElementSink(monitorAudioRef.current, audioOutputId);
           if (shouldPlayMonitor) {
             await monitorAudioRef.current.play().catch(() => undefined);
-          }
-        }
-        if (shareAudioRef.current) {
-          shareAudioRef.current.srcObject = aStream;
-          shareAudioRef.current.muted = !shouldPlayShare;
-          shareAudioRef.current.volume = Math.min(1, Math.max(0, shareGain / 100));
-          await applyAudioElementSink(shareAudioRef.current, shareOutputId);
-          if (shouldPlayShare) {
-            await shareAudioRef.current.play().catch(() => undefined);
           }
         }
       }
@@ -1333,9 +1267,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       hdmiGain,
       audioDelayMs,
       audioOutputId,
-      shareEnabled,
-      shareOutputId,
-      shareGain,
       applyAudioElementSink,
       onAudioCaptureStatus,
       onAudioCapabilitiesDetected,
@@ -1398,8 +1329,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           micLimiter.connect(micAnalyser);
           if (broadcastAudioDestRef.current) {
             micLimiter.connect(broadcastAudioDestRef.current);
-          } else if (shareGainNodeRef.current) {
-            micLimiter.connect(shareGainNodeRef.current);
           }
           micGainNodeRef.current = micGain;
           micLimiterNodeRef.current = micLimiter;
@@ -2040,99 +1969,25 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           activeCtx.filter = combinedFilter;
         }
 
+        if (vid.currentTime !== sourceCountLastTimeRef.current) {
+          sourceCountLastTimeRef.current = vid.currentTime;
+          sourceCountRef.current += 1;
+        }
         const srcW = vid.videoWidth || w;
         const srcH = vid.videoHeight || h;
         const cropRect = computeCroppedSourceRect(srcW, srcH, cropConfigRef.current);
 
         if (fg.enabled) {
-          if (!prevFrameCanvasRef.current) {
-            prevFrameCanvasRef.current = document.createElement('canvas');
-          }
-          if (!currFrameCanvasRef.current) {
-            currFrameCanvasRef.current = document.createElement('canvas');
-          }
-          const prevC = prevFrameCanvasRef.current;
-          const currC = currFrameCanvasRef.current;
-          if (prevC.width !== w || prevC.height !== h || currC.width !== w || currC.height !== h) {
-            prevC.width = w;
-            prevC.height = h;
-            currC.width = w;
-            currC.height = h;
-            hasPrevFrameRef.current = false;
-            frameInterpolatorRef.current?.dispose();
-            frameInterpolatorRef.current = null;
-          }
-
-          // Interpolador com compensação de movimento (GPU). Se o WebGL2 falhar, usa mistura simples.
-          if (fg.method !== 'temporal_blend' && !frameInterpolatorRef.current && !interpolatorFailedRef.current) {
-            try {
-              frameInterpolatorRef.current = new FrameInterpolator(w, h, fg.motionQuality);
-            } catch {
-              interpolatorFailedRef.current = true;
-            }
-          }
-          const interp = fg.method === 'temporal_blend' ? null : frameInterpolatorRef.current;
-          if (interp) interp.quality = fg.motionQuality;
-
-          const vidTime = vid.currentTime;
-          if (vidTime !== lastVideoTimeRef.current) {
-            const prevCtx = prevC.getContext('2d');
-            const currCtx = currC.getContext('2d');
-            if (prevCtx && currCtx) {
-              if (lastVideoTimeRef.current >= 0) {
-                prevCtx.clearRect(0, 0, w, h);
-                prevCtx.drawImage(currC, 0, 0, w, h);
-                hasPrevFrameRef.current = true;
-                // Intervalo real entre quadros novos da fonte (média suavizada)
-                const gap = timeMs - lastVideoChangeMsRef.current;
-                if (gap > 4 && gap < 250) {
-                  sourceIntervalMsRef.current =
-                    sourceIntervalMsRef.current > 0
-                      ? sourceIntervalMsRef.current * 0.85 + gap * 0.15
-                      : gap;
-                }
-              }
-              currCtx.clearRect(0, 0, w, h);
-              currCtx.drawImage(
-                vid,
-                cropRect.sx,
-                cropRect.sy,
-                cropRect.sw,
-                cropRect.sh,
-                0,
-                0,
-                w,
-                h
-              );
-              interp?.push(currC);
-            }
-            lastVideoTimeRef.current = vidTime;
-            lastVideoChangeMsRef.current = timeMs;
-          }
-
-          // A fonte já entrega (quase) a taxa alvo: não há o que gerar, mostra o quadro real
-          const sourceInterval = sourceIntervalMsRef.current;
-          const targetFps = Math.max(15, effectiveFpsRef.current);
-          const sourceFps = sourceInterval > 0 ? 1000 / sourceInterval : 0;
-          const needsGeneration = hasPrevFrameRef.current && sourceFps > 0 && sourceFps < targetFps * 0.95;
-          if (!needsGeneration) {
-            activeCtx.drawImage(currC, 0, 0, w, h);
-          } else {
-            // Exibe o intervalo [anterior → atual] com um quadro de atraso, na ordem temporal correta
-            const progress = Math.min(
-              1,
-              Math.max(0, (timeMs - lastVideoChangeMsRef.current) / sourceInterval)
-            );
-            if (interp && interp.ready) {
-              interp.render(progress);
-              activeCtx.drawImage(interp.canvas, 0, 0, w, h);
-            } else {
-              activeCtx.drawImage(prevC, 0, 0, w, h);
-              activeCtx.globalAlpha = progress;
-              activeCtx.drawImage(currC, 0, 0, w, h);
-              activeCtx.globalAlpha = 1;
-            }
-          }
+          frameGenRendererRef.current.draw(
+            activeCtx,
+            vid,
+            cropRect,
+            w,
+            h,
+            timeMs,
+            fg,
+            effectiveFpsRef.current
+          );
         } else {
           activeCtx.drawImage(
             vid,
@@ -2258,7 +2113,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           IMAGE_PRESET_OPTIONS.find((p) => p.id === imageConfigRef.current.preset)?.label ??
           'Personalizado';
         const activeFilterLabel =
-          FILTER_PRESETS.find((p) => p.id === enhancementsRef.current.dlssPreset)?.label ??
+          FILTER_PRESETS.find((p) => p.id === enhancementsRef.current.filterPreset)?.label ??
           'VANILLA';
         activeCtx.fillStyle = 'rgba(34, 211, 238, 0.88)';
         activeCtx.font = '500 12px "JetBrains Mono", monospace';
@@ -2268,6 +2123,29 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           lh / 2 + 92
         );
         activeCtx.textAlign = 'left';
+      }
+
+      if (activeSceneRef.current === 'brb') {
+        activeCtx.save();
+        activeCtx.setTransform(1, 0, 0, 1, 0, 0);
+        activeCtx.filter = 'none';
+        const cw = activeCtx.canvas.width;
+        const ch = activeCtx.canvas.height;
+        const bg = activeCtx.createLinearGradient(0, 0, cw, ch);
+        bg.addColorStop(0, '#0B1220');
+        bg.addColorStop(1, '#05070C');
+        activeCtx.fillStyle = bg;
+        activeCtx.fillRect(0, 0, cw, ch);
+        activeCtx.fillStyle = '#F4F4F5';
+        activeCtx.textAlign = 'center';
+        activeCtx.textBaseline = 'middle';
+        activeCtx.font = `700 ${Math.round(ch * 0.1)}px system-ui, sans-serif`;
+        activeCtx.fillText('Volto já', cw / 2, ch / 2);
+        activeCtx.fillStyle = '#A1A1AA';
+        activeCtx.font = `400 ${Math.round(ch * 0.035)}px system-ui, sans-serif`;
+        activeCtx.fillText('Já já a transmissão continua', cw / 2, ch / 2 + ch * 0.09);
+        activeCtx.restore();
+        activeCtx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
       }
 
       if (!overlaysHiddenRef.current) {
@@ -3220,7 +3098,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         className="fixed top-0 left-0 w-2 h-2 opacity-[0.01] pointer-events-none -z-50"
       />
       <audio ref={monitorAudioRef} autoPlay playsInline className="hidden" />
-      <audio ref={shareAudioRef} autoPlay playsInline className="hidden" />
 
       {/* Palco de vídeo edge-to-edge */}
       <div
@@ -3335,6 +3212,35 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                   </span>
                 </>
               )}
+              {measuredSourceFps > 0 && (
+                <>
+                  <span aria-hidden="true" className="text-zinc-600">·</span>
+                  <span title="Quadros novos por segundo recebidos da placa de captura">
+                    fonte {measuredSourceFps} fps
+                  </span>
+                </>
+              )}
+              {isStreamingLive && liveStats && (() => {
+                const health = classifyLiveHealth(liveStats, broadcastTargetFpsRef.current || effectiveFps);
+                return (
+                  <>
+                    <span aria-hidden="true" className="text-zinc-600">·</span>
+                    <span title="Quadros enviados pelo encoder da live">live {liveStats.videoFps} fps</span>
+                    <span className="text-zinc-300">{liveStats.sentKbps} kbps</span>
+                    <span className={liveStats.droppedFrames > 0 ? 'text-amber-300' : 'text-zinc-300'}>
+                      desc. {liveStats.droppedFrames}
+                    </span>
+                    <span className={liveStats.backlogSeconds > 1 ? 'text-rose-300' : 'text-zinc-300'}>
+                      fila {liveStats.backlogSeconds.toFixed(1)}s
+                    </span>
+                    {health.message && (
+                      <span className={health.level === 'bad' ? 'text-rose-300' : 'text-amber-300'}>
+                        {health.message}
+                      </span>
+                    )}
+                  </>
+                );
+              })()}
               {load.level !== 'normal' && (
                 <>
                   <span aria-hidden="true" className="text-zinc-600">·</span>
@@ -3347,6 +3253,39 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             </div>
           );
         })()}
+
+        {/* Cenas: Jogo / Só conversa / Volto já (atalhos Alt+1/2/3) */}
+        {onSceneChange && (
+          <div
+            data-testid="scene-switcher"
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-zinc-950/65 hover:bg-zinc-950/90 backdrop-blur-md border border-white/10 opacity-60 hover:opacity-100 focus-within:opacity-100 transition-opacity"
+          >
+            {(
+              [
+                { id: 'game', label: 'Jogo' },
+                { id: 'chat', label: 'Só conversa' },
+                { id: 'brb', label: 'Volto já' },
+              ] as const
+            ).map((scene) => (
+              <button
+                key={scene.id}
+                type="button"
+                aria-pressed={activeScene === scene.id}
+                data-testid={`scene-${scene.id}`}
+                onClick={() => onSceneChange(scene.id)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                  activeScene === scene.id
+                    ? 'bg-sky-400 text-slate-950'
+                    : 'text-zinc-300 hover:text-white'
+                }`}
+              >
+                {scene.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Controle discreto de volume no canto inferior direito (modo janela) */}
         {!isFullscreen && (
@@ -3429,7 +3368,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             overlaysHidden={overlaysHidden}
             hdmiGain={hdmiGain}
             hdmiMuted={hdmiMuted}
-            activeFilterPreset={enhancements.dlssPreset}
+            activeFilterPreset={enhancements.filterPreset}
             consoleProfiles={consoleProfiles}
             activeConsoleProfileId={activeConsoleProfileId}
             hotkeyBindings={hotkeyBindings}
@@ -3437,7 +3376,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               if (onApplyFilterPreset) {
                 onApplyFilterPreset(presetId);
               } else {
-                onUpdateEnhancements({ dlssPreset: presetId });
+                onUpdateEnhancements({ filterPreset: presetId });
                 const meta = FILTER_PRESETS.find((p) => p.id === presetId);
                 if (meta) {
                   showToast(`Predefinição ativa: ${meta.label}`);

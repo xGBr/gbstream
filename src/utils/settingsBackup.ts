@@ -11,7 +11,6 @@ import type {
   ImageAdjustmentConfig,
   MicInputConfig,
   RecordingConfig,
-  ShareAudioConfig,
   StreamBroadcastConfig,
   StreamerAlertEvent,
   StreamPlatformConfig,
@@ -75,7 +74,6 @@ export interface AudioBackupSection {
   selectedAudioInputId: string;
   selectedAudioOutputId: string;
   micConfig: MicInputConfig;
-  shareConfig: ShareAudioConfig;
   audioQuality: AudioQualityConfig;
   audioLimiterConfig: AudioLimiterConfig;
   audioDelayMs: number;
@@ -192,7 +190,6 @@ export function createSettingsBackupFile(params: {
     settings.audio = {
       ...params.snapshot.audio,
       micConfig: { ...params.snapshot.audio.micConfig },
-      shareConfig: { ...params.snapshot.audio.shareConfig },
       audioQuality: { ...params.snapshot.audio.audioQuality },
       audioLimiterConfig: { ...params.snapshot.audio.audioLimiterConfig },
     };
@@ -294,7 +291,6 @@ function sanitizeAudioSection(raw: unknown): AudioBackupSection | undefined {
   const delayMs = typeof raw.audioDelayMs === 'number' && Number.isFinite(raw.audioDelayMs)
     ? Math.min(500, Math.max(-200, Math.round(raw.audioDelayMs)))
     : DEFAULT_CAPTURE_PROFILE.audioDelayMs;
-  const rawShare = isPlainObject(raw.shareConfig) ? raw.shareConfig : {};
   const audioInputId = typeof raw.selectedAudioInputId === 'string' ? raw.selectedAudioInputId : '';
 
   return {
@@ -310,15 +306,6 @@ function sanitizeAudioSection(raw: unknown): AudioBackupSection | undefined {
     micConfig: isPlainObject(raw.micConfig)
       ? { ...DEFAULT_MIC_CONFIG, ...(raw.micConfig as Partial<MicInputConfig>) }
       : { ...DEFAULT_MIC_CONFIG },
-    shareConfig: {
-      enabled: Boolean(rawShare.enabled),
-      mode: rawShare.mode === 'teamspeak' ? 'teamspeak' : 'stream',
-      outputId: typeof rawShare.outputId === 'string' ? rawShare.outputId : '',
-      gain:
-        typeof rawShare.gain === 'number' && Number.isFinite(rawShare.gain)
-          ? Math.min(150, Math.max(0, Math.round(rawShare.gain)))
-          : 85,
-    },
     audioQuality: isPlainObject(raw.audioQuality)
       ? { ...DEFAULT_AUDIO_QUALITY_CONFIG, ...(raw.audioQuality as Partial<AudioQualityConfig>) }
       : { ...DEFAULT_AUDIO_QUALITY_CONFIG },

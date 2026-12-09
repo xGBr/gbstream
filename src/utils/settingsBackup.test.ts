@@ -66,7 +66,6 @@ function makeSampleSnapshot(): Required<CapiViewSettingsSnapshot> {
       selectedAudioInputId: 'usb-elgato-audio',
       selectedAudioOutputId: 'headset-main',
       micConfig: { ...DEFAULT_MIC_CONFIG, enabled: true, gain: 110 },
-      shareConfig: { enabled: true, mode: 'stream', outputId: 'vb-cable', gain: 92 },
       audioQuality: { ...DEFAULT_AUDIO_QUALITY_CONFIG, zeroLatencyMode: true },
       audioLimiterConfig: { ...DEFAULT_AUDIO_LIMITER_CONFIG, thresholdDb: -3 },
       audioDelayMs: 25,

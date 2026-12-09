@@ -81,3 +81,44 @@ pub fn open_output_folder(path: String) -> Result<(), String> {
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
+
+const RELEASES_URL_PREFIX: &str = "https://github.com/xGBr/gbstream/releases";
+
+fn is_release_url(url: &str) -> bool {
+    url.starts_with(RELEASES_URL_PREFIX) && !url.contains(char::is_whitespace)
+}
+
+/// Abre a página de releases do CapiView no navegador padrão (somente URLs do próprio repositório).
+#[tauri::command]
+pub fn open_release_page(url: String) -> Result<(), String> {
+    let url = url.trim();
+    if !is_release_url(url) {
+        return Err("URL de release inválida.".to_string());
+    }
+    let opener = if cfg!(target_os = "windows") {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(opener)
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod release_url_tests {
+    use super::is_release_url;
+
+    #[test]
+    fn accepts_only_own_repository_releases() {
+        assert!(is_release_url("https://github.com/xGBr/gbstream/releases/latest"));
+        assert!(is_release_url("https://github.com/xGBr/gbstream/releases/tag/v0.1.0-build.5"));
+        assert!(!is_release_url("https://evil.example/releases"));
+        assert!(!is_release_url("https://github.com/other/repo/releases"));
+        assert!(!is_release_url("https://github.com/xGBr/gbstream/releases x"));
+    }
+}

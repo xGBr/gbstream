@@ -1,5 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { probeLiveEncoder, startLiveEncoder } from './utils/liveEncoder';
+import type { LiveEncoderStats } from './utils/liveEncoder';
+import { checkForUpdate, type UpdateInfo } from './utils/updateCheck';
+import { LiveSessionSummary, nextReconnectDelayMs } from './utils/liveDiagnostics';
 import type { BroadcastStream } from './utils/liveAudioMix';
 import { PreviewCanvas } from './components/PreviewCanvas';
 import { StudioInspectorSidebar } from './components/StudioInspectorSidebar';
@@ -53,6 +56,7 @@ import type {
   HotkeyActionId,
   HotkeyBindings,
   HotkeyPresetId,
+  StudioSceneId,
   ImageAdjustmentConfig,
   MicInputConfig,
   NavTab,
@@ -60,7 +64,6 @@ import type {
   RecordingSession,
   ScreenShareDisplaySurface,
   ScreenShareState,
-  ShareAudioConfig,
   StreamBroadcastConfig,
   StreamerAlertEvent,
   StreamerAlertType,
@@ -113,15 +116,18 @@ import {
   isLoopbackAudioInput,
   isVirtualAudioCableDevice,
   matchHotkeyEvent,
+  resolveSceneAudio,
+  type SceneAudioState,
   normalizeAudioCapabilities,
   parseBroadcastResolution,
   pickBestStreamRecorderMimeType,
-  pickPreferredVirtualOutput,
   resolveFilterPresetPatch,
   snapRefreshRateHz,
   upsertStreamerOverlayLayer,
   validateBroadcastTargets,
   validateRecordingConfig,
+  migrateFrameGenConfig,
+  migrateStudioEnhancements,
 } from './utils/studioLogic';
 import type {
   BackupCategoryId,
@@ -139,7 +145,6 @@ const STORAGE_KEYS = {
   micConfig: 'pulsecast.micConfig.v1',
   hdrEnabled: 'pulsecast.hdrEnabled.v1',
   imageConfig: 'pulsecast.imageConfig.v1',
-  shareConfig: 'pulsecast.shareConfig.v1',
   donationGoal: 'pulsecast.donationGoal.v1',
   chatAlertConfig: 'pulsecast.chatAlertConfig.v1',
   streamerAlerts: 'pulsecast.streamerAlerts.v1',
@@ -223,6 +228,8 @@ export default function App() {
     loadSaved<number>(STORAGE_KEYS.hdmiGain, 90)
   );
   const [hdmiMuted, setHdmiMuted] = useState(false);
+  const [activeScene, setActiveScene] = useState<StudioSceneId>('game');
+  const sceneSavedAudioRef = useRef<SceneAudioState>({ hdmiMuted: false, micMuted: false });
   const [hdmiMonitor, setHdmiMonitor] = useState(true);
   const [audioInputs, setAudioInputs] = useState<AudioInputDevice[]>([]);
   const [selectedAudioInputId, setSelectedAudioInputId] = useState<string>(() => {
@@ -243,15 +250,6 @@ export default function App() {
   );
   const [audioOutputStatus, setAudioOutputStatus] = useState<string | null>(null);
   const [isScanningOutputs, setIsScanningOutputs] = useState(false);
-  const [shareConfig, setShareConfig] = useState<ShareAudioConfig>(() => {
-    const saved = loadSaved<Partial<ShareAudioConfig>>(STORAGE_KEYS.shareConfig, {});
-    return {
-      enabled: Boolean(saved.enabled),
-      mode: saved.mode === 'teamspeak' ? 'teamspeak' : 'stream',
-      outputId: saved.outputId ?? '',
-      gain: typeof saved.gain === 'number' ? saved.gain : 85,
-    };
-  });
   const [audioQuality, setAudioQuality] = useState<AudioQualityConfig>(() => ({
     ...DEFAULT_AUDIO_QUALITY_CONFIG,
     ...loadSaved<Partial<AudioQualityConfig>>(STORAGE_KEYS.audioQuality, {}),
@@ -259,7 +257,6 @@ export default function App() {
   const [audioCapabilities, setAudioCapabilities] = useState<AudioHardwareCapabilities>(
     DEFAULT_AUDIO_CAPABILITIES
   );
-  const [isProbingAudioCaps, setIsProbingAudioCaps] = useState(false);
 
   // Modo Streamer: Metas de Doações & Alertas de Chat integrados às sobreposições
   const [donationGoal, setDonationGoal] = useState<DonationGoalConfig>(() =>
@@ -346,13 +343,16 @@ export default function App() {
   const [perfOverlayVisible, setPerfOverlayVisible] = useState<boolean>(() =>
     loadSaved<boolean>(STORAGE_KEYS.perfOverlay, true)
   );
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
+  const [liveStats, setLiveStats] = useState<LiveEncoderStats | null>(null);
+  const liveSummaryRef = useRef(new LiveSessionSummary());
   const [frameGenConfig, setFrameGenConfig] = useState<FrameGenConfig>(() => ({
     ...DEFAULT_FRAME_GEN_CONFIG,
-    ...loadSaved<Partial<FrameGenConfig>>(STORAGE_KEYS.frameGen, {}),
+    ...migrateFrameGenConfig(loadSaved<Partial<FrameGenConfig>>(STORAGE_KEYS.frameGen, {})),
   }));
   const [studioEnhancements, setStudioEnhancements] = useState<StudioEnhancementsConfig>(() => ({
     ...DEFAULT_STUDIO_ENHANCEMENTS,
-    ...loadSaved<Partial<StudioEnhancementsConfig>>(STORAGE_KEYS.studioEnhancements, {}),
+    ...migrateStudioEnhancements(loadSaved<Partial<StudioEnhancementsConfig>>(STORAGE_KEYS.studioEnhancements, {})),
   }));
   const [studioInspectorTab, setStudioInspectorTab] = useState<StudioInspectorTab>('framegen');
 
@@ -415,6 +415,27 @@ export default function App() {
       hotkeyNoticeTimerRef.current = null;
     }, 2400);
   }, []);
+
+  const SCENE_LABELS: Record<StudioSceneId, string> = {
+    game: 'Jogo',
+    chat: 'Só conversa (som do jogo mudo)',
+    brb: 'Volto já (tudo mudo)',
+  };
+  const handleSelectScene = useCallback(
+    (scene: StudioSceneId) => {
+      if (scene === activeScene) return;
+      if (activeScene === 'game') {
+        sceneSavedAudioRef.current = { hdmiMuted, micMuted: micConfig.muted };
+      }
+      const audio = resolveSceneAudio(scene, sceneSavedAudioRef.current);
+      setHdmiMuted(audio.hdmiMuted);
+      setMicConfig((prev) => ({ ...prev, muted: audio.micMuted }));
+      setActiveScene(scene);
+      showHotkeyNotice(`Cena: ${SCENE_LABELS[scene]}`);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeScene, hdmiMuted, micConfig.muted, showHotkeyNotice]
+  );
 
   const handleApplyHotkeyPreset = useCallback(
     (presetId: HotkeyPresetId) => {
@@ -507,7 +528,6 @@ export default function App() {
   usePersistToStorage(STORAGE_KEYS.hotkeyBindings, hotkeyBindings);
   usePersistToStorage(STORAGE_KEYS.hdrEnabled, hdrEnabled);
   usePersistToStorage(STORAGE_KEYS.imageConfig, imageConfig);
-  usePersistToStorage(STORAGE_KEYS.shareConfig, shareConfig);
   usePersistToStorage(STORAGE_KEYS.audioQuality, audioQuality);
   usePersistToStorage(STORAGE_KEYS.donationGoal, donationGoal);
   usePersistToStorage(STORAGE_KEYS.chatAlertConfig, chatAlertConfig);
@@ -711,18 +731,9 @@ export default function App() {
       setSelectedAudioOutputId((prev) =>
         collectedOutputs.some((d) => d.deviceId === prev)
           ? prev
-          : collectedOutputs[0].deviceId
+          : collectedOutputs.find((d) => d.deviceId === 'default')?.deviceId ??
+            collectedOutputs[0].deviceId
       );
-      const preferredVirtual = pickPreferredVirtualOutput(collectedOutputs);
-      setShareConfig((prev) => {
-        if (prev.outputId && collectedOutputs.some((d) => d.deviceId === prev.outputId)) {
-          return prev;
-        }
-        return {
-          ...prev,
-          outputId: preferredVirtual?.deviceId ?? collectedOutputs[0].deviceId,
-        };
-      });
     } catch {
       setAudioOutputStatus('Não foi possível verificar saídas de áudio.');
     } finally {
@@ -730,140 +741,6 @@ export default function App() {
     }
   }, []);
 
-  const probeAudioHardwareCapabilities = useCallback(async () => {
-    setIsProbingAudioCaps(true);
-    try {
-      const tauriInternals = (
-        window as unknown as {
-          __TAURI_INTERNALS__?: { invoke?: <T>(cmd: string) => Promise<T> };
-        }
-      ).__TAURI_INTERNALS__;
-
-      if (tauriInternals?.invoke) {
-        try {
-          const inv = await tauriInternals.invoke<{
-            audio_devices?: Array<{
-              name: string;
-              is_elgato_uac: boolean;
-              sample_rate_hz: number;
-              max_channels?: number;
-              max_sample_rate_hz?: number;
-            }>;
-          }>('list_capture_devices');
-          const nativeAudioInputs = inv?.audio_devices ?? [];
-          if (nativeAudioInputs.length > 0) {
-            const preferredNative =
-              nativeAudioInputs.find((d) => d.is_elgato_uac) ?? nativeAudioInputs[0];
-            setAudioCapabilities(
-              normalizeAudioCapabilities({
-                deviceLabel: preferredNative.name,
-                maxChannels: preferredNative.max_channels ?? 2,
-                activeChannels: preferredNative.max_channels ?? 2,
-                maxSampleRateHz:
-                  preferredNative.max_sample_rate_hz ?? preferredNative.sample_rate_hz,
-                activeSampleRateHz: preferredNative.sample_rate_hz,
-                maxSampleSizeBits: 24,
-                source: 'tauri',
-              })
-            );
-            return;
-          }
-        } catch {
-          // Segue para detecção via navegador
-        }
-      }
-
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setAudioCapabilities(
-          normalizeAudioCapabilities({
-            deviceLabel: 'Navegador sem captura de áudio',
-            maxChannels: 2,
-            activeChannels: 2,
-            maxSampleRateHz: 48000,
-            activeSampleRateHz: 48000,
-            maxSampleSizeBits: 16,
-            source: 'browser',
-          })
-        );
-        return;
-      }
-
-      const targetDevice = audioInputs.find((d) => d.deviceId === selectedAudioInputId);
-      const probeConstraints: MediaTrackConstraints = {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-        channelCount: { ideal: 8 },
-        sampleRate: { ideal: 192000 },
-        sampleSize: { ideal: 24 },
-      };
-
-      let probeStream: MediaStream | null = null;
-      try {
-        probeStream = await navigator.mediaDevices.getUserMedia({
-          video: false,
-          audio: selectedAudioInputId
-            ? { ...probeConstraints, deviceId: { exact: selectedAudioInputId } }
-            : probeConstraints,
-        });
-      } catch {
-        try {
-          probeStream = await navigator.mediaDevices.getUserMedia({
-            video: false,
-            audio: true,
-          });
-        } catch {
-          probeStream = null;
-        }
-      }
-
-      if (probeStream) {
-        try {
-          const track = probeStream.getAudioTracks()[0];
-          const caps =
-            track && typeof track.getCapabilities === 'function'
-              ? (track.getCapabilities() as {
-                  channelCount?: { max?: number };
-                  sampleRate?: { max?: number };
-                  sampleSize?: { max?: number };
-                })
-              : undefined;
-          const settings =
-            track && typeof track.getSettings === 'function'
-              ? track.getSettings()
-              : undefined;
-
-          setAudioCapabilities(
-            normalizeAudioCapabilities({
-              deviceLabel: track?.label || targetDevice?.label || 'Entrada de Áudio Ativa',
-              maxChannels: caps?.channelCount?.max ?? settings?.channelCount ?? 2,
-              activeChannels: settings?.channelCount ?? 2,
-              maxSampleRateHz: caps?.sampleRate?.max ?? settings?.sampleRate ?? 48000,
-              activeSampleRateHz: settings?.sampleRate ?? 48000,
-              maxSampleSizeBits: caps?.sampleSize?.max ?? settings?.sampleSize ?? 24,
-              source: 'browser',
-            })
-          );
-        } finally {
-          probeStream.getTracks().forEach((t) => t.stop());
-        }
-      } else {
-        setAudioCapabilities(
-          normalizeAudioCapabilities({
-            deviceLabel: targetDevice?.label || 'Permissão de áudio não concedida',
-            maxChannels: 2,
-            activeChannels: 2,
-            maxSampleRateHz: 48000,
-            activeSampleRateHz: 48000,
-            maxSampleSizeBits: 16,
-            source: 'browser',
-          })
-        );
-      }
-    } finally {
-      setIsProbingAudioCaps(false);
-    }
-  }, [audioInputs, selectedAudioInputId]);
 
   useEffect(() => {
     scanAudioDevices(false);
@@ -984,24 +861,9 @@ export default function App() {
 
       if (chatAlertConfig.soundAlert) {
         playAlertChime(selectedAudioOutputId);
-        if (
-          shareConfig.enabled &&
-          shareConfig.mode === 'stream' &&
-          shareConfig.outputId &&
-          shareConfig.outputId !== selectedAudioOutputId
-        ) {
-          playAlertChime(shareConfig.outputId);
-        }
       }
     },
-    [
-      chatAlertConfig,
-      playAlertChime,
-      selectedAudioOutputId,
-      shareConfig.enabled,
-      shareConfig.mode,
-      shareConfig.outputId,
-    ]
+    [chatAlertConfig, playAlertChime, selectedAudioOutputId]
   );
 
   const handleTriggerAlert = useCallback(
@@ -1053,12 +915,6 @@ export default function App() {
       });
       return next;
     });
-    setShareConfig((prev) => ({
-      ...prev,
-      enabled: true,
-      mode: 'stream',
-      gain: prev.gain < 70 ? 85 : prev.gain,
-    }));
   }, []);
 
   const handleUpdatePlatform = useCallback(
@@ -1160,6 +1016,10 @@ export default function App() {
   }, [streamPlatforms, streamBroadcastConfig]);
 
   const stopLiveWebRelay = useCallback(() => {
+    const summaryLine = liveSummaryRef.current.describe();
+    if (summaryLine) appendStreamLog('INFO', 'stats', summaryLine);
+    liveSummaryRef.current = new LiveSessionSummary();
+    setLiveStats(null);
     if (streamStatsTimerRef.current !== null) {
       window.clearInterval(streamStatsTimerRef.current);
       streamStatsTimerRef.current = null;
@@ -1194,6 +1054,8 @@ export default function App() {
         if (streamWsRef.current.readyState === WebSocket.OPEN) {
           streamWsRef.current.send(JSON.stringify({ action: 'stop' }));
         }
+        streamWsRef.current.onmessage = null;
+        streamWsRef.current.onerror = null;
         streamWsRef.current.close();
       } catch {
         // ignore
@@ -1294,7 +1156,65 @@ export default function App() {
     }
   }, [buildFullStreamDiagnosticText]);
 
+  const reconnectAttemptRef = useRef(0);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const autoReconnectingRef = useRef(false);
+  const liveStartedAtRef = useRef(0);
+  const toggleLiveRef = useRef<() => Promise<void>>(async () => undefined);
+
+  /** Falha de rede/FFmpeg durante a live: encerra e tenta reconectar sozinho (backoff, até 5 vezes). */
+  const failLiveStream = useCallback(
+    (message: string) => {
+      const invoke = (
+        window as unknown as {
+          __TAURI_INTERNALS__?: { invoke?: (cmd: string) => Promise<unknown> };
+        }
+      ).__TAURI_INTERNALS__?.invoke;
+      stopLiveWebRelay();
+      void invoke?.('stop_multistream')?.catch(() => undefined);
+      setIsStreamingLive(false);
+
+      const ranSeconds = (performance.now() - liveStartedAtRef.current) / 1000;
+      if (ranSeconds > 60) reconnectAttemptRef.current = 0;
+      reconnectAttemptRef.current += 1;
+      const delay = nextReconnectDelayMs(reconnectAttemptRef.current);
+      if (delay === null) {
+        reconnectAttemptRef.current = 0;
+        appendStreamLog('ERROR', 'reconnect', `Reconexão desistiu após várias tentativas: ${message}`);
+        setStreamStatusMessage(null);
+        setStreamError(message);
+        return;
+      }
+      appendStreamLog(
+        'WARN',
+        'reconnect',
+        `Falha (${message}). Tentativa ${reconnectAttemptRef.current} em ${Math.round(delay / 1000)}s.`
+      );
+      setStreamError(null);
+      setStreamStatusMessage(
+        `Conexão perdida: reconectando (tentativa ${reconnectAttemptRef.current}) em ${Math.round(delay / 1000)}s… Clique em Parar para cancelar.`
+      );
+      reconnectTimerRef.current = window.setTimeout(() => {
+        reconnectTimerRef.current = null;
+        autoReconnectingRef.current = true;
+        void toggleLiveRef.current();
+      }, delay);
+    },
+    [stopLiveWebRelay, appendStreamLog]
+  );
+
   const handleToggleLiveStream = useCallback(async () => {
+    const isAutoReconnect = autoReconnectingRef.current;
+    autoReconnectingRef.current = false;
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+      reconnectAttemptRef.current = 0;
+      setStreamStatusMessage('Reconexão cancelada.');
+      return;
+    }
+    if (!isAutoReconnect) reconnectAttemptRef.current = 0;
+    liveStartedAtRef.current = performance.now();
     setStreamError(null);
     setStreamStatusMessage(null);
 
@@ -1417,6 +1337,8 @@ export default function App() {
                 socket: ws,
                 onFatal: abort,
                 onStats: (s) => {
+                  liveSummaryRef.current.add(s);
+                  setLiveStats(s);
                   appendStreamLog(
                     s.backlogSeconds > 1 ? 'WARN' : 'INFO',
                     'stats',
@@ -1533,15 +1455,10 @@ export default function App() {
               } else if (msg.type === 'error') {
                 const errMsg = msg.message || 'Falha durante a transmissão nativa FFmpeg.';
                 appendStreamLog('ERROR', 'ffmpeg', errMsg);
-                stopLiveWebRelay();
-                void tauriInvoke('stop_multistream').catch(() => undefined);
-                setIsStreamingLive(false);
-                setStreamStatusMessage(null);
-                setStreamError(errMsg);
+                failLiveStream(errMsg);
               } else if (msg.type === 'ended') {
-                appendStreamLog('INFO', 'ffmpeg', 'Transmissão encerrada pelo motor FFmpeg (ended).');
-                stopLiveWebRelay();
-                setIsStreamingLive(false);
+                appendStreamLog('WARN', 'ffmpeg', 'Transmissão encerrada pelo motor FFmpeg (ended).');
+                failLiveStream('O motor FFmpeg encerrou a transmissão.');
               }
             } catch {
               // ignore non-JSON frames
@@ -1550,11 +1467,7 @@ export default function App() {
 
           ws.onerror = () => {
             appendStreamLog('ERROR', 'ws', 'Erro na conexão WebSocket local com o motor FFmpeg.');
-            stopLiveWebRelay();
-            void tauriInvoke('stop_multistream').catch(() => undefined);
-            setIsStreamingLive(false);
-            setStreamStatusMessage(null);
-            setStreamError('Falha ao conectar no canal local de vídeo do motor FFmpeg.');
+            failLiveStream('Falha ao conectar no canal local de vídeo do motor FFmpeg.');
           };
         }
 
@@ -1651,12 +1564,24 @@ export default function App() {
   }, [
     isStreamingLive,
     stopLiveWebRelay,
+    failLiveStream,
     streamPlatforms,
     streamBroadcastConfig,
     recordingConfig,
     captureProfile.audioDelayMs,
     ffmpegAvailable,
   ]);
+
+  useEffect(() => {
+    toggleLiveRef.current = handleToggleLiveStream;
+  }, [handleToggleLiveStream]);
+
+  useEffect(
+    () => () => {
+      if (reconnectTimerRef.current !== null) window.clearTimeout(reconnectTimerRef.current);
+    },
+    []
+  );
 
   const handleToggleTwitchChat = useCallback(() => {
     if (twitchChatConnected) {
@@ -1868,7 +1793,7 @@ export default function App() {
         ...target.captureProfile,
       }));
       setImageConfig({ ...target.imageConfig });
-      setFrameGenConfig({ ...target.frameGenConfig });
+      setFrameGenConfig({ ...DEFAULT_FRAME_GEN_CONFIG, ...migrateFrameGenConfig(target.frameGenConfig) });
       setCropConfig({ ...target.cropConfig });
       setFitMode(target.fitMode);
       if (hdrSupport.supported) {
@@ -2127,6 +2052,15 @@ export default function App() {
             return { ...prev, enabled: next };
           });
           break;
+        case 'sceneGame':
+          handleSelectScene('game');
+          break;
+        case 'sceneChat':
+          handleSelectScene('chat');
+          break;
+        case 'sceneBrb':
+          handleSelectScene('brb');
+          break;
         case 'toggleLiveStream':
           void handleToggleLiveStream();
           showHotkeyNotice(
@@ -2147,11 +2081,39 @@ export default function App() {
     handleToggleRecording,
     handleToggleOverlays,
     handleToggleLiveStream,
+    handleSelectScene,
     overlaysHidden,
     isRecording,
     isStreamingLive,
     showHotkeyNotice,
   ]);
+
+  // Aviso de nova versão: só no app instalado (build numerado pelo workflow de release)
+  useEffect(() => {
+    const build = Number(
+      (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_BUILD_NUMBER
+    );
+    if (!isTauriEnv || !Number.isFinite(build) || build <= 0) return;
+    let cancelled = false;
+    checkForUpdate(build)
+      .then((info) => {
+        if (!cancelled && info) setAvailableUpdate(info);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [isTauriEnv]);
+
+  const handleOpenUpdate = useCallback(() => {
+    if (!availableUpdate) return;
+    const invoke = (
+      window as unknown as {
+        __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+      }
+    ).__TAURI_INTERNALS__?.invoke;
+    void invoke?.('open_release_page', { url: availableUpdate.url })?.catch(() => undefined);
+  }, [availableUpdate]);
 
   const handleSelectTab = useCallback((tab: NavTab) => {
     setAppError(null);
@@ -2227,7 +2189,6 @@ export default function App() {
         selectedAudioInputId,
         selectedAudioOutputId,
         micConfig,
-        shareConfig,
         audioQuality,
         audioLimiterConfig,
         audioDelayMs: captureProfile.audioDelayMs,
@@ -2263,7 +2224,6 @@ export default function App() {
     selectedAudioInputId,
     selectedAudioOutputId,
     micConfig,
-    shareConfig,
     audioQuality,
     audioLimiterConfig,
     captureProfile,
@@ -2298,7 +2258,6 @@ export default function App() {
       [STORAGE_KEYS.hotkeyBindings, hotkeyBindings],
       [STORAGE_KEYS.hdrEnabled, hdrEnabled],
       [STORAGE_KEYS.imageConfig, imageConfig],
-      [STORAGE_KEYS.shareConfig, shareConfig],
       [STORAGE_KEYS.audioQuality, audioQuality],
       [STORAGE_KEYS.donationGoal, donationGoal],
       [STORAGE_KEYS.chatAlertConfig, chatAlertConfig],
@@ -2337,7 +2296,6 @@ export default function App() {
     hotkeyBindings,
     hdrEnabled,
     imageConfig,
-    shareConfig,
     audioQuality,
     donationGoal,
     chatAlertConfig,
@@ -2374,7 +2332,6 @@ export default function App() {
         setSelectedAudioInputId(settings.audio.selectedAudioInputId);
         setSelectedAudioOutputId(settings.audio.selectedAudioOutputId);
         setMicConfig(settings.audio.micConfig);
-        setShareConfig(settings.audio.shareConfig);
         setAudioQuality(settings.audio.audioQuality);
         setAudioLimiterConfig(settings.audio.audioLimiterConfig);
         setCaptureProfile((prev) => ({
@@ -2394,8 +2351,8 @@ export default function App() {
         setFitMode(settings.studio.fitMode);
         setHdrEnabled(settings.studio.hdrEnabled);
         setImageConfig(settings.studio.imageConfig);
-        setFrameGenConfig(settings.studio.frameGenConfig);
-        setStudioEnhancements(settings.studio.studioEnhancements);
+        setFrameGenConfig({ ...DEFAULT_FRAME_GEN_CONFIG, ...migrateFrameGenConfig(settings.studio.frameGenConfig) });
+        setStudioEnhancements({ ...DEFAULT_STUDIO_ENHANCEMENTS, ...migrateStudioEnhancements(settings.studio.studioEnhancements) });
         setConsoleProfiles(settings.studio.consoleProfiles);
         setActiveConsoleProfileId(settings.studio.activeConsoleProfileId);
         setCropConfig(settings.studio.cropConfig);
@@ -2445,6 +2402,30 @@ export default function App() {
         galleryCount={galleryItems.length}
       />
 
+      {availableUpdate && (
+        <div
+          role="status"
+          data-testid="update-banner"
+          className="fixed bottom-4 right-4 z-50 flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#0E131C]/95 border border-sky-400/40 text-xs text-sky-100 shadow-lg backdrop-blur-md"
+        >
+          <span>Nova versão disponível ({availableUpdate.tag})</span>
+          <button
+            type="button"
+            onClick={handleOpenUpdate}
+            className="px-2.5 py-1 rounded-md bg-sky-400 text-slate-950 font-semibold cursor-pointer"
+          >
+            Baixar
+          </button>
+          <button
+            type="button"
+            aria-label="Dispensar aviso de atualização"
+            onClick={() => setAvailableUpdate(null)}
+            className="text-sky-200/70 hover:text-white cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       {hotkeyNotice && (
         <div
           role="status"
@@ -2497,9 +2478,6 @@ export default function App() {
               audioDelayMs={captureProfile.audioDelayMs}
               selectedAudioInputId={selectedAudioInputId}
               audioOutputId={selectedAudioOutputId}
-              shareEnabled={shareConfig.enabled}
-              shareOutputId={shareConfig.outputId}
-              shareGain={shareConfig.gain}
               overlaysHidden={overlaysHidden}
               hdrEnabled={hdrEnabled}
               hdrSupport={hdrSupport}
@@ -2512,6 +2490,9 @@ export default function App() {
               broadcastDrawCountRef={broadcastDrawCountRef}
               perfMetrics={perfMetrics}
               perfOverlayVisible={perfOverlayVisible}
+              liveStats={liveStats}
+              activeScene={activeScene}
+              onSceneChange={handleSelectScene}
               telemetrySidebarOpen={telemetrySidebarOpen}
               onToggleTelemetrySidebar={() => setTelemetrySidebarOpen((v) => !v)}
               onChangeFitMode={setFitMode}
@@ -2578,7 +2559,7 @@ export default function App() {
                 setStudioEnhancements((prev) => ({
                   ...prev,
                   sharpness: DEFAULT_STUDIO_ENHANCEMENTS.sharpness,
-                  dlssPreset: DEFAULT_STUDIO_ENHANCEMENTS.dlssPreset,
+                  filterPreset: DEFAULT_STUDIO_ENHANCEMENTS.filterPreset,
                   antiAliasing: DEFAULT_STUDIO_ENHANCEMENTS.antiAliasing,
                   clarityBoost: DEFAULT_STUDIO_ENHANCEMENTS.clarityBoost,
                   lowLatencyMode: DEFAULT_STUDIO_ENHANCEMENTS.lowLatencyMode,
@@ -2600,22 +2581,11 @@ export default function App() {
               hdmiMuted={hdmiMuted}
               hdmiMonitor={hdmiMonitor}
               audioDelayMs={captureProfile.audioDelayMs}
-              shareConfig={shareConfig}
               onChangeHdmiGain={setHdmiGain}
               onToggleHdmiMute={() => setHdmiMuted((v) => !v)}
               onToggleHdmiMonitor={() => setHdmiMonitor((v) => !v)}
               onChangeAudioDelay={(ms) =>
                 setCaptureProfile((prev) => ({ ...prev, audioDelayMs: ms }))
-              }
-              onToggleShareEnabled={() =>
-                setShareConfig((prev) => ({ ...prev, enabled: !prev.enabled }))
-              }
-              onChangeShareMode={(mode) =>
-                setShareConfig((prev) => ({
-                  ...prev,
-                  mode,
-                  gain: mode === 'stream' && prev.gain < 70 ? 85 : prev.gain,
-                }))
               }
               onOpenFullAudioSettings={() => setActiveTab('audio')}
               micConfig={micConfig}
@@ -2701,7 +2671,7 @@ export default function App() {
             donationGoal={donationGoal}
             chatAlertConfig={chatAlertConfig}
             alerts={streamerAlerts}
-            shareConfig={shareConfig}
+            selectedAudioOutputId={selectedAudioOutputId}
             audioOutputs={audioOutputs}
             onUpdateDonationGoal={(patch) =>
               setDonationGoal((prev) => ({ ...prev, ...patch }))
@@ -2843,7 +2813,6 @@ export default function App() {
 
         {activeTab === 'audio' && (
           <AudioSettingsView
-            hasCaptureSignal={hasCaptureSignal}
             hdmiGain={hdmiGain}
             hdmiMuted={hdmiMuted}
             hdmiMonitor={hdmiMonitor}
@@ -2857,17 +2826,11 @@ export default function App() {
             selectedAudioOutputId={selectedAudioOutputId}
             audioOutputStatus={audioOutputStatus}
             isScanningOutputs={isScanningOutputs}
-            shareConfig={shareConfig}
             audioQuality={audioQuality}
-            audioCapabilities={audioCapabilities}
-            isProbingAudioCaps={isProbingAudioCaps}
             recordingFormat={recordingConfig.format}
+            audioMeterLevels={audioMeterLevels}
             onUpdateAudioQuality={(patch) =>
               setAudioQuality((prev) => ({ ...prev, ...patch }))
-            }
-            onProbeAudioCapabilities={probeAudioHardwareCapabilities}
-            onResetAudioQuality={() =>
-              setAudioQuality({ ...DEFAULT_AUDIO_QUALITY_CONFIG })
             }
             onSwitchRecordingToMkv={() =>
               setRecordingConfig((prev) => ({ ...prev, format: 'mkv' }))
@@ -2884,40 +2847,6 @@ export default function App() {
             }
             onSelectAudioOutput={setSelectedAudioOutputId}
             onVerifyAudioOutputs={() => scanAudioDevices(true)}
-            onToggleShareEnabled={() =>
-              setShareConfig((prev) => ({ ...prev, enabled: !prev.enabled }))
-            }
-            onChangeShareMode={(mode) =>
-              setShareConfig((prev) => ({
-                ...prev,
-                mode,
-                gain: mode === 'stream' && prev.gain < 70 ? 85 : prev.gain,
-              }))
-            }
-            onSelectShareOutput={(outputId) =>
-              setShareConfig((prev) => ({ ...prev, outputId }))
-            }
-            onChangeShareGain={(gain) =>
-              setShareConfig((prev) => ({ ...prev, gain }))
-            }
-            onResetCaptureAudio={() => {
-              setHdmiGain(90);
-              setHdmiMuted(false);
-              setHdmiMonitor(true);
-              const preferredIn = audioInputs.find((d) => d.isElgato);
-              setSelectedAudioInputId(preferredIn?.deviceId ?? '');
-            }}
-            onResetMicConfig={() => setMicConfig({ ...DEFAULT_MIC_CONFIG })}
-            onResetPrimaryOutput={() => setSelectedAudioOutputId('default')}
-            onResetShareOutput={() => {
-              const preferredVirtual = pickPreferredVirtualOutput(audioOutputs);
-              setShareConfig({
-                enabled: false,
-                mode: 'stream',
-                outputId: preferredVirtual?.deviceId ?? audioOutputs[0]?.deviceId ?? 'default',
-                gain: 85,
-              });
-            }}
             onResetAllAudio={() => {
               setHdmiGain(90);
               setHdmiMuted(false);
@@ -2926,25 +2855,9 @@ export default function App() {
               setSelectedAudioInputId(preferredIn?.deviceId ?? '');
               setMicConfig({ ...DEFAULT_MIC_CONFIG });
               setSelectedAudioOutputId('default');
-              const preferredVirtual = pickPreferredVirtualOutput(audioOutputs);
-              setShareConfig({
-                enabled: false,
-                mode: 'stream',
-                outputId: preferredVirtual?.deviceId ?? audioOutputs[0]?.deviceId ?? 'default',
-                gain: 85,
-              });
               setCaptureProfile((prev) => ({ ...prev, audioDelayMs: 0 }));
               setAudioQuality({ ...DEFAULT_AUDIO_QUALITY_CONFIG });
-              setAudioLimiterConfig({ ...DEFAULT_AUDIO_LIMITER_CONFIG });
             }}
-            audioLimiterConfig={audioLimiterConfig}
-            audioMeterLevels={audioMeterLevels}
-            onUpdateAudioLimiter={(patch) =>
-              setAudioLimiterConfig((prev) => ({ ...prev, ...patch }))
-            }
-            onResetAudioLimiter={() =>
-              setAudioLimiterConfig({ ...DEFAULT_AUDIO_LIMITER_CONFIG })
-            }
           />
         )}
 
