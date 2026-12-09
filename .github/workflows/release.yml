@@ -82,6 +82,8 @@ jobs:
           Write-Host "FFmpeg embutido com sucesso: $((Get-Item 'src-tauri/resources/ffmpeg.exe').Length) bytes"
 
       - name: Compilar frontend e gerar instaladores (.exe e .msi)
+        env:
+          VITE_BUILD_NUMBER: ${{ github.run_number }}
         run: npx tauri build --target x86_64-pc-windows-msvc
 
       - name: Enviar instaladores como Artifact

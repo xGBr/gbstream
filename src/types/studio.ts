@@ -374,7 +374,13 @@ export type HotkeyActionId =
   | 'toggleOverlays'
   | 'toggleInspectorSidebar'
   | 'toggleFrameGen'
-  | 'toggleLiveStream';
+  | 'toggleLiveStream'
+  | 'sceneGame'
+  | 'sceneChat'
+  | 'sceneBrb';
+
+/** Cena ativa: jogo normal, só conversa (som do jogo mudo) ou "volto já" (tela coberta e tudo mudo). */
+export type StudioSceneId = 'game' | 'chat' | 'brb';
 
 export type HotkeyBindings = Record<HotkeyActionId, string>;
 

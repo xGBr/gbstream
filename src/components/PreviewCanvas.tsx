@@ -38,6 +38,7 @@ import type {
   FrameGenConfig,
   GalleryMediaItem,
   HotkeyBindings,
+  StudioSceneId,
   ImageAdjustmentConfig,
   ImagePresetId,
   MicInputConfig,
@@ -143,6 +144,8 @@ interface PreviewCanvasProps {
   perfMetrics?: SystemPerformanceMetrics;
   perfOverlayVisible?: boolean;
   liveStats?: LiveEncoderStats | null;
+  activeScene?: StudioSceneId;
+  onSceneChange?: (scene: StudioSceneId) => void;
   telemetrySidebarOpen?: boolean;
   onToggleTelemetrySidebar?: () => void;
   onSignalChange?: (hasSignal: boolean) => void;
@@ -218,6 +221,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   perfMetrics,
   perfOverlayVisible = false,
   liveStats = null,
+  activeScene = 'game',
+  onSceneChange,
   telemetrySidebarOpen = false,
   onToggleTelemetrySidebar,
   onSignalChange,
@@ -608,6 +613,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const telemetryRef = useRef(telemetry);
   const hasSignalRef = useRef(hasSignal);
   const overlaysHiddenRef = useRef(overlaysHidden);
+  const activeSceneRef = useRef(activeScene);
   const effectiveFpsRef = useRef(effectiveFps);
   const deviceStatusRef = useRef(deviceStatus);
   const imageConfigRef = useRef(imageConfig);
@@ -630,6 +636,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   useEffect(() => {
     overlaysHiddenRef.current = overlaysHidden;
+    activeSceneRef.current = activeScene;
   }, [overlaysHidden]);
 
   useEffect(() => {
@@ -2207,6 +2214,29 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         activeCtx.textAlign = 'left';
       }
 
+      if (activeSceneRef.current === 'brb') {
+        activeCtx.save();
+        activeCtx.setTransform(1, 0, 0, 1, 0, 0);
+        activeCtx.filter = 'none';
+        const cw = activeCtx.canvas.width;
+        const ch = activeCtx.canvas.height;
+        const bg = activeCtx.createLinearGradient(0, 0, cw, ch);
+        bg.addColorStop(0, '#0B1220');
+        bg.addColorStop(1, '#05070C');
+        activeCtx.fillStyle = bg;
+        activeCtx.fillRect(0, 0, cw, ch);
+        activeCtx.fillStyle = '#F4F4F5';
+        activeCtx.textAlign = 'center';
+        activeCtx.textBaseline = 'middle';
+        activeCtx.font = `700 ${Math.round(ch * 0.1)}px system-ui, sans-serif`;
+        activeCtx.fillText('Volto já', cw / 2, ch / 2);
+        activeCtx.fillStyle = '#A1A1AA';
+        activeCtx.font = `400 ${Math.round(ch * 0.035)}px system-ui, sans-serif`;
+        activeCtx.fillText('Já já a transmissão continua', cw / 2, ch / 2 + ch * 0.09);
+        activeCtx.restore();
+        activeCtx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+      }
+
       if (!overlaysHiddenRef.current) {
         const visibleOverlays =
           hasActiveBroadcastCanvas && !includeOverlaysInLiveRef.current ? [] : overlaysRef.current;
@@ -3313,6 +3343,39 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             </div>
           );
         })()}
+
+        {/* Cenas: Jogo / Só conversa / Volto já (atalhos Alt+1/2/3) */}
+        {onSceneChange && (
+          <div
+            data-testid="scene-switcher"
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-zinc-950/65 hover:bg-zinc-950/90 backdrop-blur-md border border-white/10 opacity-60 hover:opacity-100 focus-within:opacity-100 transition-opacity"
+          >
+            {(
+              [
+                { id: 'game', label: 'Jogo' },
+                { id: 'chat', label: 'Só conversa' },
+                { id: 'brb', label: 'Volto já' },
+              ] as const
+            ).map((scene) => (
+              <button
+                key={scene.id}
+                type="button"
+                aria-pressed={activeScene === scene.id}
+                data-testid={`scene-${scene.id}`}
+                onClick={() => onSceneChange(scene.id)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                  activeScene === scene.id
+                    ? 'bg-sky-400 text-slate-950'
+                    : 'text-zinc-300 hover:text-white'
+                }`}
+              >
+                {scene.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Controle discreto de volume no canto inferior direito (modo janela) */}
         {!isFullscreen && (

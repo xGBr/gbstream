@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { probeLiveEncoder, startLiveEncoder } from './utils/liveEncoder';
 import type { LiveEncoderStats } from './utils/liveEncoder';
+import { checkForUpdate, type UpdateInfo } from './utils/updateCheck';
 import { LiveSessionSummary, nextReconnectDelayMs } from './utils/liveDiagnostics';
 import type { BroadcastStream } from './utils/liveAudioMix';
 import { PreviewCanvas } from './components/PreviewCanvas';
@@ -55,6 +56,7 @@ import type {
   HotkeyActionId,
   HotkeyBindings,
   HotkeyPresetId,
+  StudioSceneId,
   ImageAdjustmentConfig,
   MicInputConfig,
   NavTab,
@@ -115,6 +117,8 @@ import {
   isLoopbackAudioInput,
   isVirtualAudioCableDevice,
   matchHotkeyEvent,
+  resolveSceneAudio,
+  type SceneAudioState,
   normalizeAudioCapabilities,
   parseBroadcastResolution,
   pickBestStreamRecorderMimeType,
@@ -227,6 +231,8 @@ export default function App() {
     loadSaved<number>(STORAGE_KEYS.hdmiGain, 90)
   );
   const [hdmiMuted, setHdmiMuted] = useState(false);
+  const [activeScene, setActiveScene] = useState<StudioSceneId>('game');
+  const sceneSavedAudioRef = useRef<SceneAudioState>({ hdmiMuted: false, micMuted: false });
   const [hdmiMonitor, setHdmiMonitor] = useState(true);
   const [audioInputs, setAudioInputs] = useState<AudioInputDevice[]>([]);
   const [selectedAudioInputId, setSelectedAudioInputId] = useState<string>(() => {
@@ -350,6 +356,7 @@ export default function App() {
   const [perfOverlayVisible, setPerfOverlayVisible] = useState<boolean>(() =>
     loadSaved<boolean>(STORAGE_KEYS.perfOverlay, true)
   );
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
   const [liveStats, setLiveStats] = useState<LiveEncoderStats | null>(null);
   const liveSummaryRef = useRef(new LiveSessionSummary());
   const [frameGenConfig, setFrameGenConfig] = useState<FrameGenConfig>(() => ({
@@ -421,6 +428,27 @@ export default function App() {
       hotkeyNoticeTimerRef.current = null;
     }, 2400);
   }, []);
+
+  const SCENE_LABELS: Record<StudioSceneId, string> = {
+    game: 'Jogo',
+    chat: 'Só conversa (som do jogo mudo)',
+    brb: 'Volto já (tudo mudo)',
+  };
+  const handleSelectScene = useCallback(
+    (scene: StudioSceneId) => {
+      if (scene === activeScene) return;
+      if (activeScene === 'game') {
+        sceneSavedAudioRef.current = { hdmiMuted, micMuted: micConfig.muted };
+      }
+      const audio = resolveSceneAudio(scene, sceneSavedAudioRef.current);
+      setHdmiMuted(audio.hdmiMuted);
+      setMicConfig((prev) => ({ ...prev, muted: audio.micMuted }));
+      setActiveScene(scene);
+      showHotkeyNotice(`Cena: ${SCENE_LABELS[scene]}`);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeScene, hdmiMuted, micConfig.muted, showHotkeyNotice]
+  );
 
   const handleApplyHotkeyPreset = useCallback(
     (presetId: HotkeyPresetId) => {
@@ -2202,6 +2230,15 @@ export default function App() {
             return { ...prev, enabled: next };
           });
           break;
+        case 'sceneGame':
+          handleSelectScene('game');
+          break;
+        case 'sceneChat':
+          handleSelectScene('chat');
+          break;
+        case 'sceneBrb':
+          handleSelectScene('brb');
+          break;
         case 'toggleLiveStream':
           void handleToggleLiveStream();
           showHotkeyNotice(
@@ -2222,11 +2259,39 @@ export default function App() {
     handleToggleRecording,
     handleToggleOverlays,
     handleToggleLiveStream,
+    handleSelectScene,
     overlaysHidden,
     isRecording,
     isStreamingLive,
     showHotkeyNotice,
   ]);
+
+  // Aviso de nova versão: só no app instalado (build numerado pelo workflow de release)
+  useEffect(() => {
+    const build = Number(
+      (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_BUILD_NUMBER
+    );
+    if (!isTauriEnv || !Number.isFinite(build) || build <= 0) return;
+    let cancelled = false;
+    checkForUpdate(build)
+      .then((info) => {
+        if (!cancelled && info) setAvailableUpdate(info);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [isTauriEnv]);
+
+  const handleOpenUpdate = useCallback(() => {
+    if (!availableUpdate) return;
+    const invoke = (
+      window as unknown as {
+        __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+      }
+    ).__TAURI_INTERNALS__?.invoke;
+    void invoke?.('open_release_page', { url: availableUpdate.url })?.catch(() => undefined);
+  }, [availableUpdate]);
 
   const handleSelectTab = useCallback((tab: NavTab) => {
     setAppError(null);
@@ -2520,6 +2585,30 @@ export default function App() {
         galleryCount={galleryItems.length}
       />
 
+      {availableUpdate && (
+        <div
+          role="status"
+          data-testid="update-banner"
+          className="fixed bottom-4 right-4 z-50 flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#0E131C]/95 border border-sky-400/40 text-xs text-sky-100 shadow-lg backdrop-blur-md"
+        >
+          <span>Nova versão disponível ({availableUpdate.tag})</span>
+          <button
+            type="button"
+            onClick={handleOpenUpdate}
+            className="px-2.5 py-1 rounded-md bg-sky-400 text-slate-950 font-semibold cursor-pointer"
+          >
+            Baixar
+          </button>
+          <button
+            type="button"
+            aria-label="Dispensar aviso de atualização"
+            onClick={() => setAvailableUpdate(null)}
+            className="text-sky-200/70 hover:text-white cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       {hotkeyNotice && (
         <div
           role="status"
@@ -2588,6 +2677,8 @@ export default function App() {
               perfMetrics={perfMetrics}
               perfOverlayVisible={perfOverlayVisible}
               liveStats={liveStats}
+              activeScene={activeScene}
+              onSceneChange={handleSelectScene}
               telemetrySidebarOpen={telemetrySidebarOpen}
               onToggleTelemetrySidebar={() => setTelemetrySidebarOpen((v) => !v)}
               onChangeFitMode={setFitMode}

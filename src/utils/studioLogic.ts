@@ -13,6 +13,7 @@ import type {
   FrameGenConfig,
   HotkeyActionId,
   HotkeyBindings,
+  StudioSceneId,
   ImageAdjustmentConfig,
   RecordingConfig,
   RecordingFormat,
@@ -1670,4 +1671,16 @@ export function migrateFrameGenConfig(
   } = (raw ?? {}) as Partial<FrameGenConfig> & Record<string, unknown>;
   if (motionSource === 'zero_motion' && rest.method === 'optical_flow_gpu') rest.method = 'temporal_blend';
   return rest;
+}
+
+export interface SceneAudioState {
+  hdmiMuted: boolean;
+  micMuted: boolean;
+}
+
+/** Áudio que cada cena impõe; a cena "Jogo" devolve o estado guardado antes de sair dela. */
+export function resolveSceneAudio(scene: StudioSceneId, saved: SceneAudioState): SceneAudioState {
+  if (scene === 'chat') return { hdmiMuted: true, micMuted: false };
+  if (scene === 'brb') return { hdmiMuted: true, micMuted: true };
+  return { ...saved };
 }

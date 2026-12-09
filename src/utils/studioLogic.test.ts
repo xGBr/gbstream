@@ -58,6 +58,7 @@ import {
   renameGalleryFileName,
   resolveCanvasDimensions,
   resolveFilterPresetPatch,
+  resolveSceneAudio,
   resolveOverlayTokens,
   resolvePreferredCaptureDeviceId,
   resolveSafeCaptureAudioInput,
@@ -718,12 +719,12 @@ test('hotkey formatting, matching, presets, and conflict detection work cleanly'
   );
   assert.equal(conflict, 'toggleRecording');
 
-  // Every market preset must have 15 unique conflict-free bindings and be detected accurately
+  // Every market preset must have 18 unique conflict-free bindings and be detected accurately
   for (const preset of HOTKEY_PRESETS) {
     const entries = Object.entries(preset.bindings);
-    assert.equal(entries.length, 15, `Preset ${preset.id} should define all 15 actions`);
+    assert.equal(entries.length, 18, `Preset ${preset.id} should define all 18 actions`);
     const uniqueBindings = new Set(entries.map(([, v]) => v.toLowerCase()));
-    assert.equal(uniqueBindings.size, 15, `Preset ${preset.id} must have zero duplicate hotkeys`);
+    assert.equal(uniqueBindings.size, 18, `Preset ${preset.id} must have zero duplicate hotkeys`);
     assert.equal(detectActiveHotkeyPreset(preset.bindings, HOTKEY_PRESETS), preset.id);
   }
 
@@ -1122,4 +1123,11 @@ test('migrateFrameGenConfig remove opções extintas e converte Zero Motion', ()
   assert.equal(migrated.multiplier, 3);
   assert.equal('strictPacing' in migrated, false);
   assert.equal('motionSource' in migrated, false);
+});
+
+test('resolveSceneAudio aplica o áudio de cada cena e restaura no Jogo', () => {
+  const saved = { hdmiMuted: false, micMuted: true };
+  assert.deepEqual(resolveSceneAudio('chat', saved), { hdmiMuted: true, micMuted: false });
+  assert.deepEqual(resolveSceneAudio('brb', saved), { hdmiMuted: true, micMuted: true });
+  assert.deepEqual(resolveSceneAudio('game', saved), saved);
 });
