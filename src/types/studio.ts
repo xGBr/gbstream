@@ -24,21 +24,14 @@ export type FrameGenMethod =
   | 'optical_flow_gpu'
   | 'external_lossless';
 
-export type FrameGenMotionSource = 'zero_motion' | 'optical_flow';
-
 export type FrameGenMultiplier = 2 | 3 | 4;
 
 export interface FrameGenConfig {
   enabled: boolean;
   method: FrameGenMethod;
-  motionSource: FrameGenMotionSource;
   multiplier: FrameGenMultiplier;
   performanceMode: boolean;
-  strictPacing: boolean;
   adaptiveMultiplier: boolean;
-  framePacingRepair: boolean;
-  autoHudLock: boolean;
-  edgeProtection: boolean;
   motionQuality: 'low' | 'medium' | 'high';
 }
 
@@ -64,15 +57,12 @@ export interface FilterPresetOption {
   frameGenEnabled: boolean;
   frameGenMultiplier: FrameGenMultiplier;
   frameGenPerformanceMode: boolean;
-  frameGenAutoHudLock: boolean;
-  frameGenEdgeProtection: boolean;
   imagePreset: Exclude<ImagePresetId, 'custom'>;
 }
 
 export interface StudioEnhancementsConfig {
   sharpness: number;
-  /** Nome do campo mantido por compatibilidade com configurações já salvas. */
-  dlssPreset: FilterPresetId;
+  filterPreset: FilterPresetId;
   antiAliasing: AntiAliasingLevel;
   clarityBoost: number;
   lowLatencyMode: boolean;

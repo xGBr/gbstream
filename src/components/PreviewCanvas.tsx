@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FrameInterpolator } from '../utils/frameInterpolator';
+import type { LiveEncoderStats } from '../utils/liveEncoder';
+import { classifyLiveHealth } from '../utils/liveDiagnostics';
 import { createLiveAudioMix, type BroadcastStream, type LiveMixSource } from '../utils/liveAudioMix';
 import {
   AlertTriangle,
@@ -140,6 +142,7 @@ interface PreviewCanvasProps {
   broadcastDrawCountRef?: React.MutableRefObject<number>;
   perfMetrics?: SystemPerformanceMetrics;
   perfOverlayVisible?: boolean;
+  liveStats?: LiveEncoderStats | null;
   telemetrySidebarOpen?: boolean;
   onToggleTelemetrySidebar?: () => void;
   onSignalChange?: (hasSignal: boolean) => void;
@@ -214,6 +217,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   broadcastDrawCountRef,
   perfMetrics,
   perfOverlayVisible = false,
+  liveStats = null,
   telemetrySidebarOpen = false,
   onToggleTelemetrySidebar,
   onSignalChange,
@@ -292,6 +296,20 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const lastVideoChangeMsRef = useRef<number>(0);
   const hasPrevFrameRef = useRef<boolean>(false);
   const sourceIntervalMsRef = useRef<number>(0);
+  const sourceCountRef = useRef(0);
+  const sourceCountLastTimeRef = useRef(-1);
+  const [measuredSourceFps, setMeasuredSourceFps] = useState(0);
+  useEffect(() => {
+    if (!perfOverlayVisible) return;
+    let last = performance.now();
+    const id = window.setInterval(() => {
+      const now = performance.now();
+      setMeasuredSourceFps(Math.round((sourceCountRef.current * 1000) / Math.max(1, now - last)));
+      sourceCountRef.current = 0;
+      last = now;
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [perfOverlayVisible]);
   useEffect(() => () => {
     frameInterpolatorRef.current?.dispose();
     frameInterpolatorRef.current = null;
@@ -2040,6 +2058,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           activeCtx.filter = combinedFilter;
         }
 
+        if (vid.currentTime !== sourceCountLastTimeRef.current) {
+          sourceCountLastTimeRef.current = vid.currentTime;
+          sourceCountRef.current += 1;
+        }
         const srcW = vid.videoWidth || w;
         const srcH = vid.videoHeight || h;
         const cropRect = computeCroppedSourceRect(srcW, srcH, cropConfigRef.current);
@@ -2064,15 +2086,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           }
 
           // Interpolador com compensação de movimento (GPU). Se o WebGL2 falhar, usa mistura simples.
-          if (fg.method !== 'temporal_blend' && !frameInterpolatorRef.current && !interpolatorFailedRef.current) {
+          if (fg.method === 'optical_flow_gpu' && !frameInterpolatorRef.current && !interpolatorFailedRef.current) {
             try {
               frameInterpolatorRef.current = new FrameInterpolator(w, h, fg.motionQuality);
             } catch {
               interpolatorFailedRef.current = true;
             }
           }
-          const interp = fg.method === 'temporal_blend' ? null : frameInterpolatorRef.current;
-          if (interp) interp.quality = fg.motionQuality;
+          const interp = fg.method === 'optical_flow_gpu' ? frameInterpolatorRef.current : null;
+          if (interp) interp.quality = fg.performanceMode ? 'low' : fg.motionQuality;
 
           const vidTime = vid.currentTime;
           if (vidTime !== lastVideoTimeRef.current) {
@@ -2114,7 +2136,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           const sourceInterval = sourceIntervalMsRef.current;
           const targetFps = Math.max(15, effectiveFpsRef.current);
           const sourceFps = sourceInterval > 0 ? 1000 / sourceInterval : 0;
-          const needsGeneration = hasPrevFrameRef.current && sourceFps > 0 && sourceFps < targetFps * 0.95;
+          const needsGeneration =
+            fg.method !== 'external_lossless' &&
+            hasPrevFrameRef.current && sourceFps > 0 && sourceFps < targetFps * 0.95;
           if (!needsGeneration) {
             activeCtx.drawImage(currC, 0, 0, w, h);
           } else {
@@ -2258,7 +2282,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           IMAGE_PRESET_OPTIONS.find((p) => p.id === imageConfigRef.current.preset)?.label ??
           'Personalizado';
         const activeFilterLabel =
-          FILTER_PRESETS.find((p) => p.id === enhancementsRef.current.dlssPreset)?.label ??
+          FILTER_PRESETS.find((p) => p.id === enhancementsRef.current.filterPreset)?.label ??
           'VANILLA';
         activeCtx.fillStyle = 'rgba(34, 211, 238, 0.88)';
         activeCtx.font = '500 12px "JetBrains Mono", monospace';
@@ -3335,6 +3359,35 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                   </span>
                 </>
               )}
+              {measuredSourceFps > 0 && (
+                <>
+                  <span aria-hidden="true" className="text-zinc-600">·</span>
+                  <span title="Quadros novos por segundo recebidos da placa de captura">
+                    fonte {measuredSourceFps} fps
+                  </span>
+                </>
+              )}
+              {isStreamingLive && liveStats && (() => {
+                const health = classifyLiveHealth(liveStats, broadcastTargetFpsRef.current || effectiveFps);
+                return (
+                  <>
+                    <span aria-hidden="true" className="text-zinc-600">·</span>
+                    <span title="Quadros enviados pelo encoder da live">live {liveStats.videoFps} fps</span>
+                    <span className="text-zinc-300">{liveStats.sentKbps} kbps</span>
+                    <span className={liveStats.droppedFrames > 0 ? 'text-amber-300' : 'text-zinc-300'}>
+                      desc. {liveStats.droppedFrames}
+                    </span>
+                    <span className={liveStats.backlogSeconds > 1 ? 'text-rose-300' : 'text-zinc-300'}>
+                      fila {liveStats.backlogSeconds.toFixed(1)}s
+                    </span>
+                    {health.message && (
+                      <span className={health.level === 'bad' ? 'text-rose-300' : 'text-amber-300'}>
+                        {health.message}
+                      </span>
+                    )}
+                  </>
+                );
+              })()}
               {load.level !== 'normal' && (
                 <>
                   <span aria-hidden="true" className="text-zinc-600">·</span>
@@ -3429,7 +3482,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             overlaysHidden={overlaysHidden}
             hdmiGain={hdmiGain}
             hdmiMuted={hdmiMuted}
-            activeFilterPreset={enhancements.dlssPreset}
+            activeFilterPreset={enhancements.filterPreset}
             consoleProfiles={consoleProfiles}
             activeConsoleProfileId={activeConsoleProfileId}
             hotkeyBindings={hotkeyBindings}
@@ -3437,7 +3490,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               if (onApplyFilterPreset) {
                 onApplyFilterPreset(presetId);
               } else {
-                onUpdateEnhancements({ dlssPreset: presetId });
+                onUpdateEnhancements({ filterPreset: presetId });
                 const meta = FILTER_PRESETS.find((p) => p.id === presetId);
                 if (meta) {
                   showToast(`Predefinição ativa: ${meta.label}`);

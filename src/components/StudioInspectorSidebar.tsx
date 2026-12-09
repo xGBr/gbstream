@@ -534,7 +534,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 </label>
               </div>
               <p className="text-[11px] text-zinc-400 leading-relaxed">
-                Interpolação Temporal roda em tempo real no preview; Fluxo Óptico de GPU requer build nativo ou Lossless Scaling no Windows.
+                Movimento compensado estima para onde cada bloco da imagem andou e desenha o quadro intermediário na GPU; Mistura simples só sobrepõe dois quadros (mais leve, com efeito fantasma).
               </p>
               <select
                 id="framegen-method"
@@ -546,10 +546,10 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 className="w-full bg-[#090C11] border border-white/[0.1] rounded-lg px-2.5 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
               >
                 <option value="temporal_blend">
-                  Interpolação Temporal (Tempo Real)
+                  Mistura simples (leve)
                 </option>
                 <option value="optical_flow_gpu">
-                  Fluxo Óptico GPU (Desktop Nativo)
+                  Movimento compensado (GPU)
                 </option>
                 <option value="external_lossless">
                   Lossless Scaling (Janela Externa)
@@ -559,48 +559,10 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
               {frameGenConfig.method !== 'temporal_blend' && (
                 <div className="rounded-lg bg-[#090C11] border border-white/[0.08] px-2.5 py-2 text-[11px] text-zinc-400 leading-relaxed">
                   {frameGenConfig.method === 'optical_flow_gpu'
-                    ? 'No modo navegador, o preview usa interpolação temporal como fallback. Fluxo óptico NVOF/FSR3/RIFE exige pipeline GPU nativo no app Desktop.'
-                    : 'Dica: deixe o CapiView em janela sem borda ou Tela Cheia e aplique o LSFG do Lossless Scaling diretamente sobre a janela de captura.'}
+                    ? 'Usa WebGL2 na GPU; se não estiver disponível, cai automaticamente na mistura simples.'
+                    : 'Neste modo o CapiView não gera quadros. Dica: deixe o CapiView em janela sem borda ou Tela Cheia e aplique o LSFG do Lossless Scaling diretamente sobre a janela de captura.'}
                 </div>
               )}
-            </div>
-
-            {/* Fonte de movimento */}
-            <div className="space-y-1.5">
-              <div className="text-xs font-medium text-zinc-200">
-                Fonte de movimento
-              </div>
-              <p className="text-[11px] text-zinc-400 leading-relaxed">
-                Zero Motion mantém menor latência em cenas estáticas; Fluxo Óptico suaviza panorâmicas rápidas.
-              </p>
-              <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#090C11] p-1 border border-white/[0.08]">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateFrameGen({ motionSource: 'zero_motion' })
-                  }
-                  className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                    frameGenConfig.motionSource === 'zero_motion'
-                      ? 'bg-[#192231] text-sky-200 border border-sky-400/25'
-                      : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  Zero Motion
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateFrameGen({ motionSource: 'optical_flow' })
-                  }
-                  className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                    frameGenConfig.motionSource === 'optical_flow'
-                      ? 'bg-[#192231] text-sky-200 border border-sky-400/25'
-                      : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  Fluxo Óptico
-                </button>
-              </div>
             </div>
 
             {/* Multiplicador + Aviso dinâmico de taxa do monitor */}
@@ -655,7 +617,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
             <div className="space-y-2.5 border-t border-white/[0.08] pt-3">
               <ToggleRow
                 title="Modo Performance"
-                description="Reduz custo de composição por quadro e ajuda a manter multiplicadores maiores com menos carga."
+                description="Usa a busca de movimento mais leve (qualidade Baixa) para poupar a GPU."
                 checked={frameGenConfig.performanceMode}
                 onChange={() =>
                   onUpdateFrameGen({
@@ -664,16 +626,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 }
               />
 
-              <ToggleRow
-                title="Cadência Estrita (Frame Sync)"
-                description="Alinha a entrega dos quadros intermediários ao VSync do monitor para evitar micro-engasgos."
-                checked={frameGenConfig.strictPacing}
-                onChange={() =>
-                  onUpdateFrameGen({
-                    strictPacing: !frameGenConfig.strictPacing,
-                  })
-                }
-              />
+              
 
               <ToggleRow
                 title="Multiplicador Adaptativo"
@@ -687,36 +640,11 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 testId="toggle-framegen-adaptive"
               />
 
-              <ToggleRow
-                title="Reparo de Frame Pacing (30 fps)"
-                description="Regulariza jogos de console travados em 30 fps com intervalos desiguais antes de gerar quadros."
-                checked={frameGenConfig.framePacingRepair}
-                onChange={() =>
-                  onUpdateFrameGen({
-                    framePacingRepair: !frameGenConfig.framePacingRepair,
-                  })
-                }
-              />
+              
 
-              <ToggleRow
-                title="Proteção de HUD (Auto HUD Lock)"
-                description="Detecta elementos estáticos (textos, miras, minimapas) e reduz distorção em quadros intermediários."
-                checked={frameGenConfig.autoHudLock}
-                onChange={() =>
-                  onUpdateFrameGen({ autoHudLock: !frameGenConfig.autoHudLock })
-                }
-              />
+              
 
-              <ToggleRow
-                title="Proteção de Bordas (Edge Guard)"
-                description="Minimiza arrasto em contornos de personagens e transições rápidas de câmera."
-                checked={frameGenConfig.edgeProtection}
-                onChange={() =>
-                  onUpdateFrameGen({
-                    edgeProtection: !frameGenConfig.edgeProtection,
-                  })
-                }
-              />
+              
             </div>
 
             {/* Sub-bloco Estimativa de Movimento */}
@@ -726,9 +654,9 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                   Estimativa de Movimento
                 </span>
                 <span className="text-[10px] font-mono text-zinc-500">
-                  {frameGenConfig.motionSource === 'optical_flow'
-                    ? 'Fluxo Óptico'
-                    : 'Zero Motion'}
+                  {frameGenConfig.method === 'optical_flow_gpu'
+                    ? 'Compensação de movimento'
+                    : 'Mistura simples'}
                 </span>
               </div>
 
@@ -915,13 +843,13 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                   </h2>
                 </div>
                 <span className="text-[10px] font-mono text-teal-300">
-                  {FILTER_PRESETS.find((p) => p.id === enhancements.dlssPreset)?.badge ?? '60 FPS'}
+                  {FILTER_PRESETS.find((p) => p.id === enhancements.filterPreset)?.badge ?? '60 FPS'}
                 </span>
               </div>
 
               <div className="space-y-1">
                 {FILTER_PRESETS.map((preset) => {
-                  const active = enhancements.dlssPreset === preset.id;
+                  const active = enhancements.filterPreset === preset.id;
                   return (
                     <button
                       key={preset.id}

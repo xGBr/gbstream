@@ -58,6 +58,7 @@ import {
   getFacecamCornerLabel,
 } from '../utils/studioLogic';
 import { StreamBroadcastSection } from './StreamBroadcastSection';
+import { measureUploadKbps, recommendBroadcastSettings } from '../utils/uploadTest';
 
 interface StreamerModeViewProps {
   overlays: TextOverlay[];
@@ -198,6 +199,12 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
 }) => {
   const [activeModule, setActiveModule] = useState<StreamerSubmenuId | null>(null);
   const [encoderDraft, setEncoderDraft] = useState<StreamBroadcastConfig>(streamBroadcastConfig);
+  const [uploadTest, setUploadTest] = useState<
+    | { status: 'idle' }
+    | { status: 'running'; progress: number }
+    | { status: 'done'; kbps: number; rec: ReturnType<typeof recommendBroadcastSettings> }
+    | { status: 'error' }
+  >({ status: 'idle' });
   const [goalDraft, setGoalDraft] = useState<DonationGoalConfig>(donationGoal);
   const [alertConfigDraft, setAlertConfigDraft] = useState<ChatAlertConfig>(chatAlertConfig);
   const [moduleSavedNotice, setModuleSavedNotice] = useState<string | null>(null);
@@ -931,6 +938,74 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
+            </div>
+
+            <div
+              data-testid="upload-test-card"
+              className="flex flex-col gap-2 rounded-lg bg-[#090C11] border border-white/[0.06] p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Teste de upload
+                </span>
+                <button
+                  type="button"
+                  data-testid="upload-test-run"
+                  disabled={isStreamingLive || uploadTest.status === 'running'}
+                  onClick={async () => {
+                    setUploadTest({ status: 'running', progress: 0 });
+                    try {
+                      const kbps = await measureUploadKbps((done, total) =>
+                        setUploadTest({ status: 'running', progress: done / total })
+                      );
+                      setUploadTest({ status: 'done', kbps, rec: recommendBroadcastSettings(kbps) });
+                    } catch {
+                      setUploadTest({ status: 'error' });
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-sky-400/15 border border-sky-400/40 text-[11px] font-semibold text-sky-100 hover:bg-sky-400/25 disabled:opacity-50 cursor-pointer"
+                >
+                  {uploadTest.status === 'running'
+                    ? `Medindo… ${Math.round(uploadTest.progress * 100)}%`
+                    : 'Medir meu upload'}
+                </button>
+              </div>
+              {uploadTest.status === 'idle' && (
+                <p className="text-[11px] text-zinc-500">
+                  Envia alguns MB para um servidor de teste público (Cloudflare) e sugere resolução e bitrate que sua internet sustenta. Pare outros uploads antes de medir.
+                </p>
+              )}
+              {uploadTest.status === 'error' && (
+                <p className="text-[11px] text-rose-300">
+                  Não foi possível medir (sem internet ou servidor de teste bloqueado).
+                </p>
+              )}
+              {uploadTest.status === 'done' && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] text-zinc-300">
+                    Upload medido: <span className="font-mono">{(uploadTest.kbps / 1000).toFixed(1)} Mbps</span> · recomendado:{' '}
+                    <span className="font-mono">
+                      {uploadTest.rec.label} · {uploadTest.rec.bitrateKbps} kbps
+                    </span>
+                  </p>
+                  <button
+                    type="button"
+                    data-testid="upload-test-apply"
+                    disabled={isStreamingLive}
+                    onClick={() =>
+                      setEncoderDraft({
+                        ...encoderDraft,
+                        resolution: uploadTest.rec.resolution,
+                        fps: uploadTest.rec.fps,
+                        bitrateKbps: uploadTest.rec.bitrateKbps,
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/25 disabled:opacity-50 cursor-pointer"
+                  >
+                    Aplicar recomendado
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col gap-2 rounded-lg bg-[#090C11] border border-white/[0.06] p-3">

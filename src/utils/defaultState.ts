@@ -94,15 +94,10 @@ export const DEFAULT_IMAGE_CONFIG: ImageAdjustmentConfig = {
 
 export const DEFAULT_FRAME_GEN_CONFIG: FrameGenConfig = {
   enabled: false,
-  method: 'temporal_blend',
-  motionSource: 'optical_flow',
+  method: 'optical_flow_gpu',
   multiplier: 2,
   performanceMode: false,
-  strictPacing: false,
   adaptiveMultiplier: false,
-  framePacingRepair: false,
-  autoHudLock: true,
-  edgeProtection: true,
   motionQuality: 'medium',
 };
 
@@ -121,8 +116,6 @@ export const FILTER_PRESETS: FilterPresetOption[] = [
     frameGenEnabled: true,
     frameGenMultiplier: 2,
     frameGenPerformanceMode: false,
-    frameGenAutoHudLock: true,
-    frameGenEdgeProtection: true,
     imagePreset: 'original',
   },
   {
@@ -138,8 +131,6 @@ export const FILTER_PRESETS: FilterPresetOption[] = [
     frameGenEnabled: false,
     frameGenMultiplier: 2,
     frameGenPerformanceMode: false,
-    frameGenAutoHudLock: true,
-    frameGenEdgeProtection: true,
     imagePreset: 'original',
   },
   {
@@ -155,8 +146,6 @@ export const FILTER_PRESETS: FilterPresetOption[] = [
     frameGenEnabled: false,
     frameGenMultiplier: 2,
     frameGenPerformanceMode: false,
-    frameGenAutoHudLock: true,
-    frameGenEdgeProtection: true,
     imagePreset: 'original',
   },
   {
@@ -172,8 +161,6 @@ export const FILTER_PRESETS: FilterPresetOption[] = [
     frameGenEnabled: true,
     frameGenMultiplier: 2,
     frameGenPerformanceMode: true,
-    frameGenAutoHudLock: true,
-    frameGenEdgeProtection: true,
     imagePreset: 'vivid',
   },
   {
@@ -189,15 +176,13 @@ export const FILTER_PRESETS: FilterPresetOption[] = [
     frameGenEnabled: true,
     frameGenMultiplier: 2,
     frameGenPerformanceMode: false,
-    frameGenAutoHudLock: true,
-    frameGenEdgeProtection: true,
     imagePreset: 'switch2_deep',
   },
 ];
 
 export const DEFAULT_STUDIO_ENHANCEMENTS: StudioEnhancementsConfig = {
   sharpness: 28,
-  dlssPreset: 'dlss5_off_60fps',
+  filterPreset: 'dlss5_off_60fps',
   antiAliasing: 'subtle',
   clarityBoost: 20,
   lowLatencyMode: true,

@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { probeLiveEncoder, startLiveEncoder } from './utils/liveEncoder';
+import type { LiveEncoderStats } from './utils/liveEncoder';
+import { LiveSessionSummary, nextReconnectDelayMs } from './utils/liveDiagnostics';
 import type { BroadcastStream } from './utils/liveAudioMix';
 import { PreviewCanvas } from './components/PreviewCanvas';
 import { StudioInspectorSidebar } from './components/StudioInspectorSidebar';
@@ -122,6 +124,8 @@ import {
   upsertStreamerOverlayLayer,
   validateBroadcastTargets,
   validateRecordingConfig,
+  migrateFrameGenConfig,
+  migrateStudioEnhancements,
 } from './utils/studioLogic';
 import type {
   BackupCategoryId,
@@ -346,13 +350,15 @@ export default function App() {
   const [perfOverlayVisible, setPerfOverlayVisible] = useState<boolean>(() =>
     loadSaved<boolean>(STORAGE_KEYS.perfOverlay, true)
   );
+  const [liveStats, setLiveStats] = useState<LiveEncoderStats | null>(null);
+  const liveSummaryRef = useRef(new LiveSessionSummary());
   const [frameGenConfig, setFrameGenConfig] = useState<FrameGenConfig>(() => ({
     ...DEFAULT_FRAME_GEN_CONFIG,
-    ...loadSaved<Partial<FrameGenConfig>>(STORAGE_KEYS.frameGen, {}),
+    ...migrateFrameGenConfig(loadSaved<Partial<FrameGenConfig>>(STORAGE_KEYS.frameGen, {})),
   }));
   const [studioEnhancements, setStudioEnhancements] = useState<StudioEnhancementsConfig>(() => ({
     ...DEFAULT_STUDIO_ENHANCEMENTS,
-    ...loadSaved<Partial<StudioEnhancementsConfig>>(STORAGE_KEYS.studioEnhancements, {}),
+    ...migrateStudioEnhancements(loadSaved<Partial<StudioEnhancementsConfig>>(STORAGE_KEYS.studioEnhancements, {})),
   }));
   const [studioInspectorTab, setStudioInspectorTab] = useState<StudioInspectorTab>('framegen');
 
@@ -1160,6 +1166,10 @@ export default function App() {
   }, [streamPlatforms, streamBroadcastConfig]);
 
   const stopLiveWebRelay = useCallback(() => {
+    const summaryLine = liveSummaryRef.current.describe();
+    if (summaryLine) appendStreamLog('INFO', 'stats', summaryLine);
+    liveSummaryRef.current = new LiveSessionSummary();
+    setLiveStats(null);
     if (streamStatsTimerRef.current !== null) {
       window.clearInterval(streamStatsTimerRef.current);
       streamStatsTimerRef.current = null;
@@ -1194,6 +1204,8 @@ export default function App() {
         if (streamWsRef.current.readyState === WebSocket.OPEN) {
           streamWsRef.current.send(JSON.stringify({ action: 'stop' }));
         }
+        streamWsRef.current.onmessage = null;
+        streamWsRef.current.onerror = null;
         streamWsRef.current.close();
       } catch {
         // ignore
@@ -1294,7 +1306,65 @@ export default function App() {
     }
   }, [buildFullStreamDiagnosticText]);
 
+  const reconnectAttemptRef = useRef(0);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const autoReconnectingRef = useRef(false);
+  const liveStartedAtRef = useRef(0);
+  const toggleLiveRef = useRef<() => Promise<void>>(async () => undefined);
+
+  /** Falha de rede/FFmpeg durante a live: encerra e tenta reconectar sozinho (backoff, até 5 vezes). */
+  const failLiveStream = useCallback(
+    (message: string) => {
+      const invoke = (
+        window as unknown as {
+          __TAURI_INTERNALS__?: { invoke?: (cmd: string) => Promise<unknown> };
+        }
+      ).__TAURI_INTERNALS__?.invoke;
+      stopLiveWebRelay();
+      void invoke?.('stop_multistream')?.catch(() => undefined);
+      setIsStreamingLive(false);
+
+      const ranSeconds = (performance.now() - liveStartedAtRef.current) / 1000;
+      if (ranSeconds > 60) reconnectAttemptRef.current = 0;
+      reconnectAttemptRef.current += 1;
+      const delay = nextReconnectDelayMs(reconnectAttemptRef.current);
+      if (delay === null) {
+        reconnectAttemptRef.current = 0;
+        appendStreamLog('ERROR', 'reconnect', `Reconexão desistiu após várias tentativas: ${message}`);
+        setStreamStatusMessage(null);
+        setStreamError(message);
+        return;
+      }
+      appendStreamLog(
+        'WARN',
+        'reconnect',
+        `Falha (${message}). Tentativa ${reconnectAttemptRef.current} em ${Math.round(delay / 1000)}s.`
+      );
+      setStreamError(null);
+      setStreamStatusMessage(
+        `Conexão perdida: reconectando (tentativa ${reconnectAttemptRef.current}) em ${Math.round(delay / 1000)}s… Clique em Parar para cancelar.`
+      );
+      reconnectTimerRef.current = window.setTimeout(() => {
+        reconnectTimerRef.current = null;
+        autoReconnectingRef.current = true;
+        void toggleLiveRef.current();
+      }, delay);
+    },
+    [stopLiveWebRelay, appendStreamLog]
+  );
+
   const handleToggleLiveStream = useCallback(async () => {
+    const isAutoReconnect = autoReconnectingRef.current;
+    autoReconnectingRef.current = false;
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+      reconnectAttemptRef.current = 0;
+      setStreamStatusMessage('Reconexão cancelada.');
+      return;
+    }
+    if (!isAutoReconnect) reconnectAttemptRef.current = 0;
+    liveStartedAtRef.current = performance.now();
     setStreamError(null);
     setStreamStatusMessage(null);
 
@@ -1417,6 +1487,8 @@ export default function App() {
                 socket: ws,
                 onFatal: abort,
                 onStats: (s) => {
+                  liveSummaryRef.current.add(s);
+                  setLiveStats(s);
                   appendStreamLog(
                     s.backlogSeconds > 1 ? 'WARN' : 'INFO',
                     'stats',
@@ -1533,15 +1605,10 @@ export default function App() {
               } else if (msg.type === 'error') {
                 const errMsg = msg.message || 'Falha durante a transmissão nativa FFmpeg.';
                 appendStreamLog('ERROR', 'ffmpeg', errMsg);
-                stopLiveWebRelay();
-                void tauriInvoke('stop_multistream').catch(() => undefined);
-                setIsStreamingLive(false);
-                setStreamStatusMessage(null);
-                setStreamError(errMsg);
+                failLiveStream(errMsg);
               } else if (msg.type === 'ended') {
-                appendStreamLog('INFO', 'ffmpeg', 'Transmissão encerrada pelo motor FFmpeg (ended).');
-                stopLiveWebRelay();
-                setIsStreamingLive(false);
+                appendStreamLog('WARN', 'ffmpeg', 'Transmissão encerrada pelo motor FFmpeg (ended).');
+                failLiveStream('O motor FFmpeg encerrou a transmissão.');
               }
             } catch {
               // ignore non-JSON frames
@@ -1550,11 +1617,7 @@ export default function App() {
 
           ws.onerror = () => {
             appendStreamLog('ERROR', 'ws', 'Erro na conexão WebSocket local com o motor FFmpeg.');
-            stopLiveWebRelay();
-            void tauriInvoke('stop_multistream').catch(() => undefined);
-            setIsStreamingLive(false);
-            setStreamStatusMessage(null);
-            setStreamError('Falha ao conectar no canal local de vídeo do motor FFmpeg.');
+            failLiveStream('Falha ao conectar no canal local de vídeo do motor FFmpeg.');
           };
         }
 
@@ -1651,12 +1714,24 @@ export default function App() {
   }, [
     isStreamingLive,
     stopLiveWebRelay,
+    failLiveStream,
     streamPlatforms,
     streamBroadcastConfig,
     recordingConfig,
     captureProfile.audioDelayMs,
     ffmpegAvailable,
   ]);
+
+  useEffect(() => {
+    toggleLiveRef.current = handleToggleLiveStream;
+  }, [handleToggleLiveStream]);
+
+  useEffect(
+    () => () => {
+      if (reconnectTimerRef.current !== null) window.clearTimeout(reconnectTimerRef.current);
+    },
+    []
+  );
 
   const handleToggleTwitchChat = useCallback(() => {
     if (twitchChatConnected) {
@@ -1868,7 +1943,7 @@ export default function App() {
         ...target.captureProfile,
       }));
       setImageConfig({ ...target.imageConfig });
-      setFrameGenConfig({ ...target.frameGenConfig });
+      setFrameGenConfig({ ...DEFAULT_FRAME_GEN_CONFIG, ...migrateFrameGenConfig(target.frameGenConfig) });
       setCropConfig({ ...target.cropConfig });
       setFitMode(target.fitMode);
       if (hdrSupport.supported) {
@@ -2394,8 +2469,8 @@ export default function App() {
         setFitMode(settings.studio.fitMode);
         setHdrEnabled(settings.studio.hdrEnabled);
         setImageConfig(settings.studio.imageConfig);
-        setFrameGenConfig(settings.studio.frameGenConfig);
-        setStudioEnhancements(settings.studio.studioEnhancements);
+        setFrameGenConfig({ ...DEFAULT_FRAME_GEN_CONFIG, ...migrateFrameGenConfig(settings.studio.frameGenConfig) });
+        setStudioEnhancements({ ...DEFAULT_STUDIO_ENHANCEMENTS, ...migrateStudioEnhancements(settings.studio.studioEnhancements) });
         setConsoleProfiles(settings.studio.consoleProfiles);
         setActiveConsoleProfileId(settings.studio.activeConsoleProfileId);
         setCropConfig(settings.studio.cropConfig);
@@ -2512,6 +2587,7 @@ export default function App() {
               broadcastDrawCountRef={broadcastDrawCountRef}
               perfMetrics={perfMetrics}
               perfOverlayVisible={perfOverlayVisible}
+              liveStats={liveStats}
               telemetrySidebarOpen={telemetrySidebarOpen}
               onToggleTelemetrySidebar={() => setTelemetrySidebarOpen((v) => !v)}
               onChangeFitMode={setFitMode}
@@ -2578,7 +2654,7 @@ export default function App() {
                 setStudioEnhancements((prev) => ({
                   ...prev,
                   sharpness: DEFAULT_STUDIO_ENHANCEMENTS.sharpness,
-                  dlssPreset: DEFAULT_STUDIO_ENHANCEMENTS.dlssPreset,
+                  filterPreset: DEFAULT_STUDIO_ENHANCEMENTS.filterPreset,
                   antiAliasing: DEFAULT_STUDIO_ENHANCEMENTS.antiAliasing,
                   clarityBoost: DEFAULT_STUDIO_ENHANCEMENTS.clarityBoost,
                   lowLatencyMode: DEFAULT_STUDIO_ENHANCEMENTS.lowLatencyMode,
