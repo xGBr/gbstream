@@ -39,6 +39,11 @@ jobs:
       - name: Instalar dependências do frontend
         run: npm install --legacy-peer-deps
 
+      - name: Verificar tipos e rodar testes (bloqueia o release se falhar)
+        run: |
+          npx tsc --noEmit
+          npm test
+
       - name: Instalar Tauri CLI v2
         run: npm install --no-save @tauri-apps/cli@^2.1 --legacy-peer-deps
 
