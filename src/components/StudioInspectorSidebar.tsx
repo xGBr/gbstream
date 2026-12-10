@@ -869,10 +869,15 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 })}
               </div>
 
-              {/* Antiserrilhado (FXAA-style) */}
+              {/* Suavização de bordas (desfoque leve + nitidez; não é FXAA) */}
               <div className="space-y-1.5 pt-1 border-t border-white/[0.06]">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-zinc-300 font-medium">Antiserrilhado (FXAA)</span>
+                  <span
+                    className="text-zinc-300 font-medium"
+                    title="Desfoque leve nas bordas seguido de nitidez. Reduz serrilhado de forma simples; não é o algoritmo FXAA."
+                  >
+                    Suavizar bordas
+                  </span>
                   <span
                     data-testid="sidebar-aa-value"
                     className="font-mono text-teal-300"
@@ -1784,10 +1789,10 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
               </div>
 
               <ToggleRow
-                title="HDR10 / Wide Gamut P3"
+                title="Cores amplas (Display-P3) · só no preview"
                 description={
                   hdrSupport.supported
-                    ? 'Usa espaço de cor Display-P3 no canvas.'
+                    ? 'Mostra o preview em Display-P3. A live e a gravação continuam em SDR (não transmite HDR).'
                     : `${hdrSupport.label} — ative HDR no sistema para liberar.`
                 }
                 checked={hdrEnabled && hdrSupport.supported}

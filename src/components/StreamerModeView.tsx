@@ -1119,6 +1119,10 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
                   <option value="h264_videotoolbox">Apple VideoToolbox</option>
                   <option value="libx264">CPU x264 (Compatibilidade)</option>
                 </select>
+                <span className="text-[10px] leading-snug text-zinc-500">
+                  Na transmissão direta (padrão) o navegador escolhe o codificador de GPU sozinho.
+                  Esta escolha vale no modo de compatibilidade (FFmpeg) ou ao selecionar CPU x264.
+                </span>
               </label>
 
               <label className="flex flex-col gap-1">

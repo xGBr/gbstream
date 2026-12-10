@@ -32,6 +32,7 @@ fn main() {
             commands::get_stream_diagnostics_log,
             commands::open_output_folder,
             commands::open_release_page,
+            commands::get_system_metrics,
         ])
         .run(tauri::generate_context!())
         .expect("Falha ao iniciar o CapiView");

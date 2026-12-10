@@ -86,11 +86,11 @@ Para evitar nomes que prometem mais do que entregam:
 | **Frame Gen: Movimento compensado** | Estima o movimento de blocos 16×16 entre dois quadros reais e desenha o quadro intermediário na GPU (WebGL2). Cai na mistura simples onde a estimativa falha. | Adiciona 1 quadro da fonte de latência. Movimentos muito rápidos melhoram pouco; pode haver artefatos em bordas. Se a fonte já entrega ≥ 95% do alvo, não gera nada. |
 | **Frame Gen: Mistura simples** | Sobrepõe dois quadros reais (fantasma em movimento). | Mais leve, qualidade menor. |
 | **Nitidez** | Kernel de realce 3×3 real. | Desligado durante a live no modo de baixa latência. |
-| **Antisserrilhado** | Desfoque gaussiano leve + realce. | **Não é FXAA**: suaviza de forma grosseira. |
-| **HDR** | Coloca o preview no espaço de cor Display-P3 quando o monitor reporta HDR. | **Não captura nem transmite HDR**: live e gravação são SDR (H.264 8 bits). |
-| **Latência zero** | Pula o atraso de sincronia, o limitador e os filtros de voz do navegador na captura. | Os milissegundos exibidos são estimativas por fórmula, não medições. |
-| **CPU/RAM no overlay** | No app instalado, são estimativas (atraso do navegador e memória do JavaScript). | Medição real do sistema só no modo de desenvolvimento (`npm run dev`). |
-| **Encoder (NVENC/QSV/AMF)** | Vale no modo de compatibilidade (FFmpeg). | No pipeline direto, o navegador escolhe o codificador de GPU; a escolha na lista não muda isso. |
+| **Suavizar bordas** | Desfoque gaussiano leve + realce. | **Não é FXAA**: suaviza de forma simples. |
+| **Cores amplas (HDR)** | Coloca o preview no espaço de cor Display-P3 quando o monitor reporta HDR. | **Não captura nem transmite HDR**: live e gravação são SDR (H.264 8 bits). A tela avisa isso. |
+| **Latência zero** | Pula o atraso de sincronia, o limitador e os filtros de voz do navegador na captura. | O app não exibe milissegundos estimados; o atraso real depende do driver da placa e do navegador e não é medido. |
+| **CPU/RAM no overlay** | No app instalado, lê CPU e RAM reais do sistema por um comando nativo. | Se a leitura nativa falhar, o overlay cai para uma estimativa do navegador e avisa "Navegador (estimativa)". A primeira leitura de CPU pode vir baixa. |
+| **Encoder (NVENC/QSV/AMF)** | Vale no modo de compatibilidade (FFmpeg) ou ao escolher CPU x264. | No pipeline direto, o navegador escolhe o codificador de GPU; a tela explica isso abaixo da lista. |
 
 ---
 

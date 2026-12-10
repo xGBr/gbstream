@@ -2757,7 +2757,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       aria-label="Monitor da Placa de Captura"
       className="flex-1 min-h-0 flex flex-col bg-black"
     >
-      {/* Filtro SVG GPU para Antiserrilhado (FXAA-style) + Nitidez Adaptativa */}
+      {/* Filtro SVG GPU para suavização de bordas + Nitidez Adaptativa */}
       <svg className="sr-only" aria-hidden="true">
         <defs>
           <filter id="capiview-sharpen">

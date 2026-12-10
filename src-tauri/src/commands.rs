@@ -122,3 +122,64 @@ mod release_url_tests {
         assert!(!is_release_url("https://github.com/xGBr/gbstream/releases x"));
     }
 }
+
+/// Telemetria real do computador (CPU e RAM) para o overlay de performance.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemMetrics {
+    pub cpu_percent: f32,
+    pub cpu_cores: usize,
+    pub cpu_model: String,
+    pub memory_percent: f32,
+    pub memory_used_mb: u64,
+    pub memory_total_mb: u64,
+    pub timestamp_ms: u64,
+}
+
+fn system_sampler() -> &'static std::sync::Mutex<sysinfo::System> {
+    static SAMPLER: std::sync::OnceLock<std::sync::Mutex<sysinfo::System>> =
+        std::sync::OnceLock::new();
+    SAMPLER.get_or_init(|| {
+        let mut sys = sysinfo::System::new();
+        sys.refresh_cpu_all();
+        sys.refresh_memory();
+        std::sync::Mutex::new(sys)
+    })
+}
+
+/// Lê CPU e RAM reais. O uso de CPU é a média desde a chamada anterior,
+/// então a primeira leitura pode vir baixa.
+#[tauri::command]
+pub fn get_system_metrics() -> Result<SystemMetrics, String> {
+    let mut sys = system_sampler()
+        .lock()
+        .map_err(|_| "Falha ao ler métricas do sistema.".to_string())?;
+    sys.refresh_cpu_all();
+    sys.refresh_memory();
+    let total = sys.total_memory();
+    let used = sys.used_memory();
+    let memory_percent = if total > 0 {
+        (used as f64 / total as f64 * 100.0) as f32
+    } else {
+        0.0
+    };
+    let cpu_model = sys
+        .cpus()
+        .first()
+        .map(|c| c.brand().trim().to_string())
+        .filter(|b| !b.is_empty())
+        .unwrap_or_else(|| "CPU".to_string());
+    let timestamp_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    Ok(SystemMetrics {
+        cpu_percent: sys.global_cpu_usage().clamp(0.0, 100.0),
+        cpu_cores: sys.cpus().len().max(1),
+        cpu_model,
+        memory_percent,
+        memory_used_mb: used / (1024 * 1024),
+        memory_total_mb: total / (1024 * 1024),
+        timestamp_ms,
+    })
+}

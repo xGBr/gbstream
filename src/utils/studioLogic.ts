@@ -415,7 +415,7 @@ export function detectHdrCompatibility(
   colorGamutP3: boolean
 ): { supported: boolean; label: string } {
   if (dynamicRangeHigh) {
-    return { supported: true, label: 'HDR10 Compatível' };
+    return { supported: true, label: 'Monitor com HDR (cores amplas)' };
   }
   if (colorGamutP3) {
     return { supported: false, label: 'Wide Gamut (ative HDR no Windows)' };
@@ -818,11 +818,11 @@ export function buildImageFilterPipeline(params: {
 
   const aaLabel =
     params.antiAliasing === 'strong'
-      ? 'FXAA Forte'
+      ? 'Suavização forte'
       : params.antiAliasing === 'smart'
-      ? 'AA Adaptativo'
+      ? 'Suavização adaptativa'
       : params.antiAliasing === 'subtle'
-      ? 'AA Suave'
+      ? 'Suavização leve'
       : 'Desativado';
 
   return {
@@ -1478,9 +1478,6 @@ export interface AudioLatencyPlan {
   bypassDynamicsLimiter: boolean;
   forceDirectLpcm: boolean;
   effectiveDelayMs: number;
-  standardLatencyMs: number;
-  estimatedLatencyMs: number;
-  savedLatencyMs: number;
   targetCaptureLatencySec: number;
   bypassedStages: string[];
 }
@@ -1489,6 +1486,7 @@ export interface AudioLatencyPlan {
  * Avalia o plano do Modo Latência Zero para o pipeline de áudio da placa de captura.
  * Quando ativado e com a placa conectada, desativa buffers extras (DelayNode, lookahead
  * do compressor/limiter e DSP de voz do navegador) para reduzir o atraso console → PC.
+ * Não estima milissegundos: o atraso real depende do driver e do navegador e não é medido aqui.
  */
 export function evaluateZeroLatencyPlan(params: {
   enabled: boolean;
@@ -1499,11 +1497,6 @@ export function evaluateZeroLatencyPlan(params: {
   sampleRateHz: number;
 }): AudioLatencyPlan {
   const safeDelayMs = Math.max(0, Math.round(Number(params.audioDelayMs) || 0));
-  const quantumMs = (params.sampleRateHz || 48000) >= 96000 ? 4 : 6;
-  const dspOverheadMs = params.directLpcmPassthrough ? 0 : 12;
-  const limiterLookaheadMs = params.limiterEnabled ? 6 : 0;
-  const standardBufferMs = 14 + quantumMs;
-  const standardLatencyMs = standardBufferMs + safeDelayMs + limiterLookaheadMs + dspOverheadMs;
 
   if (!params.enabled) {
     return {
@@ -1515,23 +1508,18 @@ export function evaluateZeroLatencyPlan(params: {
       bypassDynamicsLimiter: false,
       forceDirectLpcm: false,
       effectiveDelayMs: safeDelayMs,
-      standardLatencyMs,
-      estimatedLatencyMs: standardLatencyMs,
-      savedLatencyMs: 0,
       targetCaptureLatencySec: 0.02,
       bypassedStages: [],
     };
   }
 
   const isActive = Boolean(params.hasCaptureSignal);
-  const directLatencyMs = quantumMs + 2;
-  const savedLatencyMs = Math.max(0, standardLatencyMs - directLatencyMs);
 
   const bypassedStages: string[] = [
     'Buffer de sincronia (DelayNode)',
     'Lookahead do Limiter/Compressor',
     'Filtros DSP (AEC / AGC / NS)',
-    'Quantum mínimo de áudio (WASAPI/WebAudio)',
+    'Pedido de latência mínima ao navegador (latencyHint)',
   ];
 
   return {
@@ -1543,9 +1531,6 @@ export function evaluateZeroLatencyPlan(params: {
     bypassDynamicsLimiter: isActive,
     forceDirectLpcm: true,
     effectiveDelayMs: isActive ? 0 : safeDelayMs,
-    standardLatencyMs,
-    estimatedLatencyMs: isActive ? directLatencyMs : standardLatencyMs,
-    savedLatencyMs,
     targetCaptureLatencySec: 0.004,
     bypassedStages,
   };
