@@ -166,9 +166,11 @@ jobs:
           merge-multiple: true
           path: release-assets
 
-      - name: Conferir que o instalador principal (Windows x64) existe
+      - name: Reunir instaladores em uma pasta só e conferir o principal (Windows x64)
         shell: bash
         run: |
+          # O upload-artifact mantém as subpastas (nsis/, msi/, deb/...); a Release precisa deles soltos
+          find release-assets -mindepth 2 -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -exec mv {} release-assets/ \;
           ls -la release-assets
           ls release-assets/*x64*.exe release-assets/*x64*.msi
 
