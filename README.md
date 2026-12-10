@@ -43,7 +43,7 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 
 - **Windows:** o FFmpeg já vai dentro do instalador. No x86, o FFmpeg embutido é de 64 bits e só funciona em Windows 64 bits; num Windows realmente de 32 bits, instale o FFmpeg no sistema.
 - **Linux:** o FFmpeg **não** vai embutido; instale pelo gerenciador de pacotes (`sudo apt install ffmpeg`). O `.deb` o recomenda como dependência. A transmissão direta pela GPU depende de WebCodecs, que o WebKitGTK ainda não oferece por completo, então no Linux o app tende a usar o modo de compatibilidade, que re-codifica com FFmpeg e usa mais CPU. Os pacotes Linux são compilados automaticamente, mas **ainda não foram validados com uma placa de captura real**.
-- O app instalado avisa quando há um release mais novo e abre a página de download.
+- **Atualização automática:** o app instalado pelo `.exe` (Windows) ou pelo `.AppImage` (Linux) verifica sozinho se há versão nova, confere a assinatura e instala com o botão **Atualizar agora**. Ele não atualiza durante uma live ou gravação e nunca reinicia sem você clicar. Os pacotes `.msi`, `.deb` e `.rpm` não se atualizam sozinhos: o app só avisa e abre a página de download. A primeira versão com esse recurso precisa ser instalada à mão; as seguintes se atualizam.
 
 ---
 
@@ -197,6 +197,8 @@ npx @tauri-apps/cli build   # instalador da sua plataforma
 
 - **CI** (`.github/workflows/ci.yml`): em PRs e branches, roda tipos, testes, build do front-end, `clippy` e `cargo test`.
 - **Release** (`.github/workflows/release.yml`): em cada push na `main` (e em tags `v*`), compila as 4 plataformas em paralelo, **só se `tsc` e os testes passarem**, e publica tudo em uma Release com a tag `v<versão>-build.<número>`. Se um alvo secundário (Linux ou Windows x86) falhar, o Windows x64 ainda é publicado.
+- **Versões:** cada build recebe a versão `0.1.<número do run>` (ex.: `0.1.41`), sempre crescente, e é isso que o atualizador compara.
+- **Assinatura do auto-update:** exige os secrets `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` no repositório (*Settings → Secrets and variables → Actions*). Com eles, o workflow assina os instaladores e publica o `latest.json` na Release. Sem eles, o release sai normalmente, só que sem auto-update. A chave pública fica em `src-tauri/tauri.conf.json`; **guarde a chave privada e a senha**, porque sem elas não dá para publicar atualizações que os apps já instalados aceitem.
 - Disparo manual (*Run workflow*) com a opção **publicar** desmarcada compila tudo sem criar Release, útil para testar.
 
 ---

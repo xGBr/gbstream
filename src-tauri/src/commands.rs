@@ -183,3 +183,42 @@ pub fn get_system_metrics() -> Result<SystemMetrics, String> {
         timestamp_ms,
     })
 }
+
+/// Dados de uma atualização disponível para instalar dentro do próprio app.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdateInfo {
+    pub version: String,
+    pub current_version: String,
+    pub notes: Option<String>,
+}
+
+/// Procura uma versão nova assinada no GitHub Releases (latest.json).
+/// Devolve `None` quando já está na versão mais recente.
+#[tauri::command]
+pub async fn check_app_update(app: tauri::AppHandle) -> Result<Option<AppUpdateInfo>, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    let update = updater.check().await.map_err(|e| e.to_string())?;
+    Ok(update.map(|u| AppUpdateInfo {
+        version: u.version.clone(),
+        current_version: u.current_version.clone(),
+        notes: u.body.clone(),
+    }))
+}
+
+/// Baixa a atualização, confere a assinatura, instala e reinicia o app.
+/// O front-end só deve chamar isto sem live nem gravação em andamento.
+#[tauri::command]
+pub async fn install_app_update(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
+        return Err("Nenhuma atualização disponível.".to_string());
+    };
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|e| e.to_string())?;
+    app.restart()
+}
