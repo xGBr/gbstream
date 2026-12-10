@@ -21,6 +21,7 @@ import type {
   ConsoleGameProfile,
   FilterPresetId,
   HotkeyBindings,
+  StudioSceneId,
   VideoFitMode,
 } from '../types/studio';
 import { FILTER_PRESETS } from '../utils/defaultState';
@@ -48,6 +49,8 @@ interface FullscreenOsdDockProps {
   consoleProfiles: ConsoleGameProfile[];
   activeConsoleProfileId: string | null;
   hotkeyBindings: HotkeyBindings;
+  activeScene?: StudioSceneId;
+  onSceneChange?: (scene: StudioSceneId) => void;
   onSelectFilterPreset: (presetId: FilterPresetId) => void;
   onSelectConsoleProfile?: (profileId: string) => void;
   onOpenProPresetManager?: () => void;
@@ -85,6 +88,8 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
   consoleProfiles,
   activeConsoleProfileId,
   hotkeyBindings,
+  activeScene = 'game',
+  onSceneChange,
   onSelectFilterPreset,
   onSelectConsoleProfile,
   onOpenProPresetManager,
@@ -304,6 +309,38 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
 
         {/* Centro: Controles principais de captura + linha de status/tempo */}
         <div className="flex flex-col items-center gap-1.5 flex-1 min-w-[210px] max-w-[300px]">
+          {onSceneChange && (
+            <div
+              role="group"
+              aria-label="Cena"
+              data-testid="scene-switcher"
+              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-white/[0.06] border border-white/[0.08]"
+            >
+              {(
+                [
+                  { id: 'game', label: 'Jogo', hotkey: hotkeyBindings.sceneGame },
+                  { id: 'chat', label: 'Só conversa', hotkey: hotkeyBindings.sceneChat },
+                  { id: 'brb', label: 'Volto já', hotkey: hotkeyBindings.sceneBrb },
+                ] as const
+              ).map((scene) => (
+                <button
+                  key={scene.id}
+                  type="button"
+                  aria-pressed={activeScene === scene.id}
+                  data-testid={`scene-${scene.id}`}
+                  title={scene.hotkey ? `${scene.label} (${scene.hotkey})` : scene.label}
+                  onClick={() => onSceneChange(scene.id)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    activeScene === scene.id
+                      ? 'bg-sky-400 text-slate-950'
+                      : 'text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  {scene.label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="flex items-center justify-center gap-2.5">
             <button
               type="button"
