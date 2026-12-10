@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { probeLiveEncoder, startLiveEncoder } from './utils/liveEncoder';
 import type { LiveEncoderStats } from './utils/liveEncoder';
-import { checkForUpdate, type UpdateInfo } from './utils/updateCheck';
+import { checkForUpdate, RELEASES_PAGE, type UpdateInfo } from './utils/updateCheck';
 import { LiveSessionSummary, nextReconnectDelayMs } from './utils/liveDiagnostics';
 import type { BroadcastStream } from './utils/liveAudioMix';
 import { PreviewCanvas } from './components/PreviewCanvas';
@@ -344,6 +344,9 @@ export default function App() {
     loadSaved<boolean>(STORAGE_KEYS.perfOverlay, true)
   );
   const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
+  // Atualização que o próprio app consegue baixar, verificar a assinatura e instalar
+  const [selfUpdate, setSelfUpdate] = useState<{ version: string } | null>(null);
+  const [selfUpdateState, setSelfUpdateState] = useState<'idle' | 'installing' | 'failed'>('idle');
   const [liveStats, setLiveStats] = useState<LiveEncoderStats | null>(null);
   const liveSummaryRef = useRef(new LiveSessionSummary());
   const [frameGenConfig, setFrameGenConfig] = useState<FrameGenConfig>(() => ({
@@ -2105,14 +2108,52 @@ export default function App() {
     };
   }, [isTauriEnv]);
 
+  useEffect(() => {
+    if (!isTauriEnv) return;
+    let cancelled = false;
+    const invoke = (
+      window as unknown as {
+        __TAURI_INTERNALS__?: { invoke?: <T>(cmd: string) => Promise<T> };
+      }
+    ).__TAURI_INTERNALS__?.invoke;
+    if (!invoke) return;
+    const check = () => {
+      invoke<{ version: string } | null>('check_app_update')
+        .then((info) => {
+          if (!cancelled && info) setSelfUpdate({ version: info.version });
+        })
+        .catch(() => undefined);
+    };
+    check();
+    const timer = window.setInterval(check, 6 * 60 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [isTauriEnv]);
+
+  const handleInstallUpdate = useCallback(() => {
+    if (isStreamingLive || isRecording) return;
+    const invoke = (
+      window as unknown as {
+        __TAURI_INTERNALS__?: { invoke?: (cmd: string) => Promise<unknown> };
+      }
+    ).__TAURI_INTERNALS__?.invoke;
+    if (!invoke) return;
+    setSelfUpdateState('installing');
+    // Em caso de sucesso o app reinicia sozinho
+    invoke('install_app_update').catch(() => setSelfUpdateState('failed'));
+  }, [isStreamingLive, isRecording]);
+
   const handleOpenUpdate = useCallback(() => {
-    if (!availableUpdate) return;
     const invoke = (
       window as unknown as {
         __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
       }
     ).__TAURI_INTERNALS__?.invoke;
-    void invoke?.('open_release_page', { url: availableUpdate.url })?.catch(() => undefined);
+    void invoke?.('open_release_page', { url: availableUpdate?.url ?? RELEASES_PAGE })?.catch(
+      () => undefined
+    );
   }, [availableUpdate]);
 
   const handleSelectTab = useCallback((tab: NavTab) => {
@@ -2402,29 +2443,74 @@ export default function App() {
         galleryCount={galleryItems.length}
       />
 
-      {availableUpdate && (
+      {selfUpdate && selfUpdateState !== 'failed' ? (
         <div
           role="status"
           data-testid="update-banner"
           className="fixed bottom-4 right-4 z-50 flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#0E131C]/95 border border-sky-400/40 text-xs text-sky-100 shadow-lg backdrop-blur-md"
         >
-          <span>Nova versão disponível ({availableUpdate.tag})</span>
-          <button
-            type="button"
-            onClick={handleOpenUpdate}
-            className="px-2.5 py-1 rounded-md bg-sky-400 text-slate-950 font-semibold cursor-pointer"
-          >
-            Baixar
-          </button>
-          <button
-            type="button"
-            aria-label="Dispensar aviso de atualização"
-            onClick={() => setAvailableUpdate(null)}
-            className="text-sky-200/70 hover:text-white cursor-pointer"
-          >
-            ✕
-          </button>
+          <span>
+            {selfUpdateState === 'installing'
+              ? 'Baixando e instalando… o CapiView reinicia sozinho.'
+              : isStreamingLive || isRecording
+              ? `Versão ${selfUpdate.version} disponível. Instale depois da live ou da gravação.`
+              : `Nova versão disponível (${selfUpdate.version})`}
+          </span>
+          {selfUpdateState !== 'installing' && (
+            <button
+              type="button"
+              data-testid="update-install-btn"
+              disabled={isStreamingLive || isRecording}
+              onClick={handleInstallUpdate}
+              className="px-2.5 py-1 rounded-md bg-sky-400 text-slate-950 font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Atualizar agora
+            </button>
+          )}
+          {selfUpdateState !== 'installing' && (
+            <button
+              type="button"
+              aria-label="Dispensar aviso de atualização"
+              onClick={() => setSelfUpdate(null)}
+              className="text-sky-200/70 hover:text-white cursor-pointer"
+            >
+              ✕
+            </button>
+          )}
         </div>
+      ) : (
+        (availableUpdate || selfUpdateState === 'failed') && (
+          <div
+            role="status"
+            data-testid="update-banner"
+            className="fixed bottom-4 right-4 z-50 flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#0E131C]/95 border border-sky-400/40 text-xs text-sky-100 shadow-lg backdrop-blur-md"
+          >
+            <span>
+              {selfUpdateState === 'failed'
+                ? 'Não foi possível atualizar sozinho. Baixe a nova versão manualmente.'
+                : `Nova versão disponível (${availableUpdate?.tag ?? ''})`}
+            </span>
+            <button
+              type="button"
+              onClick={handleOpenUpdate}
+              className="px-2.5 py-1 rounded-md bg-sky-400 text-slate-950 font-semibold cursor-pointer"
+            >
+              Baixar
+            </button>
+            <button
+              type="button"
+              aria-label="Dispensar aviso de atualização"
+              onClick={() => {
+                setAvailableUpdate(null);
+                setSelfUpdate(null);
+                setSelfUpdateState('idle');
+              }}
+              className="text-sky-200/70 hover:text-white cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        )
       )}
       {hotkeyNotice && (
         <div

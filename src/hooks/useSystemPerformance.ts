@@ -29,6 +29,38 @@ function measureEventLoopLagMs(): Promise<number> {
   });
 }
 
+interface HostMetricsPayload {
+  cpuPercent?: number;
+  cpuCores?: number;
+  cpuModel?: string;
+  memoryPercent?: number;
+  memoryUsedMb?: number;
+  memoryTotalMb?: number;
+  timestampMs?: number;
+}
+
+/** App instalado: comando nativo do Tauri. Servidor de desenvolvimento: endpoint HTTP. */
+async function fetchHostMetrics(): Promise<HostMetricsPayload | null> {
+  const tauriInvoke = (
+    window as unknown as {
+      __TAURI_INTERNALS__?: { invoke?: <T>(cmd: string) => Promise<T> };
+    }
+  ).__TAURI_INTERNALS__?.invoke;
+  if (tauriInvoke) {
+    try {
+      return await tauriInvoke<HostMetricsPayload>('get_system_metrics');
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const res = await fetch('/api/system/metrics', { cache: 'no-store' });
+    return res.ok ? ((await res.json()) as HostMetricsPayload) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function useSystemPerformance(
   enabled: boolean,
   targetFps: number,
@@ -151,17 +183,8 @@ export function useSystemPerformance(
         : undefined;
 
       try {
-        const res = await fetch('/api/system/metrics', { cache: 'no-store' });
-        if (res.ok) {
-          const data = (await res.json()) as {
-            cpuPercent?: number;
-            cpuCores?: number;
-            cpuModel?: string;
-            memoryPercent?: number;
-            memoryUsedMb?: number;
-            memoryTotalMb?: number;
-            timestampMs?: number;
-          };
+        const data = await fetchHostMetrics();
+        if (data) {
           if (!active) return;
           const cpu = Math.min(100, Math.max(0, Math.round(data.cpuPercent ?? 0)));
           const memPct = Math.min(100, Math.max(0, Math.round(data.memoryPercent ?? 0)));

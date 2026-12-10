@@ -18,6 +18,8 @@ futures-util = "0.3"
 anyhow = "1.0"
 nokhwa = { version = "0.10", default-features = false, features = ["input-native"] }
 cpal = "0.15"
+tauri-plugin-updater = "2"
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 
 [profile.release]
 panic = "abort"

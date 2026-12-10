@@ -167,7 +167,7 @@ export const FILTER_PRESETS: FilterPresetOption[] = [
     id: 'dlss_lvl2_aa',
     label: 'Nitidez Alta + Antisserrilhado',
     shortLabel: 'ALTA + AA',
-    description: 'Realce forte de detalhes com suavização de bordas (FXAA) contra serrilhados e Frame Gen 2X.',
+    description: 'Realce forte de detalhes com suavização leve de bordas contra serrilhados e Frame Gen 2X.',
     badge: 'ALTA · AA',
     sharpness: 64,
     antiAliasing: 'strong',

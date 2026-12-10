@@ -43,7 +43,7 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 
 - **Windows:** o FFmpeg já vai dentro do instalador. No x86, o FFmpeg embutido é de 64 bits e só funciona em Windows 64 bits; num Windows realmente de 32 bits, instale o FFmpeg no sistema.
 - **Linux:** o FFmpeg **não** vai embutido; instale pelo gerenciador de pacotes (`sudo apt install ffmpeg`). O `.deb` o recomenda como dependência. A transmissão direta pela GPU depende de WebCodecs, que o WebKitGTK ainda não oferece por completo, então no Linux o app tende a usar o modo de compatibilidade, que re-codifica com FFmpeg e usa mais CPU. Os pacotes Linux são compilados automaticamente, mas **ainda não foram validados com uma placa de captura real**.
-- O app instalado avisa quando há um release mais novo e abre a página de download.
+- **Atualização automática:** o app instalado pelo `.exe` (Windows) ou pelo `.AppImage` (Linux) verifica sozinho se há versão nova, confere a assinatura e instala com o botão **Atualizar agora**. Ele não atualiza durante uma live ou gravação e nunca reinicia sem você clicar. Os pacotes `.msi`, `.deb` e `.rpm` não se atualizam sozinhos: o app só avisa e abre a página de download. A primeira versão com esse recurso precisa ser instalada à mão; as seguintes se atualizam.
 
 ---
 
@@ -86,11 +86,11 @@ Para evitar nomes que prometem mais do que entregam:
 | **Frame Gen: Movimento compensado** | Estima o movimento de blocos 16×16 entre dois quadros reais e desenha o quadro intermediário na GPU (WebGL2). Cai na mistura simples onde a estimativa falha. | Adiciona 1 quadro da fonte de latência. Movimentos muito rápidos melhoram pouco; pode haver artefatos em bordas. Se a fonte já entrega ≥ 95% do alvo, não gera nada. |
 | **Frame Gen: Mistura simples** | Sobrepõe dois quadros reais (fantasma em movimento). | Mais leve, qualidade menor. |
 | **Nitidez** | Kernel de realce 3×3 real. | Desligado durante a live no modo de baixa latência. |
-| **Antisserrilhado** | Desfoque gaussiano leve + realce. | **Não é FXAA**: suaviza de forma grosseira. |
-| **HDR** | Coloca o preview no espaço de cor Display-P3 quando o monitor reporta HDR. | **Não captura nem transmite HDR**: live e gravação são SDR (H.264 8 bits). |
-| **Latência zero** | Pula o atraso de sincronia, o limitador e os filtros de voz do navegador na captura. | Os milissegundos exibidos são estimativas por fórmula, não medições. |
-| **CPU/RAM no overlay** | No app instalado, são estimativas (atraso do navegador e memória do JavaScript). | Medição real do sistema só no modo de desenvolvimento (`npm run dev`). |
-| **Encoder (NVENC/QSV/AMF)** | Vale no modo de compatibilidade (FFmpeg). | No pipeline direto, o navegador escolhe o codificador de GPU; a escolha na lista não muda isso. |
+| **Suavizar bordas** | Desfoque gaussiano leve + realce. | **Não é FXAA**: suaviza de forma simples. |
+| **Cores amplas (HDR)** | Coloca o preview no espaço de cor Display-P3 quando o monitor reporta HDR. | **Não captura nem transmite HDR**: live e gravação são SDR (H.264 8 bits). A tela avisa isso. |
+| **Latência zero** | Pula o atraso de sincronia, o limitador e os filtros de voz do navegador na captura. | O app não exibe milissegundos estimados; o atraso real depende do driver da placa e do navegador e não é medido. |
+| **CPU/RAM no overlay** | No app instalado, lê CPU e RAM reais do sistema por um comando nativo. | Se a leitura nativa falhar, o overlay cai para uma estimativa do navegador e avisa "Navegador (estimativa)". A primeira leitura de CPU pode vir baixa. |
+| **Encoder (NVENC/QSV/AMF)** | Vale no modo de compatibilidade (FFmpeg) ou ao escolher CPU x264. | No pipeline direto, o navegador escolhe o codificador de GPU; a tela explica isso abaixo da lista. |
 
 ---
 
@@ -197,6 +197,8 @@ npx @tauri-apps/cli build   # instalador da sua plataforma
 
 - **CI** (`.github/workflows/ci.yml`): em PRs e branches, roda tipos, testes, build do front-end, `clippy` e `cargo test`.
 - **Release** (`.github/workflows/release.yml`): em cada push na `main` (e em tags `v*`), compila as 4 plataformas em paralelo, **só se `tsc` e os testes passarem**, e publica tudo em uma Release com a tag `v<versão>-build.<número>`. Se um alvo secundário (Linux ou Windows x86) falhar, o Windows x64 ainda é publicado.
+- **Versões:** cada build recebe a versão `0.1.<número do run>` (ex.: `0.1.41`), sempre crescente, e é isso que o atualizador compara.
+- **Assinatura do auto-update:** exige os secrets `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` no repositório (*Settings → Secrets and variables → Actions*). Com eles, o workflow assina os instaladores e publica o `latest.json` na Release. Sem eles, o release sai normalmente, só que sem auto-update. A chave pública fica em `src-tauri/tauri.conf.json`; **guarde a chave privada e a senha**, porque sem elas não dá para publicar atualizações que os apps já instalados aceitem.
 - Disparo manual (*Run workflow*) com a opção **publicar** desmarcada compila tudo sem criar Release, útil para testar.
 
 ---

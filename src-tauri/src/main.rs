@@ -23,6 +23,7 @@ fn main() {
     disable_webview_background_throttling();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(commands::StudioState::default())
         .invoke_handler(tauri::generate_handler![
             commands::list_capture_devices,
@@ -32,6 +33,9 @@ fn main() {
             commands::get_stream_diagnostics_log,
             commands::open_output_folder,
             commands::open_release_page,
+            commands::get_system_metrics,
+            commands::check_app_update,
+            commands::install_app_update,
         ])
         .run(tauri::generate_context!())
         .expect("Falha ao iniciar o CapiView");

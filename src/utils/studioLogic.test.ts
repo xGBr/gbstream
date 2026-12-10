@@ -867,7 +867,6 @@ test('evaluateZeroLatencyPlan bypasses extra audio buffers when capture card is 
   assert.equal(offPlan.bypassDelayBuffer, false);
   assert.equal(offPlan.bypassDynamicsLimiter, false);
   assert.equal(offPlan.effectiveDelayMs, 35);
-  assert.equal(offPlan.savedLatencyMs, 0);
 
   const armedPlan = evaluateZeroLatencyPlan({
     enabled: true,
@@ -881,7 +880,6 @@ test('evaluateZeroLatencyPlan bypasses extra audio buffers when capture card is 
   assert.equal(armedPlan.isActive, false);
   assert.equal(armedPlan.forceDirectLpcm, true);
   assert.equal(armedPlan.bypassDelayBuffer, false);
-  assert.ok(armedPlan.savedLatencyMs > 20);
 
   const activePlan = evaluateZeroLatencyPlan({
     enabled: true,
@@ -896,8 +894,6 @@ test('evaluateZeroLatencyPlan bypasses extra audio buffers when capture card is 
   assert.equal(activePlan.bypassDelayBuffer, true);
   assert.equal(activePlan.bypassDynamicsLimiter, true);
   assert.equal(activePlan.effectiveDelayMs, 0);
-  assert.ok(activePlan.estimatedLatencyMs <= 10);
-  assert.ok(activePlan.estimatedLatencyMs < activePlan.standardLatencyMs);
   assert.equal(activePlan.targetCaptureLatencySec, 0.004);
   assert.ok(activePlan.bypassedStages.length >= 3);
 });
@@ -960,7 +956,7 @@ test('Image filter presets and multi-stage anti-aliasing pipeline resolve accura
   });
   assert.equal(lvl2AaPipe.useSvgFilter, true);
   assert.ok(lvl2AaPipe.blurStdDeviation >= 0.6);
-  assert.equal(lvl2AaPipe.aaLabel, 'FXAA Forte');
+  assert.equal(lvl2AaPipe.aaLabel, 'Suavização forte');
   assert.ok(lvl2AaPipe.clarityContrastDeltaPct > 0);
 });
 
