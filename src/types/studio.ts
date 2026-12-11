@@ -77,7 +77,8 @@ export type StudioInspectorTab =
   | 'framegen'
   | 'color'
   | 'audio'
-  | 'display';
+  | 'display'
+  | 'translate';
 
 export interface AudioOutputDevice {
   deviceId: string;
@@ -368,7 +369,8 @@ export type HotkeyActionId =
   | 'toggleLiveStream'
   | 'sceneGame'
   | 'sceneChat'
-  | 'sceneBrb';
+  | 'sceneBrb'
+  | 'toggleTranslation';
 
 /** Cena ativa: jogo normal, só conversa (som do jogo mudo) ou "volto já" (tela coberta e tudo mudo). */
 export type StudioSceneId = 'game' | 'chat' | 'brb';

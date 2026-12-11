@@ -1,3 +1,6 @@
+import { drawTranslationBoxes } from '../utils/translationRenderer';
+import type { TranslationBox } from '../utils/gameTranslation';
+import type { TranslationFrameGrabber } from '../hooks/useGameTranslation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FrameGenRenderer } from '../utils/frameGenRenderer';
 import type { LiveEncoderStats } from '../utils/liveEncoder';
@@ -92,6 +95,12 @@ interface PreviewCanvasProps {
   overlays: TextOverlay[];
   /** Quando falso, os textos ficam fora do quadro enviado à transmissão. */
   includeOverlaysInLive?: boolean;
+  /** Caixas com a tradução do texto do jogo (espaço lógico 1280x720). */
+  translationBoxes?: TranslationBox[];
+  /** Quando falso, a tradução aparece só no preview. */
+  includeTranslationInLive?: boolean;
+  /** Recebe a função que captura um recorte da imagem da placa para o OCR. */
+  translationGrabberRef?: { current: TranslationFrameGrabber | null };
   telemetry: CaptureTelemetry;
   captureProfile: CaptureProfile;
   effectiveFps: number;
@@ -172,6 +181,9 @@ interface DeviceOption {
 export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   overlays,
   includeOverlaysInLive = true,
+  translationBoxes,
+  includeTranslationInLive = false,
+  translationGrabberRef,
   telemetry,
   captureProfile,
   effectiveFps,
@@ -569,6 +581,40 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const overlaysRef = useRef(overlays);
   const includeOverlaysInLiveRef = useRef(includeOverlaysInLive);
   includeOverlaysInLiveRef.current = includeOverlaysInLive;
+  const translationBoxesRef = useRef<TranslationBox[]>([]);
+  translationBoxesRef.current = translationBoxes ?? [];
+  const includeTranslationInLiveRef = useRef(includeTranslationInLive);
+  includeTranslationInLiveRef.current = includeTranslationInLive;
+
+  // Entrega ao hook de tradução uma função que recorta a imagem da placa (já com o corte do usuário) em RGBA.
+  useEffect(() => {
+    if (!translationGrabberRef) return;
+    const offscreen = document.createElement('canvas');
+    translationGrabberRef.current = (region) => {
+      const vid = videoRef.current;
+      if (!vid || vid.readyState < 2 || !hasSignalRef.current) return null;
+      const srcW = vid.videoWidth;
+      const srcH = vid.videoHeight;
+      if (!srcW || !srcH) return null;
+      const crop = computeCroppedSourceRect(srcW, srcH, cropConfigRef.current);
+      const sx = crop.sx + region.x * crop.sw;
+      const sy = crop.sy + region.y * crop.sh;
+      const sw = region.w * crop.sw;
+      const sh = region.h * crop.sh;
+      const outW = Math.max(16, Math.min(1920, Math.round(sw)));
+      const outH = Math.max(16, Math.round((sh * outW) / sw));
+      if (offscreen.width !== outW) offscreen.width = outW;
+      if (offscreen.height !== outH) offscreen.height = outH;
+      const octx = offscreen.getContext('2d', { willReadFrequently: true });
+      if (!octx) return null;
+      octx.drawImage(vid, sx, sy, sw, sh, 0, 0, outW, outH);
+      const image = octx.getImageData(0, 0, outW, outH);
+      return { data: image.data, width: outW, height: outH };
+    };
+    return () => {
+      translationGrabberRef.current = null;
+    };
+  }, [translationGrabberRef]);
   const telemetryRef = useRef(telemetry);
   const hasSignalRef = useRef(hasSignal);
   const overlaysHiddenRef = useRef(overlaysHidden);
@@ -2184,6 +2230,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           activeCtx.fillStyle = ov.textColor;
           activeCtx.fillText(resolved, x + padX, y + padY);
         }
+      }
+
+      // Tradução do texto do jogo (OCR + tradução offline); só vai para a live se a opção estiver ligada
+      const translationToDraw =
+        hasActiveBroadcastCanvas && !includeTranslationInLiveRef.current
+          ? []
+          : translationBoxesRef.current;
+      if (translationToDraw.length > 0) {
+        drawTranslationBoxes(activeCtx, translationToDraw);
       }
 
       // Picture-in-Picture da Facecam (com cantos arredondados, espelho e borda)

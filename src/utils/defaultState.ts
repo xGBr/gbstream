@@ -549,6 +549,7 @@ export const DEFAULT_HOTKEY_BINDINGS: HotkeyBindings = {
   sceneGame: 'Alt+1',
   sceneChat: 'Alt+2',
   sceneBrb: 'Alt+3',
+  toggleTranslation: 'Alt+T',
 };
 
 export const HOTKEY_PRESETS: Array<{
@@ -586,6 +587,7 @@ export const HOTKEY_PRESETS: Array<{
       sceneGame: 'Alt+1',
       sceneChat: 'Alt+2',
       sceneBrb: 'Alt+3',
+      toggleTranslation: 'Alt+T',
     },
   },
   {
@@ -611,6 +613,7 @@ export const HOTKEY_PRESETS: Array<{
       sceneGame: 'Alt+1',
       sceneChat: 'Alt+2',
       sceneBrb: 'Alt+3',
+      toggleTranslation: 'Alt+T',
     },
   },
 ];
@@ -747,6 +750,12 @@ export const HOTKEY_ACTION_LABELS: Array<{
     category: 'studio',
     label: 'Cena: Volto já',
     description: 'Cobre a imagem com a tela "Volto já" (inclusive na live) e silencia jogo e microfone.',
+  },
+  {
+    id: 'toggleTranslation',
+    category: 'studio',
+    label: 'Ligar/desligar tradução do jogo',
+    description: 'Liga ou desliga a tradução em tempo real do texto do jogo (inglês → português).',
   },
 ];
 

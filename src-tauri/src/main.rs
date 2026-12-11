@@ -2,6 +2,7 @@
 
 mod capture;
 mod commands;
+mod ocr;
 mod stream;
 
 /// Impede que o WebView2 reduza timers e quadros quando o CapiView fica em segundo plano
@@ -34,6 +35,8 @@ fn main() {
             commands::open_output_folder,
             commands::open_release_page,
             commands::get_system_metrics,
+            ocr::ocr_status,
+            ocr::ocr_recognize,
             commands::check_app_update,
             commands::install_app_update,
         ])

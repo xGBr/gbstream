@@ -27,3 +27,14 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 strip = true
+
+# OCR nativo do Windows (Windows.Media.Ocr); mesma versão que o restante da árvore já usa
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.54", features = [
+  "Foundation_Collections",
+  "Globalization",
+  "Graphics_Imaging",
+  "Media_Ocr",
+  "Storage_Streams",
+  "Win32_System_WinRT",
+] }
