@@ -33,8 +33,10 @@ pub struct OcrStatus {
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn rgba_to_bgra(rgba: &[u8]) -> Vec<u8> {
     let mut out = rgba.to_vec();
-    for px in out.chunks_exact_mut(4) {
-        px.swap(0, 2);
+    let mut i = 0;
+    while i + 3 < out.len() {
+        out.swap(i, i + 2);
+        i += 4;
     }
     out
 }
