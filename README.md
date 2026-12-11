@@ -64,6 +64,13 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 - **Microfone:** dispositivo, volume, mudo, redução de ruído/eco e medidor.
 - **Avançado (recolhido por padrão):** sincronia som/imagem (0–250 ms), **Latência zero** e qualidade da gravação em 3 opções (*Compatível* AAC 192, *Padrão* Opus 320, *Sem perdas* FLAC, que exige MKV).
 
+### Tradução de jogos em tempo real (beta)
+- Lê o texto em inglês da tela do jogo com o **OCR nativo do Windows**, traduz para português **offline** (modelo do Mozilla Firefox Translations, via Bergamot/WebAssembly) e desenha a tradução numa caixa por cima do texto original.
+- Aba **Tradução** no painel do Studio: ligar/desligar (atalho `Alt+T`, editável), região lida (parte de baixo, de cima ou tela toda), frequência, **glossário por jogo** (`original = tradução`) e opção de mostrar a tradução **também na live** (desligada por padrão: só você vê).
+- Só trabalha quando a imagem muda e guarda as frases já traduzidas, para pesar pouco no desempenho. Tudo roda no seu computador.
+- Requisitos: app instalado no **Windows** com o idioma de OCR de inglês (se faltar, a aba mostra o comando `Add-WindowsCapability -Online -Name "Language.OCR~~~en-US~0.0.1.0"`).
+- Limites: a qualidade depende da fonte do jogo (letras claras em menus e legendas funcionam bem; texto estilizado, pequeno ou sobre cenário falha); a tradução automática pode errar nomes e às vezes usa português de Portugal; só inglês → português por enquanto.
+
 ### Transmissão, gravação e galeria
 - **Multi-plataforma:** Twitch, YouTube Live, Kick e TikTok LIVE via RTMP/RTMPS, com diagnóstico de servidores, metas de doação, alertas e chat da Twitch.
 - **Pipeline direto por GPU:** codificação H.264/AAC no próprio app (WebCodecs) e envio ao FFmpeg em modo `-c copy`, com **bitrate adaptativo** conforme o upload medido.
@@ -91,6 +98,7 @@ Para evitar nomes que prometem mais do que entregam:
 | **Latência zero** | Pula o atraso de sincronia, o limitador e os filtros de voz do navegador na captura. | O app não exibe milissegundos estimados; o atraso real depende do driver da placa e do navegador e não é medido. |
 | **CPU/RAM no overlay** | No app instalado, lê CPU e RAM reais do sistema por um comando nativo. | Se a leitura nativa falhar, o overlay cai para uma estimativa do navegador e avisa "Navegador (estimativa)". A primeira leitura de CPU pode vir baixa. |
 | **Encoder (NVENC/QSV/AMF)** | Vale no modo de compatibilidade (FFmpeg) ou ao escolher CPU x264. | No pipeline direto, o navegador escolhe o codificador de GPU; a tela explica isso abaixo da lista. |
+| **Tradução de jogos** | OCR do Windows + tradução offline inglês→português, caixa sobreposta e glossário. | Beta, sem validação com a placa e jogos reais ainda. Depende da qualidade do OCR; só inglês. |
 
 ---
 

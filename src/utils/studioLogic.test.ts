@@ -719,12 +719,12 @@ test('hotkey formatting, matching, presets, and conflict detection work cleanly'
   );
   assert.equal(conflict, 'toggleRecording');
 
-  // Every market preset must have 18 unique conflict-free bindings and be detected accurately
+  // Every market preset must have 19 unique conflict-free bindings and be detected accurately
   for (const preset of HOTKEY_PRESETS) {
     const entries = Object.entries(preset.bindings);
-    assert.equal(entries.length, 18, `Preset ${preset.id} should define all 18 actions`);
+    assert.equal(entries.length, 19, `Preset ${preset.id} should define all 19 actions`);
     const uniqueBindings = new Set(entries.map(([, v]) => v.toLowerCase()));
-    assert.equal(uniqueBindings.size, 18, `Preset ${preset.id} must have zero duplicate hotkeys`);
+    assert.equal(uniqueBindings.size, 19, `Preset ${preset.id} must have zero duplicate hotkeys`);
     assert.equal(detectActiveHotkeyPreset(preset.bindings, HOTKEY_PRESETS), preset.id);
   }
 

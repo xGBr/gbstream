@@ -8,6 +8,12 @@ import { PreviewCanvas } from './components/PreviewCanvas';
 import { StudioInspectorSidebar } from './components/StudioInspectorSidebar';
 import { TopBar } from './components/TopBar';
 import { useSystemPerformance } from './hooks/useSystemPerformance';
+import { useGameTranslation, type TranslationFrameGrabber } from './hooks/useGameTranslation';
+import {
+  sanitizeTranslationConfig,
+  type TranslationBox,
+  type TranslationConfig,
+} from './utils/gameTranslation';
 
 const AudioSettingsView = lazy(() =>
   import('./components/AudioSettingsView').then((m) => ({ default: m.AudioSettingsView }))
@@ -153,6 +159,7 @@ const STORAGE_KEYS = {
   telemetrySidebar: 'pulsecast.telemetrySidebar.v1',
   perfOverlay: 'pulsecast.perfOverlay.v1',
   frameGen: 'pulsecast.frameGen.v1',
+  translation: 'capiview.translation.v1',
   studioEnhancements: 'pulsecast.studioEnhancements.v1',
   audioQuality: 'capiview.audioQuality.v1',
   consoleProfiles: 'capiview.consoleProfiles.v1',
@@ -353,6 +360,21 @@ export default function App() {
     ...DEFAULT_FRAME_GEN_CONFIG,
     ...migrateFrameGenConfig(loadSaved<Partial<FrameGenConfig>>(STORAGE_KEYS.frameGen, {})),
   }));
+  // A tradução sempre começa desligada ao abrir o app (é um recurso pesado); as demais opções ficam salvas.
+  const [translationConfig, setTranslationConfig] = useState<TranslationConfig>(() => ({
+    ...sanitizeTranslationConfig(loadSaved<unknown>(STORAGE_KEYS.translation, {})),
+    enabled: false,
+  }));
+  const [translationBoxes, setTranslationBoxes] = useState<TranslationBox[]>([]);
+  const translationGrabberRef = useRef<TranslationFrameGrabber | null>(null);
+  const translationStatus = useGameTranslation(
+    translationConfig,
+    translationGrabberRef,
+    setTranslationBoxes
+  );
+  const handleUpdateTranslation = useCallback((patch: Partial<TranslationConfig>) => {
+    setTranslationConfig((prev) => sanitizeTranslationConfig({ ...prev, ...patch }));
+  }, []);
   const [studioEnhancements, setStudioEnhancements] = useState<StudioEnhancementsConfig>(() => ({
     ...DEFAULT_STUDIO_ENHANCEMENTS,
     ...migrateStudioEnhancements(loadSaved<Partial<StudioEnhancementsConfig>>(STORAGE_KEYS.studioEnhancements, {})),
@@ -540,6 +562,7 @@ export default function App() {
   usePersistToStorage(STORAGE_KEYS.telemetrySidebar, telemetrySidebarOpen);
   usePersistToStorage(STORAGE_KEYS.perfOverlay, perfOverlayVisible);
   usePersistToStorage(STORAGE_KEYS.frameGen, frameGenConfig);
+  usePersistToStorage(STORAGE_KEYS.translation, translationConfig);
   usePersistToStorage(STORAGE_KEYS.studioEnhancements, studioEnhancements);
   usePersistToStorage(STORAGE_KEYS.hdmiGain, hdmiGain);
 
@@ -2055,6 +2078,15 @@ export default function App() {
             return { ...prev, enabled: next };
           });
           break;
+        case 'toggleTranslation':
+          setTranslationConfig((prev) => {
+            const next = !prev.enabled;
+            showHotkeyNotice(
+              next ? 'Atalho: Tradução do jogo ativada' : 'Atalho: Tradução do jogo desativada'
+            );
+            return { ...prev, enabled: next };
+          });
+          break;
         case 'sceneGame':
           handleSelectScene('game');
           break;
@@ -2569,6 +2601,9 @@ export default function App() {
               hdrSupport={hdrSupport}
               imageConfig={imageConfig}
               frameGenConfig={frameGenConfig}
+              translationBoxes={translationBoxes}
+              includeTranslationInLive={translationConfig.includeInLive}
+              translationGrabberRef={translationGrabberRef}
               enhancements={studioEnhancements}
               activeBannerAlert={activeBannerAlert}
               isStudioTabActive={activeTab === 'studio'}
@@ -2625,6 +2660,10 @@ export default function App() {
               activeTab={studioInspectorTab}
               onSelectTab={setStudioInspectorTab}
               onCollapse={() => setTelemetrySidebarOpen(false)}
+              translationConfig={translationConfig}
+              translationStatus={translationStatus}
+              onUpdateTranslation={handleUpdateTranslation}
+              translationHotkey={hotkeyBindings.toggleTranslation}
               frameGenConfig={frameGenConfig}
               onUpdateFrameGen={(patch) =>
                 setFrameGenConfig((prev) => ({ ...prev, ...patch }))

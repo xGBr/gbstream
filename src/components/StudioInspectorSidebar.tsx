@@ -1,3 +1,6 @@
+import TranslationPanel from './TranslationPanel';
+import type { TranslationStatus } from '../hooks/useGameTranslation';
+import type { TranslationConfig } from '../utils/gameTranslation';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
@@ -79,6 +82,10 @@ interface StudioInspectorSidebarProps {
   onCollapse: () => void;
 
   // Frame Gen
+  translationConfig: TranslationConfig;
+  translationStatus: TranslationStatus;
+  onUpdateTranslation: (patch: Partial<TranslationConfig>) => void;
+  translationHotkey?: string;
   frameGenConfig: FrameGenConfig;
   onUpdateFrameGen: (patch: Partial<FrameGenConfig>) => void;
   onResetFrameGen: () => void;
@@ -170,6 +177,7 @@ const INSPECTOR_TABS: Array<{ id: StudioInspectorTab; label: string }> = [
   { id: 'color', label: 'Cor' },
   { id: 'audio', label: 'Áudio' },
   { id: 'display', label: 'Tela' },
+  { id: 'translate', label: 'Tradução' },
 ];
 
 interface SwitchControlProps {
@@ -250,6 +258,10 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   activeTab,
   onSelectTab,
   onCollapse,
+  translationConfig,
+  translationStatus,
+  onUpdateTranslation,
+  translationHotkey,
   frameGenConfig,
   onUpdateFrameGen,
   onResetFrameGen,
@@ -699,6 +711,16 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
               </button>
             </div>
           </div>
+        )}
+
+        {/* ================= ABA: TRADUÇÃO ================= */}
+        {activeTab === 'translate' && (
+          <TranslationPanel
+            config={translationConfig}
+            status={translationStatus}
+            onUpdate={onUpdateTranslation}
+            toggleHotkey={translationHotkey}
+          />
         )}
 
         {/* ================= ABA: QUALIDADE ================= */}
