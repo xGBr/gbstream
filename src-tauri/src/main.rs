@@ -37,6 +37,7 @@ fn main() {
             commands::get_system_metrics,
             ocr::ocr_status,
             ocr::ocr_recognize,
+            commands::get_app_version,
             commands::check_app_update,
             commands::install_app_update,
         ])

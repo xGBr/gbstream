@@ -1,0 +1,124 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { detectUpdatedFrom, type UpdaterState } from '../utils/appUpdate';
+
+type TauriInvoke = <T>(cmd: string) => Promise<T>;
+
+function getInvoke(): TauriInvoke | null {
+  return (
+    (window as unknown as { __TAURI_INTERNALS__?: { invoke?: TauriInvoke } }).__TAURI_INTERNALS__
+      ?.invoke ?? null
+  );
+}
+
+const LAST_SEEN_KEY = 'capiview.lastSeenVersion.v1';
+const RECHECK_MS = 6 * 60 * 60 * 1000;
+
+function readLastSeen(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_SEEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeLastSeen(version: string): void {
+  try {
+    window.localStorage.setItem(LAST_SEEN_KEY, version);
+  } catch {
+    /* sem armazenamento: só não avisamos "atualizado" */
+  }
+}
+
+export interface AppUpdater {
+  /** Só existe no app instalado (Tauri). */
+  supported: boolean;
+  version: string | null;
+  state: UpdaterState;
+  /** A instalação automática falhou; o app oferece o download manual. */
+  installFailed: boolean;
+  /** Versão anterior, quando o app acabou de ser atualizado. */
+  updatedFrom: string | null;
+  bannerDismissed: boolean;
+  dismissBanner: () => void;
+  check: () => void;
+  install: () => void;
+}
+
+/**
+ * Versão do app e auto-update: mostra a versão atual, verifica ao abrir, a cada 6 horas
+ * e sob demanda, e nunca instala durante live ou gravação.
+ */
+export function useAppUpdater(busy: boolean): AppUpdater {
+  const supported = getInvoke() !== null;
+  const [version, setVersion] = useState<string | null>(null);
+  const [state, setState] = useState<UpdaterState>({ kind: 'idle' });
+  const [installFailed, setInstallFailed] = useState(false);
+  const [updatedFrom, setUpdatedFrom] = useState<string | null>(null);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+
+  const check = useCallback(() => {
+    const invoke = getInvoke();
+    if (!invoke) return;
+    const kind = stateRef.current.kind;
+    if (kind === 'checking' || kind === 'installing') return;
+    setState({ kind: 'checking' });
+    invoke<{ version: string } | null>('check_app_update')
+      .then((info) => {
+        const checkedAt = Date.now();
+        setState(
+          info
+            ? { kind: 'available', version: info.version, checkedAt }
+            : { kind: 'up-to-date', checkedAt }
+        );
+        if (info) setBannerDismissed(false);
+      })
+      .catch((e: unknown) => {
+        setState({
+          kind: 'error',
+          message: e instanceof Error ? e.message : String(e),
+          checkedAt: Date.now(),
+        });
+      });
+  }, []);
+
+  const install = useCallback(() => {
+    const invoke = getInvoke();
+    const current = stateRef.current;
+    if (!invoke || busyRef.current || current.kind !== 'available') return;
+    setInstallFailed(false);
+    setState({ kind: 'installing', version: current.version });
+    // Em caso de sucesso o app reinicia sozinho
+    invoke('install_app_update').catch(() => {
+      setInstallFailed(true);
+      setState({ kind: 'available', version: current.version, checkedAt: Date.now() });
+    });
+  }, []);
+
+  useEffect(() => {
+    const invoke = getInvoke();
+    if (!invoke) return;
+    let cancelled = false;
+    invoke<string>('get_app_version')
+      .then((v) => {
+        if (cancelled) return;
+        setVersion(v);
+        setUpdatedFrom(detectUpdatedFrom(readLastSeen(), v));
+        writeLastSeen(v);
+      })
+      .catch(() => undefined);
+    check();
+    const timer = window.setInterval(check, RECHECK_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [check]);
+
+  const dismissBanner = useCallback(() => setBannerDismissed(true), []);
+
+  return { supported, version, state, installFailed, updatedFrom, bannerDismissed, dismissBanner, check, install };
+}

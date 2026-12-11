@@ -8,6 +8,9 @@ import { PreviewCanvas } from './components/PreviewCanvas';
 import { StudioInspectorSidebar } from './components/StudioInspectorSidebar';
 import { TopBar } from './components/TopBar';
 import { useSystemPerformance } from './hooks/useSystemPerformance';
+import { useAppUpdater } from './hooks/useAppUpdater';
+import AppVersionBadge from './components/AppVersionBadge';
+import { formatVersion } from './utils/appUpdate';
 import { useGameTranslation, type TranslationFrameGrabber } from './hooks/useGameTranslation';
 import {
   sanitizeTranslationConfig,
@@ -351,9 +354,6 @@ export default function App() {
     loadSaved<boolean>(STORAGE_KEYS.perfOverlay, true)
   );
   const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
-  // Atualização que o próprio app consegue baixar, verificar a assinatura e instalar
-  const [selfUpdate, setSelfUpdate] = useState<{ version: string } | null>(null);
-  const [selfUpdateState, setSelfUpdateState] = useState<'idle' | 'installing' | 'failed'>('idle');
   const [liveStats, setLiveStats] = useState<LiveEncoderStats | null>(null);
   const liveSummaryRef = useRef(new LiveSessionSummary());
   const [frameGenConfig, setFrameGenConfig] = useState<FrameGenConfig>(() => ({
@@ -2140,42 +2140,16 @@ export default function App() {
     };
   }, [isTauriEnv]);
 
-  useEffect(() => {
-    if (!isTauriEnv) return;
-    let cancelled = false;
-    const invoke = (
-      window as unknown as {
-        __TAURI_INTERNALS__?: { invoke?: <T>(cmd: string) => Promise<T> };
-      }
-    ).__TAURI_INTERNALS__?.invoke;
-    if (!invoke) return;
-    const check = () => {
-      invoke<{ version: string } | null>('check_app_update')
-        .then((info) => {
-          if (!cancelled && info) setSelfUpdate({ version: info.version });
-        })
-        .catch(() => undefined);
-    };
-    check();
-    const timer = window.setInterval(check, 6 * 60 * 60 * 1000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [isTauriEnv]);
+  const appUpdater = useAppUpdater(isStreamingLive || isRecording);
 
-  const handleInstallUpdate = useCallback(() => {
-    if (isStreamingLive || isRecording) return;
-    const invoke = (
-      window as unknown as {
-        __TAURI_INTERNALS__?: { invoke?: (cmd: string) => Promise<unknown> };
-      }
-    ).__TAURI_INTERNALS__?.invoke;
-    if (!invoke) return;
-    setSelfUpdateState('installing');
-    // Em caso de sucesso o app reinicia sozinho
-    invoke('install_app_update').catch(() => setSelfUpdateState('failed'));
-  }, [isStreamingLive, isRecording]);
+  // Depois de uma atualização, avisa uma vez qual versão o app passou a usar
+  useEffect(() => {
+    if (appUpdater.updatedFrom && appUpdater.version) {
+      showHotkeyNotice(
+        `CapiView atualizado: ${formatVersion(appUpdater.updatedFrom)} → ${formatVersion(appUpdater.version)}`
+      );
+    }
+  }, [appUpdater.updatedFrom, appUpdater.version, showHotkeyNotice]);
 
   const handleOpenUpdate = useCallback(() => {
     const invoke = (
@@ -2473,37 +2447,42 @@ export default function App() {
         livePlatformCount={livePlatformCount}
         isStandby={isStandby}
         galleryCount={galleryItems.length}
+        versionSlot={
+          <AppVersionBadge updater={appUpdater} busy={isStreamingLive || isRecording} />
+        }
       />
 
-      {selfUpdate && selfUpdateState !== 'failed' ? (
+      {(appUpdater.state.kind === 'available' || appUpdater.state.kind === 'installing') &&
+      !appUpdater.installFailed &&
+      !appUpdater.bannerDismissed ? (
         <div
           role="status"
           data-testid="update-banner"
           className="fixed bottom-4 right-4 z-50 flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#0E131C]/95 border border-sky-400/40 text-xs text-sky-100 shadow-lg backdrop-blur-md"
         >
           <span>
-            {selfUpdateState === 'installing'
+            {appUpdater.state.kind === 'installing'
               ? 'Baixando e instalando… o CapiView reinicia sozinho.'
               : isStreamingLive || isRecording
-              ? `Versão ${selfUpdate.version} disponível. Instale depois da live ou da gravação.`
-              : `Nova versão disponível (${selfUpdate.version})`}
+              ? `Versão ${formatVersion(appUpdater.state.version)} disponível. Instale depois da live ou da gravação.`
+              : `Nova versão disponível (${formatVersion(appUpdater.state.version)})`}
           </span>
-          {selfUpdateState !== 'installing' && (
+          {appUpdater.state.kind !== 'installing' && (
             <button
               type="button"
               data-testid="update-install-btn"
               disabled={isStreamingLive || isRecording}
-              onClick={handleInstallUpdate}
+              onClick={appUpdater.install}
               className="px-2.5 py-1 rounded-md bg-sky-400 text-slate-950 font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Atualizar agora
             </button>
           )}
-          {selfUpdateState !== 'installing' && (
+          {appUpdater.state.kind !== 'installing' && (
             <button
               type="button"
               aria-label="Dispensar aviso de atualização"
-              onClick={() => setSelfUpdate(null)}
+              onClick={appUpdater.dismissBanner}
               className="text-sky-200/70 hover:text-white cursor-pointer"
             >
               ✕
@@ -2511,14 +2490,14 @@ export default function App() {
           )}
         </div>
       ) : (
-        (availableUpdate || selfUpdateState === 'failed') && (
+        (availableUpdate || appUpdater.installFailed) && (
           <div
             role="status"
             data-testid="update-banner"
             className="fixed bottom-4 right-4 z-50 flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#0E131C]/95 border border-sky-400/40 text-xs text-sky-100 shadow-lg backdrop-blur-md"
           >
             <span>
-              {selfUpdateState === 'failed'
+              {appUpdater.installFailed
                 ? 'Não foi possível atualizar sozinho. Baixe a nova versão manualmente.'
                 : `Nova versão disponível (${availableUpdate?.tag ?? ''})`}
             </span>
@@ -2534,8 +2513,7 @@ export default function App() {
               aria-label="Dispensar aviso de atualização"
               onClick={() => {
                 setAvailableUpdate(null);
-                setSelfUpdate(null);
-                setSelfUpdateState('idle');
+                appUpdater.dismissBanner();
               }}
               className="text-sky-200/70 hover:text-white cursor-pointer"
             >
