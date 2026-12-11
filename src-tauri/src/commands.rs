@@ -222,3 +222,9 @@ pub async fn install_app_update(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     app.restart()
 }
+
+/// Versão em execução (a do tauri.conf.json, já com o número do build no release).
+#[tauri::command]
+pub fn get_app_version(app: tauri::AppHandle) -> String {
+    app.package_info().version.to_string()
+}

@@ -19,6 +19,8 @@ interface TopBarProps {
   livePlatformCount?: number;
   isStandby?: boolean;
   galleryCount?: number;
+  /** Selo discreto de versão (ao lado do logo). */
+  versionSlot?: React.ReactNode;
 }
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
@@ -45,6 +47,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   livePlatformCount = 0,
   isStandby = false,
   galleryCount = 0,
+  versionSlot,
 }) => {
   return (
     <header className="relative overflow-hidden h-14 border-b border-white/[0.08] bg-[#070A0F] px-6 flex items-center justify-between gap-8 shrink-0">
@@ -73,6 +76,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           </span>
         </span>
       </a>
+      {versionSlot}
 
       <nav aria-label="Navegação principal" className="relative z-10 flex items-center gap-6 overflow-x-auto">
         {NAV_ITEMS.map((item) => {
