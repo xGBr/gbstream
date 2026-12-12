@@ -53,7 +53,7 @@ export function sanitizeTranslationConfig(raw: unknown): TranslationConfig {
     region,
     includeInLive: r.includeInLive === true,
     intervalMs: Number.isFinite(interval) ? Math.min(3000, Math.max(500, Math.round(interval))) : base.intervalMs,
-    glossary: typeof r.glossary === 'string' ? r.glossary.slice(0, 20000) : '',
+    glossary: typeof r.glossary === 'string' ? r.glossary.slice(0, GLOSSARY_MAX_CHARS) : '',
   };
 }
 
@@ -158,17 +158,157 @@ export interface GlossaryEntry {
   target: string;
 }
 
-export function parseGlossary(raw: string): GlossaryEntry[] {
-  const entries: GlossaryEntry[] = [];
-  for (const line of raw.split(/\r?\n/)) {
-    const idx = line.indexOf('=');
-    if (idx <= 0) continue;
-    const source = line.slice(0, idx).trim();
-    const target = line.slice(idx + 1).trim();
-    if (source && target) entries.push({ source, target });
+export const GLOSSARY_MAX_CHARS = 200_000;
+
+function parseEntry(piece: string): GlossaryEntry | null {
+  const idx = piece.indexOf('=');
+  if (idx <= 0) return null;
+  const source = piece.slice(0, idx).trim();
+  const target = piece.slice(idx + 1).trim();
+  return source && target ? { source, target } : null;
+}
+
+/**
+ * Lê o glossário na ordem escrita. Cada regra é "original = tradução", separada por
+ * quebra de linha ou por ";". Repetidos (sem diferenciar maiúsculas) ficam com a última.
+ */
+export function parseGlossaryEntries(raw: string): GlossaryEntry[] {
+  const byKey = new Map<string, GlossaryEntry>();
+  for (const line of raw.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    for (const piece of line.split(';')) {
+      const entry = parseEntry(piece);
+      if (!entry) continue;
+      const key = entry.source.toLowerCase();
+      byKey.delete(key);
+      byKey.set(key, entry);
+    }
   }
+  return [...byKey.values()];
+}
+
+let lastParsedRaw: string | null = null;
+let lastParsed: GlossaryEntry[] = [];
+
+/** Regras ordenadas para uso na tradução (termos maiores primeiro). Guarda o último resultado. */
+export function parseGlossary(raw: string): GlossaryEntry[] {
+  if (raw === lastParsedRaw) return lastParsed;
   // Termos maiores primeiro, para "Super Mushroom" ganhar de "Mushroom"
-  return entries.sort((a, b) => b.source.length - a.source.length);
+  lastParsed = parseGlossaryEntries(raw).sort((a, b) => b.source.length - a.source.length);
+  lastParsedRaw = raw;
+  return lastParsed;
+}
+
+/** Divide uma linha de CSV respeitando aspas ("a;b" e "" dentro de campos). */
+function splitCsvRow(line: string, delimiter: string): string[] {
+  const cols: string[] = [];
+  let cur = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') {
+        quoted = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      quoted = true;
+    } else if (ch === delimiter) {
+      cols.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  cols.push(cur.trim());
+  return cols;
+}
+
+const HEADER_SOURCE = /^(original|source|origem|ingl[eê]s|english|en|termo|texto)$/i;
+const HEADER_TARGET = /^(tradu[cç][aã]o|traducao|translation|target|portugu[eê]s|portuguese|pt|pt-br)$/i;
+
+export interface GlossaryImportResult {
+  entries: GlossaryEntry[];
+  /** Linhas não vazias que não viraram regra. */
+  ignored: number;
+}
+
+/**
+ * Lê um arquivo de glossário em qualquer um destes formatos:
+ *  - "original = tradução" (uma por linha e/ou separadas por ";")
+ *  - CSV/planilha de duas colunas, separada por ";", tabulação ou vírgula (com ou sem aspas)
+ * Linhas começando com # ou // são comentários; um cabeçalho "original;tradução" é ignorado.
+ */
+export function importGlossaryText(raw: string): GlossaryImportResult {
+  const entries: GlossaryEntry[] = [];
+  let ignored = 0;
+  const lines = raw.replace(/^\uFEFF/, '').split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#') || line.startsWith('//')) continue;
+
+    if (line.includes('=')) {
+      for (const piece of line.split(';')) {
+        if (!piece.trim()) continue;
+        const entry = parseEntry(piece);
+        if (entry) entries.push(entry);
+        else ignored++;
+      }
+      continue;
+    }
+
+    const delimiter = line.includes('\t') ? '\t' : line.includes(';') ? ';' : ',';
+    const cols = splitCsvRow(line, delimiter);
+    const source = cols[0] ?? '';
+    const target = cols[1] ?? '';
+    if (!source || !target) {
+      ignored++;
+      continue;
+    }
+    if (entries.length === 0 && HEADER_SOURCE.test(source) && HEADER_TARGET.test(target)) continue;
+    entries.push({ source, target });
+  }
+  return { entries, ignored };
+}
+
+export interface GlossaryMergeResult {
+  text: string;
+  added: number;
+  updated: number;
+}
+
+/** Soma regras novas ao glossário atual; se o termo já existe, a tradução importada vence. */
+export function mergeGlossary(currentRaw: string, incoming: GlossaryEntry[]): GlossaryMergeResult {
+  const byKey = new Map<string, GlossaryEntry>();
+  for (const entry of parseGlossaryEntries(currentRaw)) byKey.set(entry.source.toLowerCase(), entry);
+  let added = 0;
+  let updated = 0;
+  for (const entry of incoming) {
+    const key = entry.source.toLowerCase();
+    const existing = byKey.get(key);
+    if (!existing) added++;
+    else if (existing.target !== entry.target) updated++;
+    byKey.set(key, entry);
+  }
+  return { text: serializeGlossary([...byKey.values()]), added, updated };
+}
+
+/** Texto padrão do glossário: uma regra "original = tradução" por linha. */
+export function serializeGlossary(entries: GlossaryEntry[]): string {
+  return entries.map((e) => `${e.source} = ${e.target}`).join('\n');
+}
+
+function csvField(value: string): string {
+  return /[";\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
+/** CSV com ";" (abre direto no Excel em português) e BOM para manter os acentos. */
+export function glossaryToCsv(entries: GlossaryEntry[]): string {
+  const rows = entries.map((e) => `${csvField(e.source)};${csvField(e.target)}`);
+  return `\uFEFForiginal;tradução\r\n${rows.join('\r\n')}\r\n`;
 }
 
 function normalizeKey(text: string): string {
@@ -191,7 +331,10 @@ export function protectGlossaryTerms(
 ): { text: string; restore: (translated: string) => string } {
   const used: GlossaryEntry[] = [];
   let out = text;
+  const lowered = out.toLowerCase();
   glossary.forEach((entry) => {
+    // Evita montar uma regex para cada regra de um glossário grande
+    if (!lowered.includes(entry.source.toLowerCase())) return;
     const re = new RegExp(`\\b${entry.source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
     if (re.test(out)) {
       const token = `Zq${used.length}x`;
@@ -204,7 +347,7 @@ export function protectGlossaryTerms(
     restore: (translated: string) => {
       let result = translated;
       used.forEach((entry, i) => {
-        result = result.replace(new RegExp(`Zq${i}x`, 'gi'), entry.target);
+        result = result.replace(new RegExp(`Zq${i}x`, 'gi'), () => entry.target);
       });
       return result;
     },

@@ -1,7 +1,29 @@
-import React from 'react';
-import { Languages } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Download, Languages, Trash2, Upload } from 'lucide-react';
 import type { TranslationStatus } from '../hooks/useGameTranslation';
-import type { TranslationConfig, TranslationRegionPreset } from '../utils/gameTranslation';
+import {
+  GLOSSARY_MAX_CHARS,
+  glossaryToCsv,
+  importGlossaryText,
+  mergeGlossary,
+  parseGlossaryEntries,
+  serializeGlossary,
+  type TranslationConfig,
+  type TranslationRegionPreset,
+} from '../utils/gameTranslation';
+
+const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
+
+function downloadTextFile(fileName: string, content: string, mime: string): void {
+  const url = URL.createObjectURL(new Blob([content], { type: mime }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
 
 interface TranslationPanelProps {
   config: TranslationConfig;
@@ -85,6 +107,66 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
   onUpdate,
   toggleHotkey,
 }) => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [glossaryFeedback, setGlossaryFeedback] = useState<string | null>(null);
+  const glossaryCount = parseGlossaryEntries(config.glossary).length;
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > MAX_IMPORT_BYTES) {
+      setGlossaryFeedback('Arquivo grande demais (máximo 2 MB).');
+      return;
+    }
+    try {
+      const { entries, ignored } = importGlossaryText(await file.text());
+      if (entries.length === 0) {
+        setGlossaryFeedback(
+          'Nenhuma regra encontrada. Use "original = tradução" ou duas colunas separadas por ";".'
+        );
+        return;
+      }
+      const merged = mergeGlossary(config.glossary, entries);
+      if (merged.text.length > GLOSSARY_MAX_CHARS) {
+        setGlossaryFeedback('O glossário ficaria grande demais. Importe um arquivo menor.');
+        return;
+      }
+      onUpdate({ glossary: merged.text });
+      const parts = [`${merged.added} nova${merged.added === 1 ? '' : 's'}`];
+      if (merged.updated > 0) parts.push(`${merged.updated} atualizada${merged.updated === 1 ? '' : 's'}`);
+      if (ignored > 0) parts.push(`${ignored} linha${ignored === 1 ? '' : 's'} ignorada${ignored === 1 ? '' : 's'}`);
+      setGlossaryFeedback(`Importado de ${file.name}: ${parts.join(', ')}.`);
+    } catch {
+      setGlossaryFeedback('Não foi possível ler o arquivo.');
+    }
+  };
+
+  const handleExport = (format: 'txt' | 'csv') => {
+    const entries = parseGlossaryEntries(config.glossary);
+    if (entries.length === 0) {
+      setGlossaryFeedback('O glossário está vazio, não há o que exportar.');
+      return;
+    }
+    if (format === 'csv') {
+      downloadTextFile('glossario-capiview.csv', glossaryToCsv(entries), 'text/csv;charset=utf-8');
+    } else {
+      downloadTextFile(
+        'glossario-capiview.txt',
+        `${serializeGlossary(entries)}\n`,
+        'text/plain;charset=utf-8'
+      );
+    }
+    setGlossaryFeedback(`${entries.length} regra${entries.length === 1 ? '' : 's'} exportada${entries.length === 1 ? '' : 's'} em .${format}.`);
+  };
+
+  const handleClear = () => {
+    if (!config.glossary.trim()) return;
+    if (!window.confirm('Apagar todas as regras do glossário?')) return;
+    onUpdate({ glossary: '' });
+    setGlossaryFeedback('Glossário apagado.');
+  };
+
   const info = statusText(status);
   const toneClass =
     info.tone === 'ok'
@@ -190,9 +272,64 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
           Glossário do jogo
         </label>
         <p className="text-[11px] text-zinc-400 leading-relaxed">
-          Uma regra por linha, no formato <span className="text-zinc-200">original = tradução</span>.
-          Serve para nomes de itens, personagens e menus.
+          Formato <span className="text-zinc-200">original = tradução</span>, uma regra por linha ou
+          várias separadas por <span className="text-zinc-200">;</span>. Serve para nomes de itens,
+          personagens e menus. Também dá para importar um .txt ou .csv (duas colunas, com ";").
         </p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".txt,.csv,.tsv,text/plain,text/csv"
+            onChange={handleImportFile}
+            className="hidden"
+            data-testid="translation-glossary-file"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            data-testid="translation-glossary-import"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
+          >
+            <Upload className="w-3 h-3" aria-hidden="true" />
+            <span>Importar</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleExport('txt')}
+            data-testid="translation-glossary-export-txt"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
+          >
+            <Download className="w-3 h-3" aria-hidden="true" />
+            <span>Exportar .txt</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleExport('csv')}
+            data-testid="translation-glossary-export-csv"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
+          >
+            <Download className="w-3 h-3" aria-hidden="true" />
+            <span>Exportar .csv</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleClear}
+            data-testid="translation-glossary-clear"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] hover:bg-zinc-800 text-[11px] font-medium text-zinc-300 cursor-pointer"
+          >
+            <Trash2 className="w-3 h-3" aria-hidden="true" />
+            <span>Limpar</span>
+          </button>
+          <span className="ml-auto text-[11px] text-zinc-500" data-testid="translation-glossary-count">
+            {glossaryCount} regra{glossaryCount === 1 ? '' : 's'}
+          </span>
+        </div>
+        {glossaryFeedback && (
+          <p role="status" className="text-[11px] text-sky-300" data-testid="translation-glossary-feedback">
+            {glossaryFeedback}
+          </p>
+        )}
         <textarea
           id="translation-glossary"
           data-testid="translation-glossary"
@@ -200,7 +337,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
           onChange={(e) => onUpdate({ glossary: e.target.value })}
           rows={6}
           spellCheck={false}
-          placeholder={'Super Mushroom = Super Cogumelo\nStart Game = Iniciar jogo'}
+          placeholder={'Super Mushroom = Super Cogumelo;\nStart Game = Iniciar jogo;'}
           className="w-full rounded-lg bg-[#090C11] border border-white/[0.1] px-2 py-1.5 text-xs text-zinc-100 font-mono"
         />
       </div>

@@ -6,6 +6,11 @@ import {
   expandTranslationBox,
   fitTextToBox,
   glossaryExactMatch,
+  glossaryToCsv,
+  importGlossaryText,
+  mergeGlossary,
+  parseGlossaryEntries,
+  serializeGlossary,
   groupOcrLines,
   isLikelyPortuguese,
   looksTranslatable,
@@ -126,4 +131,78 @@ test('sanitizeTranslationConfig corrige valores inválidos', () => {
   assert.equal(cfg.intervalMs, 500);
   assert.equal(cfg.glossary, '');
   assert.equal(sanitizeTranslationConfig(null).includeInLive, false);
+});
+
+test('glossário aceita regras separadas por ";" na mesma linha ou em linhas', () => {
+  const um = parseGlossaryEntries('Super Mushroom = Super Cogumelo;Start Game = Iniciar jogo;');
+  assert.deepEqual(um, [
+    { source: 'Super Mushroom', target: 'Super Cogumelo' },
+    { source: 'Start Game', target: 'Iniciar jogo' },
+  ]);
+  const varias = parseGlossaryEntries('Super Mushroom = Super Cogumelo;\nStart Game = Iniciar jogo;\n');
+  assert.equal(varias.length, 2);
+  // repetido (sem diferenciar maiúsculas) fica com o último
+  const dup = parseGlossaryEntries('HP = Vida\nhp = Pontos de vida');
+  assert.deepEqual(dup, [{ source: 'hp', target: 'Pontos de vida' }]);
+  assert.equal(parseGlossary('Super Mushroom = A;Mushroom = B')[0].source, 'Super Mushroom');
+});
+
+test('importGlossaryText lê "=", CSV com ";", tabulação, vírgula, aspas e cabeçalho', () => {
+  const eq = importGlossaryText('Super Mushroom = Super Cogumelo;Start Game = Iniciar jogo;\n# comentário\n');
+  assert.equal(eq.entries.length, 2);
+  assert.equal(eq.ignored, 0);
+
+  const csv = importGlossaryText('\uFEFForiginal;tradução\r\nSuper Mushroom;Super Cogumelo\r\nStart Game;Iniciar jogo;\r\n');
+  assert.deepEqual(csv.entries, [
+    { source: 'Super Mushroom', target: 'Super Cogumelo' },
+    { source: 'Start Game', target: 'Iniciar jogo' },
+  ]);
+
+  const tsv = importGlossaryText('Coin\tMoeda\nStar\tEstrela');
+  assert.equal(tsv.entries.length, 2);
+
+  const comma = importGlossaryText('"Hello, world","Olá, mundo"\nKey,Chave');
+  assert.deepEqual(comma.entries, [
+    { source: 'Hello, world', target: 'Olá, mundo' },
+    { source: 'Key', target: 'Chave' },
+  ]);
+
+  const quoted = importGlossaryText('"Say ""hi""";"Diga ""oi"""');
+  assert.deepEqual(quoted.entries, [{ source: 'Say "hi"', target: 'Diga "oi"' }]);
+
+  const bad = importGlossaryText('só uma coluna\n=sem origem\nX = ');
+  assert.equal(bad.entries.length, 0);
+  assert.equal(bad.ignored, 3);
+});
+
+test('mergeGlossary soma regras, atualiza existentes e conta o que mudou', () => {
+  const r = mergeGlossary('HP = Vida\nCoin = Moeda', [
+    { source: 'hp', target: 'Pontos de vida' },
+    { source: 'Coin', target: 'Moeda' },
+    { source: 'Star', target: 'Estrela' },
+  ]);
+  assert.equal(r.added, 1);
+  assert.equal(r.updated, 1);
+  const back = parseGlossaryEntries(r.text);
+  assert.equal(back.length, 3);
+  assert.equal(back.find((e) => e.source.toLowerCase() === 'hp')?.target, 'Pontos de vida');
+});
+
+test('exportar e importar de novo mantém o glossário (txt e csv)', () => {
+  const entries = [
+    { source: 'Super Mushroom', target: 'Super Cogumelo' },
+    { source: 'Say "hi"; ok', target: 'Diga "oi"; certo' },
+    { source: 'Hello, world', target: 'Olá, mundo' },
+  ];
+  const csv = glossaryToCsv(entries);
+  assert.ok(csv.startsWith('\uFEFForiginal;tradução'));
+  assert.deepEqual(importGlossaryText(csv).entries, entries);
+  const txt = serializeGlossary([entries[0], entries[2]]);
+  assert.deepEqual(importGlossaryText(txt).entries, [entries[0], entries[2]]);
+});
+
+test('termo do glossário com "$&" no alvo não quebra a restauração', () => {
+  const g = parseGlossary('Gold = $& moedas');
+  const p = protectGlossaryTerms('You have Gold', g);
+  assert.equal(p.restore(p.text), 'You have $& moedas');
 });
