@@ -8,6 +8,8 @@ import {
   mapBlockToCanvas,
   nextBoxesAfterRead,
   parseGlossary,
+  stabilizeBoxes,
+  type TrackedBox,
   protectGlossaryTerms,
   regionForPreset,
   signatureDistance,
@@ -116,7 +118,7 @@ export function useGameTranslation(
       let lastSig: Float32Array | null = null;
       let lastRegionKey = '';
       let lastReadAt = 0;
-      let current: TranslationBox[] = [];
+      let current: TrackedBox[] = [];
       let emptyReads = 0;
 
       const tick = async () => {
@@ -169,10 +171,11 @@ export function useGameTranslation(
               }
               const translateMs = performance.now() - t1;
 
-              const next = nextBoxesAfterRead(current, emptyReads, boxes);
+              // Mantém a caixa firme quando o OCR varia um pouco entre leituras da mesma tela
+              const next = nextBoxesAfterRead(current, emptyReads, stabilizeBoxes(current, boxes));
               current = next.boxes;
               emptyReads = next.emptyReads;
-              onBoxesRef.current(current);
+              onBoxesRef.current(current.map(({ pending: _pending, ...box }) => box));
               setStatus({ kind: 'running', ocrMs, translateMs, blocks: boxes.length });
               nextDelay = Math.max(0, cfg.intervalMs - (performance.now() - t0));
             }

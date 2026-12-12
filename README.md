@@ -67,7 +67,7 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 
 ### Tradução de jogos em tempo real (beta)
 - Lê o texto em inglês da tela do jogo com o **OCR nativo do Windows**, traduz para português **offline** (modelo do Mozilla Firefox Translations, via Bergamot/WebAssembly) e desenha a tradução numa caixa por cima do texto original.
-- Aba **Tradução** no painel do Studio: ligar/desligar (atalho `Alt+T`, editável), região lida (parte de baixo, de cima ou tela toda), frequência, **glossário por jogo** (`original = tradução`) e opção de mostrar a tradução **também na live** (desligada por padrão: só você vê).
+- Aba **Tradução** no painel do Studio: ligar/desligar (atalho `Alt+T`, editável), região lida (parte de baixo, de cima ou tela toda), frequência, **glossário por jogo** (`original = tradução`, uma regra por linha ou várias separadas por `;`, com botões para **importar** e **exportar** em `.txt` ou `.csv`) **aparência da legenda** (cor do texto, cor e transparência do fundo, tamanho do texto de 70% a 200% e contorno), e opção de mostrar a tradução **também na live** (desligada por padrão: só você vê).
 - Só trabalha quando a imagem muda e guarda as frases já traduzidas, para pesar pouco no desempenho. Tudo roda no seu computador.
 - Requisitos: app instalado no **Windows** com o idioma de OCR de inglês (se faltar, a aba mostra o comando `Add-WindowsCapability -Online -Name "Language.OCR~~~en-US~0.0.1.0"`).
 - Limites: a qualidade depende da fonte do jogo (letras claras em menus e legendas funcionam bem; texto estilizado, pequeno ou sobre cenário falha); a tradução automática pode errar nomes e às vezes usa português de Portugal; só inglês → português por enquanto.

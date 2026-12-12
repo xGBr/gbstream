@@ -14,6 +14,57 @@ export interface TranslationConfig {
   intervalMs: number;
   /** Uma entrada por linha: "termo original = tradução". */
   glossary: string;
+  /** Aparência da caixa de tradução desenhada sobre o jogo. */
+  subtitleStyle: SubtitleStyle;
+}
+
+/** Aparência da legenda: cores, transparência do fundo e tamanho do texto. */
+export interface SubtitleStyle {
+  /** Cor do texto, "#RRGGBB". */
+  textColor: string;
+  /** Cor do fundo da caixa, "#RRGGBB". */
+  backgroundColor: string;
+  /** Opacidade do fundo, de 0 (transparente) a 100 (sólido). */
+  backgroundOpacity: number;
+  /** Tamanho do texto em % do tamanho automático. */
+  fontScale: number;
+  /** Contorno colorido em volta da caixa. */
+  border: boolean;
+}
+
+export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = {
+  textColor: '#F8FAFC',
+  backgroundColor: '#0B0F17',
+  backgroundOpacity: 96,
+  fontScale: 100,
+  border: true,
+};
+
+export const SUBTITLE_FONT_SCALE_MIN = 70;
+export const SUBTITLE_FONT_SCALE_MAX = 200;
+
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+export function sanitizeSubtitleStyle(raw: unknown): SubtitleStyle {
+  const base = DEFAULT_SUBTITLE_STYLE;
+  if (!raw || typeof raw !== 'object') return { ...base };
+  const r = raw as Record<string, unknown>;
+  const opacity = Number(r.backgroundOpacity);
+  const scale = Number(r.fontScale);
+  return {
+    textColor: typeof r.textColor === 'string' && HEX_COLOR.test(r.textColor) ? r.textColor : base.textColor,
+    backgroundColor:
+      typeof r.backgroundColor === 'string' && HEX_COLOR.test(r.backgroundColor)
+        ? r.backgroundColor
+        : base.backgroundColor,
+    backgroundOpacity: Number.isFinite(opacity)
+      ? Math.min(100, Math.max(0, Math.round(opacity)))
+      : base.backgroundOpacity,
+    fontScale: Number.isFinite(scale)
+      ? Math.min(SUBTITLE_FONT_SCALE_MAX, Math.max(SUBTITLE_FONT_SCALE_MIN, Math.round(scale)))
+      : base.fontScale,
+    border: typeof r.border === 'boolean' ? r.border : base.border,
+  };
 }
 
 export const DEFAULT_TRANSLATION_CONFIG: TranslationConfig = {
@@ -22,6 +73,7 @@ export const DEFAULT_TRANSLATION_CONFIG: TranslationConfig = {
   includeInLive: false,
   intervalMs: 1000,
   glossary: '',
+  subtitleStyle: { ...DEFAULT_SUBTITLE_STYLE },
 };
 
 export interface RegionFractions {
@@ -53,7 +105,8 @@ export function sanitizeTranslationConfig(raw: unknown): TranslationConfig {
     region,
     includeInLive: r.includeInLive === true,
     intervalMs: Number.isFinite(interval) ? Math.min(3000, Math.max(500, Math.round(interval))) : base.intervalMs,
-    glossary: typeof r.glossary === 'string' ? r.glossary.slice(0, 20000) : '',
+    glossary: typeof r.glossary === 'string' ? r.glossary.slice(0, GLOSSARY_MAX_CHARS) : '',
+    subtitleStyle: sanitizeSubtitleStyle(r.subtitleStyle),
   };
 }
 
@@ -158,17 +211,157 @@ export interface GlossaryEntry {
   target: string;
 }
 
-export function parseGlossary(raw: string): GlossaryEntry[] {
-  const entries: GlossaryEntry[] = [];
-  for (const line of raw.split(/\r?\n/)) {
-    const idx = line.indexOf('=');
-    if (idx <= 0) continue;
-    const source = line.slice(0, idx).trim();
-    const target = line.slice(idx + 1).trim();
-    if (source && target) entries.push({ source, target });
+export const GLOSSARY_MAX_CHARS = 200_000;
+
+function parseEntry(piece: string): GlossaryEntry | null {
+  const idx = piece.indexOf('=');
+  if (idx <= 0) return null;
+  const source = piece.slice(0, idx).trim();
+  const target = piece.slice(idx + 1).trim();
+  return source && target ? { source, target } : null;
+}
+
+/**
+ * Lê o glossário na ordem escrita. Cada regra é "original = tradução", separada por
+ * quebra de linha ou por ";". Repetidos (sem diferenciar maiúsculas) ficam com a última.
+ */
+export function parseGlossaryEntries(raw: string): GlossaryEntry[] {
+  const byKey = new Map<string, GlossaryEntry>();
+  for (const line of raw.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    for (const piece of line.split(';')) {
+      const entry = parseEntry(piece);
+      if (!entry) continue;
+      const key = entry.source.toLowerCase();
+      byKey.delete(key);
+      byKey.set(key, entry);
+    }
   }
+  return [...byKey.values()];
+}
+
+let lastParsedRaw: string | null = null;
+let lastParsed: GlossaryEntry[] = [];
+
+/** Regras ordenadas para uso na tradução (termos maiores primeiro). Guarda o último resultado. */
+export function parseGlossary(raw: string): GlossaryEntry[] {
+  if (raw === lastParsedRaw) return lastParsed;
   // Termos maiores primeiro, para "Super Mushroom" ganhar de "Mushroom"
-  return entries.sort((a, b) => b.source.length - a.source.length);
+  lastParsed = parseGlossaryEntries(raw).sort((a, b) => b.source.length - a.source.length);
+  lastParsedRaw = raw;
+  return lastParsed;
+}
+
+/** Divide uma linha de CSV respeitando aspas ("a;b" e "" dentro de campos). */
+function splitCsvRow(line: string, delimiter: string): string[] {
+  const cols: string[] = [];
+  let cur = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') {
+        quoted = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      quoted = true;
+    } else if (ch === delimiter) {
+      cols.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  cols.push(cur.trim());
+  return cols;
+}
+
+const HEADER_SOURCE = /^(original|source|origem|ingl[eê]s|english|en|termo|texto)$/i;
+const HEADER_TARGET = /^(tradu[cç][aã]o|traducao|translation|target|portugu[eê]s|portuguese|pt|pt-br)$/i;
+
+export interface GlossaryImportResult {
+  entries: GlossaryEntry[];
+  /** Linhas não vazias que não viraram regra. */
+  ignored: number;
+}
+
+/**
+ * Lê um arquivo de glossário em qualquer um destes formatos:
+ *  - "original = tradução" (uma por linha e/ou separadas por ";")
+ *  - CSV/planilha de duas colunas, separada por ";", tabulação ou vírgula (com ou sem aspas)
+ * Linhas começando com # ou // são comentários; um cabeçalho "original;tradução" é ignorado.
+ */
+export function importGlossaryText(raw: string): GlossaryImportResult {
+  const entries: GlossaryEntry[] = [];
+  let ignored = 0;
+  const lines = raw.replace(/^\uFEFF/, '').split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#') || line.startsWith('//')) continue;
+
+    if (line.includes('=')) {
+      for (const piece of line.split(';')) {
+        if (!piece.trim()) continue;
+        const entry = parseEntry(piece);
+        if (entry) entries.push(entry);
+        else ignored++;
+      }
+      continue;
+    }
+
+    const delimiter = line.includes('\t') ? '\t' : line.includes(';') ? ';' : ',';
+    const cols = splitCsvRow(line, delimiter);
+    const source = cols[0] ?? '';
+    const target = cols[1] ?? '';
+    if (!source || !target) {
+      ignored++;
+      continue;
+    }
+    if (entries.length === 0 && HEADER_SOURCE.test(source) && HEADER_TARGET.test(target)) continue;
+    entries.push({ source, target });
+  }
+  return { entries, ignored };
+}
+
+export interface GlossaryMergeResult {
+  text: string;
+  added: number;
+  updated: number;
+}
+
+/** Soma regras novas ao glossário atual; se o termo já existe, a tradução importada vence. */
+export function mergeGlossary(currentRaw: string, incoming: GlossaryEntry[]): GlossaryMergeResult {
+  const byKey = new Map<string, GlossaryEntry>();
+  for (const entry of parseGlossaryEntries(currentRaw)) byKey.set(entry.source.toLowerCase(), entry);
+  let added = 0;
+  let updated = 0;
+  for (const entry of incoming) {
+    const key = entry.source.toLowerCase();
+    const existing = byKey.get(key);
+    if (!existing) added++;
+    else if (existing.target !== entry.target) updated++;
+    byKey.set(key, entry);
+  }
+  return { text: serializeGlossary([...byKey.values()]), added, updated };
+}
+
+/** Texto padrão do glossário: uma regra "original = tradução" por linha. */
+export function serializeGlossary(entries: GlossaryEntry[]): string {
+  return entries.map((e) => `${e.source} = ${e.target}`).join('\n');
+}
+
+function csvField(value: string): string {
+  return /[";\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
+/** CSV com ";" (abre direto no Excel em português) e BOM para manter os acentos. */
+export function glossaryToCsv(entries: GlossaryEntry[]): string {
+  const rows = entries.map((e) => `${csvField(e.source)};${csvField(e.target)}`);
+  return `\uFEFForiginal;tradução\r\n${rows.join('\r\n')}\r\n`;
 }
 
 function normalizeKey(text: string): string {
@@ -191,7 +384,10 @@ export function protectGlossaryTerms(
 ): { text: string; restore: (translated: string) => string } {
   const used: GlossaryEntry[] = [];
   let out = text;
+  const lowered = out.toLowerCase();
   glossary.forEach((entry) => {
+    // Evita montar uma regex para cada regra de um glossário grande
+    if (!lowered.includes(entry.source.toLowerCase())) return;
     const re = new RegExp(`\\b${entry.source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
     if (re.test(out)) {
       const token = `Zq${used.length}x`;
@@ -204,7 +400,7 @@ export function protectGlossaryTerms(
     restore: (translated: string) => {
       let result = translated;
       used.forEach((entry, i) => {
-        result = result.replace(new RegExp(`Zq${i}x`, 'gi'), entry.target);
+        result = result.replace(new RegExp(`Zq${i}x`, 'gi'), () => entry.target);
       });
       return result;
     },
@@ -297,6 +493,29 @@ export function signatureDistance(a: Float32Array, b: Float32Array): number {
   return sum / a.length;
 }
 
+/** Quebra o texto em linhas que cabem em `width` (uma palavra maior que a largura fica sozinha). */
+export function wrapText(
+  text: string,
+  width: number,
+  fontSize: number,
+  measure: (text: string, fontSize: number) => number
+): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (current && measure(candidate, fontSize) > width) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
 export interface FittedText {
   fontSize: number;
   lines: string[];
@@ -314,22 +533,7 @@ export function fitTextToBox(
   minFont = 12,
   maxFont = 44
 ): FittedText {
-  const words = text.split(/\s+/).filter(Boolean);
-  const wrap = (fontSize: number): string[] => {
-    const lines: string[] = [];
-    let current = '';
-    for (const word of words) {
-      const candidate = current ? `${current} ${word}` : word;
-      if (current && measure(candidate, fontSize) > boxWidth) {
-        lines.push(current);
-        current = word;
-      } else {
-        current = candidate;
-      }
-    }
-    if (current) lines.push(current);
-    return lines;
-  };
+  const wrap = (fontSize: number): string[] => wrapText(text, boxWidth, fontSize, measure);
   for (let size = maxFont; size >= minFont; size--) {
     const lines = wrap(size);
     if (lines.length * size * 1.2 <= boxHeight) return { fontSize: size, lines };
@@ -360,12 +564,166 @@ export function expandTranslationBox(
  * isolada não apaga a tela (o OCR falha em quadros com transição);
  * duas seguidas apagam.
  */
-export function nextBoxesAfterRead(
-  previous: TranslationBox[],
+export function nextBoxesAfterRead<T extends TranslationBox>(
+  previous: T[],
   emptyReads: number,
-  current: TranslationBox[]
-): { boxes: TranslationBox[]; emptyReads: number } {
+  current: T[]
+): { boxes: T[]; emptyReads: number } {
   if (current.length > 0) return { boxes: current, emptyReads: 0 };
   const empties = emptyReads + 1;
   return { boxes: empties >= 2 ? [] : previous, emptyReads: empties };
+}
+
+/* ------------------------------------------------------------------ */
+/* Estabilidade da caixa                                               */
+/* ------------------------------------------------------------------ */
+
+type Geometry = Pick<TranslationBox, 'x' | 'y' | 'width' | 'height'>;
+
+/** Caixa acompanhada entre leituras: guarda uma mudança de tamanho que ainda precisa se confirmar. */
+export interface TrackedBox extends TranslationBox {
+  pending?: Geometry & { count: number };
+}
+
+function normalizeBoxText(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function overlapRatio(a: Geometry, b: Geometry): number {
+  const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  if (w <= 0 || h <= 0) return 0;
+  return (w * h) / Math.min(a.width * a.height, b.width * b.height);
+}
+
+/** Diferença pequena o bastante para ser só variação do OCR na mesma caixa de texto. */
+export function isSameBoxGeometry(a: Geometry, b: Geometry): boolean {
+  const tx = Math.max(24, a.width * 0.12);
+  const ty = Math.max(14, a.height * 0.15);
+  return (
+    Math.abs(a.x - b.x) <= tx &&
+    Math.abs(a.y - b.y) <= ty &&
+    Math.abs(a.width - b.width) <= tx * 2 &&
+    Math.abs(a.height - b.height) <= ty * 1.5
+  );
+}
+
+function unionGeometry(a: Geometry, b: Geometry): Geometry {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return {
+    x,
+    y,
+    width: Math.max(a.x + a.width, b.x + b.width) - x,
+    height: Math.max(a.y + a.height, b.y + b.height) - y,
+  };
+}
+
+/**
+ * Evita que a caixa fique "respirando" com a tela parada. O OCR devolve o retângulo do texto com
+ * pequenas diferenças a cada leitura (letras de borda, linhas que entram e saem), e antes cada
+ * leitura redesenhava a caixa e trocava o tamanho da fonte.
+ *
+ * - texto novo na mesma caixa: usa a medida nova na hora (é outra frase);
+ * - mesmo texto e medida quase igual: mantém a caixa e só a amplia para cobrir o maior retângulo visto;
+ * - mesmo texto e medida bem diferente: só muda depois de 2 leituras seguidas parecidas entre si.
+ */
+export function stabilizeBoxes(previous: TrackedBox[], current: TranslationBox[]): TrackedBox[] {
+  const used = new Set<number>();
+  return current.map((c) => {
+    let best = -1;
+    let bestScore = 0;
+    previous.forEach((p, i) => {
+      if (used.has(i)) return;
+      const score = overlapRatio(p, c);
+      if (score > bestScore) {
+        bestScore = score;
+        best = i;
+      }
+    });
+    if (best < 0 || bestScore < 0.5) return { ...c };
+    used.add(best);
+    const p = previous[best];
+
+    if (normalizeBoxText(p.text) !== normalizeBoxText(c.text)) return { ...c };
+
+    if (isSameBoxGeometry(p, c)) {
+      return { ...unionGeometry(p, c), text: c.text };
+    }
+    const pending = p.pending && isSameBoxGeometry(p.pending, c) ? p.pending : null;
+    if (pending && pending.count + 1 >= 2) return { ...c };
+    return {
+      x: p.x,
+      y: p.y,
+      width: p.width,
+      height: p.height,
+      text: c.text,
+      pending: { x: c.x, y: c.y, width: c.width, height: c.height, count: (pending?.count ?? 0) + 1 },
+    };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Layout da legenda                                                   */
+/* ------------------------------------------------------------------ */
+
+export interface SubtitleLayout {
+  area: { x: number; y: number; width: number; height: number };
+  fontSize: number;
+  lines: string[];
+}
+
+/**
+ * Calcula a caixa final, o tamanho da fonte e as linhas de uma tradução.
+ * Com tamanho 100% a fonte é a automática (a maior que cabe sobre o texto original).
+ * Maior que 100%: o texto cresce e a caixa se amplia (para cima e para os lados) para caber.
+ * Menor que 100%: o texto diminui dentro da mesma caixa, que continua cobrindo o original.
+ */
+export function layoutTranslationBox(
+  box: TranslationBox,
+  style: Pick<SubtitleStyle, 'fontScale'>,
+  measure: (text: string, fontSize: number) => number,
+  canvasWidth = 1280,
+  canvasHeight = 720
+): SubtitleLayout {
+  const area = expandTranslationBox(box, canvasWidth, canvasHeight);
+  const innerW = Math.max(20, area.width - 20);
+  const innerH = Math.max(16, area.height - 10);
+  const base = fitTextToBox(
+    box.text,
+    innerW,
+    innerH,
+    measure,
+    12,
+    Math.max(14, Math.min(44, Math.round(box.height)))
+  );
+  const scale = style.fontScale / 100;
+  if (Math.abs(scale - 1) < 0.005) return { area, fontSize: base.fontSize, lines: base.lines };
+
+  const fontSize = Math.max(9, Math.min(96, Math.round(base.fontSize * scale)));
+  if (scale < 1) {
+    return { area, fontSize, lines: wrapText(box.text, innerW, fontSize, measure) };
+  }
+
+  const margin = 8;
+  // Amplia primeiro para os lados (até 40% mais larga), depois para cima
+  const maxWidth = Math.min(canvasWidth - margin * 2, area.width * 1.4);
+  let width = area.width;
+  let lines = wrapText(box.text, width - 20, fontSize, measure);
+  const needed = (count: number) => count * fontSize * 1.2 + 10;
+  while (needed(lines.length) > area.height && width < maxWidth) {
+    width = Math.min(maxWidth, width + Math.max(40, area.width * 0.1));
+    lines = wrapText(box.text, width - 20, fontSize, measure);
+  }
+  const height = Math.max(area.height, needed(lines.length));
+  const centerX = area.x + area.width / 2;
+  let x = centerX - width / 2;
+  x = Math.max(margin, Math.min(canvasWidth - margin - width, x));
+  const bottom = area.y + area.height;
+  const y = Math.max(margin, bottom - height);
+  return {
+    area: { x, y, width, height: Math.min(height, canvasHeight - margin * 2) },
+    fontSize,
+    lines,
+  };
 }
