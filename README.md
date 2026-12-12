@@ -57,6 +57,7 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 - **Perfis por console/jogo:** troque em 1 clique entre perfis prontos (*Console 4K*, *Portátil 1080p60*, *Retrô 4:3*) ou salve os seus.
 - **Facecam (PiP) e recorte:** webcam em qualquer canto, com tamanho, bordas e espelhamento, e corte fino nas 4 bordas para remover tarjas pretas e overscan.
 - **Cenas com atalho:** **Jogo**, **Só conversa** (silencia o som do jogo e mantém o microfone) e **Volto já** (cobre a imagem, inclusive na live, e silencia tudo). Botões no topo do preview ou `Alt+1/2/3`.
+- **Onde ficam os arquivos:** no app instalado, prints, gravações e clipes do replay vão para **uma única pasta**, `Vídeos\CapiView` do usuário logado (por exemplo `C:\Users\<seu usuário>\Videos\CapiView` no Windows, `~/Videos/CapiView` no Linux). A pasta é criada sozinha e um arquivo nunca sobrescreve outro (se o nome já existir, vira `nome (1).ext`). Dá para trocar a pasta na aba *Gravação* digitando um caminho completo, e o botão **Abrir pasta** abre ela no explorador. Rodando só no navegador (desenvolvimento), continua valendo o download normal.
 
 ### Áudio (simplificado)
 - **Onde você escuta:** lista de saídas como o próprio Windows as reporta (*Padrão do Windows*, caixas, fones, TV/HDMI, cabos virtuais), com botão **Testar som**. Só muda o que você ouve; a live e a gravação não são afetadas.

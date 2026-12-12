@@ -280,7 +280,7 @@ export const DEFAULT_STREAMER_ALERTS: StreamerAlertEvent[] = [
 ];
 
 export const DEFAULT_RECORDING_CONFIG: RecordingConfig = {
-  outputDir: 'C:\\Users\\Gabriel\\Videos\\CapiView',
+  outputDir: '',
   format: 'mkv',
   filenamePattern: 'CapiView_{data}_{hora}',
   qualityPreset: 'high_bitrate',

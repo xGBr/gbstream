@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   AudioLines,
@@ -9,6 +9,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
+import { canSaveToDisk, normalizeOutputDir, resolveMediaDir } from '../utils/mediaSave';
 import type {
   AudioChannelLayout,
   AudioHardwareCapabilities,
@@ -117,6 +118,45 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
     recordingDurationSec,
     audioPlan.estimatedAudioBitrateKbps
   );
+
+  // App instalado: pasta automática (Vídeos\CapiView do usuário do Windows/Linux)
+  const isInstalledApp = canSaveToDisk();
+  const customDir = normalizeOutputDir(config.outputDir);
+  const [autoDir, setAutoDir] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isInstalledApp) return;
+    let cancelled = false;
+    resolveMediaDir(customDir).then((info) => {
+      if (!cancelled) setAutoDir(info?.path ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isInstalledApp, customDir]);
+  const effectiveDir = isInstalledApp
+    ? (autoDir ?? customDir ?? 'Vídeos\\CapiView')
+    : config.outputDir || 'Downloads do navegador';
+
+  const handleOpenFolder = async () => {
+    setPickerFeedback(null);
+    const invoke = (
+      window as unknown as {
+        __TAURI_INTERNALS__?: {
+          invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+        };
+      }
+    ).__TAURI_INTERNALS__?.invoke;
+    const info = await resolveMediaDir(customDir);
+    if (!invoke || !info) {
+      setPickerFeedback('Não foi possível abrir a pasta de vídeos.');
+      return;
+    }
+    try {
+      await invoke('open_output_folder', { path: info.path });
+    } catch {
+      setPickerFeedback(`Pasta: ${info.path}`);
+    }
+  };
 
   const handleSelectDirectory = async () => {
     setPickerFeedback(null);
@@ -339,21 +379,41 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                 id="recording-output-dir"
                 type="text"
                 disabled={isRecording}
-                value={config.outputDir}
+                value={isInstalledApp ? (customDir ?? '') : config.outputDir}
                 onChange={(e) => onUpdateConfig({ outputDir: e.target.value })}
-                placeholder="Ex: C:\Users\Gabriel\Videos\CapiView"
+                placeholder={
+                  isInstalledApp
+                    ? `Automática: ${effectiveDir}`
+                    : 'Ex: C:\\Users\\Gabriel\\Videos\\CapiView'
+                }
                 className="flex-1 min-w-0 bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:opacity-60"
               />
-              <button
-                type="button"
-                disabled={isRecording}
-                onClick={handleSelectDirectory}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-xs font-medium text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Selecionar Pasta</span>
-              </button>
+              {isInstalledApp ? (
+                <button
+                  type="button"
+                  onClick={handleOpenFolder}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Abrir pasta</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isRecording}
+                  onClick={handleSelectDirectory}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-xs font-medium text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Selecionar Pasta</span>
+                </button>
+              )}
             </div>
+            {isInstalledApp && (
+              <p className="text-[11px] text-zinc-500">
+                Prints, gravações e clipes ficam todos nesta pasta: {effectiveDir}. Deixe o campo vazio para usar a pasta padrão.
+              </p>
+            )}
             {hasDirectoryHandle && (
               <p className="text-[11px] text-emerald-400">
                 Pasta local vinculada via navegador para escrita direta em disco.
@@ -613,7 +673,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
             Gravações da Sessão ({sessions.length})
           </h2>
           <span className="text-xs text-zinc-500">
-            Saída configurada: <code className="font-mono text-zinc-300">{config.outputDir}</code>
+            Saída configurada: <code className="font-mono text-zinc-300">{effectiveDir}</code>
           </span>
         </div>
 
@@ -643,7 +703,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] font-mono text-zinc-500 truncate mt-0.5">
-                    {item.outputDir}
+                    {item.outputDir || effectiveDir}
                   </p>
                 </div>
 

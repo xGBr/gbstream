@@ -6,6 +6,7 @@ import { FrameGenRenderer } from '../utils/frameGenRenderer';
 import type { LiveEncoderStats } from '../utils/liveEncoder';
 import { classifyLiveHealth } from '../utils/liveDiagnostics';
 import { createLiveAudioMix, type BroadcastStream, type LiveMixSource } from '../utils/liveAudioMix';
+import { canSaveToDisk, describeSavedFolder, saveMediaBlob } from '../utils/mediaSave';
 import {
   AlertTriangle,
   Camera,
@@ -2634,29 +2635,57 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       const pad = (n: number) => String(n).padStart(2, '0');
       const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
       const fileName = `CapiView_Screenshot_${stamp}.png`;
-      const a = document.createElement('a');
-      a.href = dataUrl;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      const width = canvas.width;
+      const height = canvas.height;
 
-      // Estima tamanho em MB a partir do Data URL base64 e envia à Galeria
+      // Estima tamanho em MB a partir do Data URL base64
       const approxBytes = Math.max(1024, Math.round((dataUrl.length * 3) / 4));
-      onGalleryItemCaptured?.({
-        id: `shot-${Date.now()}-${Math.round(Math.random() * 1000)}`,
-        kind: 'screenshot',
-        fileName,
-        outputDir: recordingConfig.outputDir,
-        mimeType: 'image/png',
-        sizeMb: Number((approxBytes / (1024 * 1024)).toFixed(2)),
-        width: canvas.width,
-        height: canvas.height,
-        createdAtMs: Date.now(),
-        url: dataUrl,
-      });
+      const addToGallery = (savedFileName: string, dir: string) => {
+        onGalleryItemCaptured?.({
+          id: `shot-${Date.now()}-${Math.round(Math.random() * 1000)}`,
+          kind: 'screenshot',
+          fileName: savedFileName,
+          outputDir: dir,
+          mimeType: 'image/png',
+          sizeMb: Number((approxBytes / (1024 * 1024)).toFixed(2)),
+          width,
+          height,
+          createdAtMs: Date.now(),
+          url: dataUrl,
+        });
+      };
+      const downloadInBrowser = () => {
+        const a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        addToGallery(fileName, recordingConfig.outputDir);
+        showToast('Screenshot PNG salvo na Galeria');
+      };
 
-      showToast('Screenshot PNG salvo na Galeria');
+      if (!canSaveToDisk()) {
+        downloadInBrowser();
+        return;
+      }
+      // App instalado: grava em Vídeos\CapiView (a mesma pasta das gravações)
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          showToast('Não foi possível salvar o screenshot');
+          return;
+        }
+        saveMediaBlob(fileName, blob, recordingConfig.outputDir)
+          .then((saved) => {
+            if (!saved) {
+              downloadInBrowser();
+              return;
+            }
+            addToGallery(saved.fileName, saved.dir);
+            showToast(`Screenshot salvo em ${describeSavedFolder(saved.dir)}`);
+          })
+          .catch(() => showToast('Não foi possível salvar o screenshot na pasta de vídeos'));
+      }, 'image/png');
     } catch {
       showToast('Não foi possível salvar o screenshot');
     }
@@ -2676,29 +2705,60 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     const pad = (n: number) => String(n).padStart(2, '0');
     const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
     const fileName = `CapiView_Replay_${enhancements.instantReplaySec}s_${stamp}.webm`;
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-
-    if (onGalleryItemCaptured) {
-      onGalleryItemCaptured({
-        id: `replay-${Date.now()}-${Math.round(Math.random() * 1000)}`,
-        kind: 'replay_clip',
+    const durationSec = Math.max(
+      1,
+      replayRollingChunksRef.current.length || enhancements.instantReplaySec
+    );
+    const finish = (savedFileName: string, dir: string, message: string) => {
+      if (onGalleryItemCaptured) {
+        onGalleryItemCaptured({
+          id: `replay-${Date.now()}-${Math.round(Math.random() * 1000)}`,
+          kind: 'replay_clip',
+          fileName: savedFileName,
+          outputDir: dir,
+          mimeType: replayMimeRef.current,
+          sizeMb: Number((blob.size / (1024 * 1024)).toFixed(2)),
+          durationSec,
+          createdAtMs: Date.now(),
+          url,
+        });
+      } else {
+        window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      }
+      showToast(message);
+    };
+    const downloadInBrowser = () => {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      finish(
         fileName,
-        outputDir: recordingConfig.outputDir,
-        mimeType: replayMimeRef.current,
-        sizeMb: Number((blob.size / (1024 * 1024)).toFixed(2)),
-        durationSec: Math.max(1, replayRollingChunksRef.current.length || enhancements.instantReplaySec),
-        createdAtMs: Date.now(),
-        url,
-      });
-    } else {
-      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+        recordingConfig.outputDir,
+        `Clipe de ${enhancements.instantReplaySec}s salvo na Galeria`
+      );
+    };
+
+    if (!canSaveToDisk()) {
+      downloadInBrowser();
+      return;
     }
-    showToast(`Clipe de ${enhancements.instantReplaySec}s salvo na Galeria`);
+    // App instalado: grava em Vídeos\CapiView (a mesma pasta das gravações)
+    saveMediaBlob(fileName, blob, recordingConfig.outputDir)
+      .then((saved) => {
+        if (!saved) {
+          downloadInBrowser();
+          return;
+        }
+        finish(
+          saved.fileName,
+          saved.dir,
+          `Clipe de ${enhancements.instantReplaySec}s salvo em ${describeSavedFolder(saved.dir)}`
+        );
+      })
+      .catch(() => showToast('Não foi possível salvar o clipe na pasta de vídeos'));
   }, [
     enhancements.instantReplaySec,
     showToast,
