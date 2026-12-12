@@ -1,8 +1,13 @@
 import React, { useRef, useState } from 'react';
-import { Download, Languages, Trash2, Upload } from 'lucide-react';
+import { Download, Languages, RotateCcw, Trash2, Upload } from 'lucide-react';
 import type { TranslationStatus } from '../hooks/useGameTranslation';
 import {
+  DEFAULT_SUBTITLE_STYLE,
   GLOSSARY_MAX_CHARS,
+  SUBTITLE_FONT_SCALE_MAX,
+  SUBTITLE_FONT_SCALE_MIN,
+  sanitizeSubtitleStyle,
+  type SubtitleStyle,
   glossaryToCsv,
   importGlossaryText,
   mergeGlossary,
@@ -13,6 +18,65 @@ import {
 } from '../utils/gameTranslation';
 
 const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
+
+const TEXT_COLOR_PRESETS: Array<{ label: string; value: string }> = [
+  { label: 'Branco', value: '#F8FAFC' },
+  { label: 'Amarelo', value: '#FDE047' },
+  { label: 'Ciano', value: '#67E8F9' },
+  { label: 'Verde', value: '#86EFAC' },
+  { label: 'Preto', value: '#0B0F17' },
+];
+
+const BACKGROUND_COLOR_PRESETS: Array<{ label: string; value: string }> = [
+  { label: 'Azul-escuro', value: '#0B0F17' },
+  { label: 'Preto', value: '#000000' },
+  { label: 'Cinza', value: '#3F3F46' },
+  { label: 'Roxo', value: '#2E1065' },
+  { label: 'Branco', value: '#FFFFFF' },
+];
+
+const ColorField: React.FC<{
+  label: string;
+  value: string;
+  presets: Array<{ label: string; value: string }>;
+  onChange: (value: string) => void;
+  testId: string;
+}> = ({ label, value, presets, onChange, testId }) => (
+  <div className="flex items-center gap-2">
+    <span className="text-[11px] text-zinc-400 w-12 shrink-0">{label}</span>
+    <div className="flex items-center gap-1.5 flex-wrap">
+      {presets.map((preset) => (
+        <button
+          key={preset.value}
+          type="button"
+          title={preset.label}
+          aria-label={`${label}: ${preset.label}`}
+          aria-pressed={value.toLowerCase() === preset.value.toLowerCase()}
+          onClick={() => onChange(preset.value)}
+          className={`w-5 h-5 rounded-full border cursor-pointer ${
+            value.toLowerCase() === preset.value.toLowerCase()
+              ? 'border-sky-400 ring-2 ring-sky-400/40'
+              : 'border-white/30'
+          }`}
+          style={{ backgroundColor: preset.value }}
+        />
+      ))}
+      <input
+        type="color"
+        value={value}
+        onChange={(e) => onChange(e.target.value.toUpperCase())}
+        aria-label={`${label}: escolher outra cor`}
+        data-testid={testId}
+        className="w-6 h-6 p-0 bg-transparent border-0 cursor-pointer"
+      />
+    </div>
+  </div>
+);
+
+function hexToRgbParts(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+}
 
 function downloadTextFile(fileName: string, content: string, mime: string): void {
   const url = URL.createObjectURL(new Blob([content], { type: mime }));
@@ -167,6 +231,10 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
     setGlossaryFeedback('Glossário apagado.');
   };
 
+  const style = config.subtitleStyle;
+  const updateStyle = (patch: Partial<SubtitleStyle>) =>
+    onUpdate({ subtitleStyle: sanitizeSubtitleStyle({ ...style, ...patch }) });
+
   const info = statusText(status);
   const toneClass =
     info.tone === 'ok'
@@ -263,6 +331,115 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
             onChange={() => onUpdate({ includeInLive: !config.includeInLive })}
             label="Mostrar a tradução também na live"
             testId="translation-in-live"
+          />
+        </div>
+      </div>
+
+      <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-medium text-zinc-100">Aparência da legenda</h3>
+          <button
+            type="button"
+            onClick={() => onUpdate({ subtitleStyle: { ...DEFAULT_SUBTITLE_STYLE } })}
+            data-testid="translation-style-reset"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-900 border border-white/[0.08] hover:bg-zinc-800 text-[11px] text-zinc-300 cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" aria-hidden="true" />
+            <span>Padrão</span>
+          </button>
+        </div>
+
+        <div
+          data-testid="translation-style-preview"
+          className="rounded-lg p-3 flex items-center justify-center min-h-[72px] overflow-hidden"
+          style={{
+            background:
+              'linear-gradient(135deg, #7DD3FC 0%, #86EFAC 45%, #FDE68A 100%)',
+          }}
+        >
+          <span
+            className="inline-block rounded-md px-2.5 py-1.5 font-semibold leading-tight text-center"
+            style={{
+              color: style.textColor,
+              backgroundColor: `rgba(${hexToRgbParts(style.backgroundColor)}, ${style.backgroundOpacity / 100})`,
+              fontSize: `${(14 * style.fontScale) / 100}px`,
+              border: style.border ? '1.5px solid rgba(56, 189, 248, 0.55)' : '1.5px solid transparent',
+              textShadow:
+                style.backgroundOpacity < 60
+                  ? '0 0 3px rgba(0,0,0,0.9), 0 0 3px rgba(0,0,0,0.9)'
+                  : undefined,
+            }}
+          >
+            Você encontrou um Super Cogumelo!
+          </span>
+        </div>
+
+        <ColorField
+          label="Texto"
+          value={style.textColor}
+          presets={TEXT_COLOR_PRESETS}
+          onChange={(value) => updateStyle({ textColor: value })}
+          testId="translation-style-text-color"
+        />
+        <ColorField
+          label="Fundo"
+          value={style.backgroundColor}
+          presets={BACKGROUND_COLOR_PRESETS}
+          onChange={(value) => updateStyle({ backgroundColor: value })}
+          testId="translation-style-bg-color"
+        />
+
+        <div className="flex items-center gap-2">
+          <label htmlFor="translation-style-opacity" className="text-[11px] text-zinc-400 w-12 shrink-0">
+            Fundo
+          </label>
+          <input
+            id="translation-style-opacity"
+            data-testid="translation-style-opacity"
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={style.backgroundOpacity}
+            onChange={(e) => updateStyle({ backgroundOpacity: Number(e.target.value) })}
+            className="flex-1 accent-sky-400"
+            aria-label="Opacidade do fundo da legenda"
+          />
+          <span className="text-[11px] text-zinc-300 w-24 text-right tabular-nums">
+            {style.backgroundOpacity === 0
+              ? 'sem fundo'
+              : `${style.backgroundOpacity}% sólido`}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label htmlFor="translation-style-size" className="text-[11px] text-zinc-400 w-12 shrink-0">
+            Tamanho
+          </label>
+          <input
+            id="translation-style-size"
+            data-testid="translation-style-size"
+            type="range"
+            min={SUBTITLE_FONT_SCALE_MIN}
+            max={SUBTITLE_FONT_SCALE_MAX}
+            step={5}
+            value={style.fontScale}
+            onChange={(e) => updateStyle({ fontScale: Number(e.target.value) })}
+            className="flex-1 accent-sky-400"
+            aria-label="Tamanho do texto da legenda"
+          />
+          <span className="text-[11px] text-zinc-300 w-24 text-right tabular-nums">
+            {style.fontScale}% {style.fontScale === 100 ? '(automático)' : ''}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-[11px] text-zinc-300">Contorno colorido em volta da caixa</span>
+          <Switch
+            checked={style.border}
+            onChange={() => updateStyle({ border: !style.border })}
+            label="Contorno colorido em volta da caixa"
+            testId="translation-style-border"
           />
         </div>
       </div>

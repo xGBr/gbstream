@@ -5,7 +5,13 @@ import {
   computeFrameSignature,
   expandTranslationBox,
   fitTextToBox,
+  DEFAULT_SUBTITLE_STYLE,
   glossaryExactMatch,
+  layoutTranslationBox,
+  sanitizeSubtitleStyle,
+  stabilizeBoxes,
+  wrapText,
+  type TrackedBox,
   glossaryToCsv,
   importGlossaryText,
   mergeGlossary,
@@ -205,4 +211,97 @@ test('termo do glossário com "$&" no alvo não quebra a restauração', () => {
   const g = parseGlossary('Gold = $& moedas');
   const p = protectGlossaryTerms('You have Gold', g);
   assert.equal(p.restore(p.text), 'You have $& moedas');
+});
+
+const fakeMeasure = (text: string, size: number) => text.length * size * 0.5;
+
+test('stabilizeBoxes: a caixa não "respira" com a mesma frase e variação do OCR (caso real medido)', () => {
+  // Medidas reais de uma gravação com a tela parada (largura x altura em pixels do preview 1280x720)
+  const reads = [
+    { x: 286, y: 586, width: 609, height: 92 },
+    { x: 252, y: 585, width: 645, height: 103 },
+    { x: 286, y: 586, width: 609, height: 92 },
+    { x: 230, y: 585, width: 667, height: 103 },
+    { x: 286, y: 586, width: 609, height: 92 },
+    { x: 252, y: 585, width: 645, height: 103 },
+  ];
+  let tracked: TrackedBox[] = [];
+  const outputs: TrackedBox[] = [];
+  for (const g of reads) {
+    tracked = stabilizeBoxes(tracked, [{ ...g, text: 'Você encontrou um Super Cogumelo!' }]);
+    outputs.push(tracked[0]);
+  }
+  // depois da 4ª leitura já cobriu o maior retângulo e nunca mais muda
+  const last = outputs.slice(3);
+  for (const o of last) {
+    assert.equal(o.x, 230);
+    assert.equal(o.width, 667);
+    assert.equal(o.height, 103);
+  }
+  // nenhuma leitura encolhe a caixa
+  for (let i = 1; i < outputs.length; i++) {
+    assert.ok(outputs[i].width >= outputs[i - 1].width);
+    assert.ok(outputs[i].height >= outputs[i - 1].height);
+  }
+});
+
+test('stabilizeBoxes: frase nova usa a medida nova na hora; mudança grande só depois de 2 leituras', () => {
+  const a = { x: 100, y: 500, width: 600, height: 40, text: 'Primeira frase.' };
+  let t = stabilizeBoxes([], [a]);
+  // outra frase na mesma caixa: aceita a geometria nova de imediato
+  t = stabilizeBoxes(t, [{ x: 100, y: 500, width: 600, height: 90, text: 'Segunda frase, mais longa.' }]);
+  assert.equal(t[0].height, 90);
+  // mesma frase, tamanho muito diferente: espera confirmar
+  const big = { x: 100, y: 440, width: 600, height: 150, text: 'Segunda frase, mais longa.' };
+  t = stabilizeBoxes(t, [big]);
+  assert.equal(t[0].height, 90);
+  assert.ok(t[0].pending);
+  t = stabilizeBoxes(t, [big]);
+  assert.equal(t[0].height, 150);
+  assert.equal(t[0].pending, undefined);
+  // uma leitura isolada diferente não troca
+  const odd = { ...big, height: 40, y: 550 };
+  t = stabilizeBoxes(t, [odd]);
+  assert.equal(t[0].height, 150);
+  t = stabilizeBoxes(t, [big]);
+  assert.equal(t[0].height, 150);
+  assert.equal(t[0].pending, undefined);
+});
+
+test('stabilizeBoxes: caixa em outro lugar é outra caixa', () => {
+  let t = stabilizeBoxes([], [{ x: 100, y: 500, width: 400, height: 40, text: 'Aqui' }]);
+  t = stabilizeBoxes(t, [{ x: 700, y: 100, width: 300, height: 40, text: 'Aqui' }]);
+  assert.equal(t[0].x, 700);
+  assert.equal(t[0].y, 100);
+});
+
+test('layoutTranslationBox: 100% é igual ao automático; maior cresce a caixa; menor cabe na mesma caixa', () => {
+  const box = { x: 300, y: 590, width: 600, height: 80, text: 'Uma vez que eles têm isso, tragam-nos para mim para que eu possa ver como ficam elegantes!' };
+  const auto = layoutTranslationBox(box, { fontScale: 100 }, fakeMeasure);
+  const bigger = layoutTranslationBox(box, { fontScale: 150 }, fakeMeasure);
+  const smaller = layoutTranslationBox(box, { fontScale: 70 }, fakeMeasure);
+  assert.ok(bigger.fontSize > auto.fontSize);
+  assert.ok(smaller.fontSize < auto.fontSize);
+  assert.deepEqual(smaller.area, auto.area);
+  // o texto maior cabe: altura necessária <= altura da caixa e a caixa fica dentro do canvas
+  assert.ok(bigger.lines.length * bigger.fontSize * 1.2 <= bigger.area.height + 1);
+  assert.ok(bigger.area.x >= 0 && bigger.area.x + bigger.area.width <= 1280);
+  assert.ok(bigger.area.y >= 0 && bigger.area.y + bigger.area.height <= 720);
+  // a borda de baixo continua no mesmo lugar (a caixa cresce para cima)
+  assert.ok(Math.abs(bigger.area.y + bigger.area.height - (auto.area.y + auto.area.height)) < 1);
+  const lines = wrapText('um dois três quatro', 60, 10, fakeMeasure);
+  assert.ok(lines.length > 1);
+});
+
+test('sanitizeSubtitleStyle valida cores e limites', () => {
+  assert.deepEqual(sanitizeSubtitleStyle(undefined), DEFAULT_SUBTITLE_STYLE);
+  const s = sanitizeSubtitleStyle({ textColor: 'red', backgroundColor: '#112233', backgroundOpacity: 500, fontScale: 10, border: 'x' });
+  assert.equal(s.textColor, DEFAULT_SUBTITLE_STYLE.textColor);
+  assert.equal(s.backgroundColor, '#112233');
+  assert.equal(s.backgroundOpacity, 100);
+  assert.equal(s.fontScale, 70);
+  assert.equal(s.border, true);
+  assert.equal(sanitizeSubtitleStyle({ backgroundOpacity: 0 }).backgroundOpacity, 0);
+  assert.equal(sanitizeTranslationConfig({ subtitleStyle: { fontScale: 130 } }).subtitleStyle.fontScale, 130);
+  assert.equal(sanitizeTranslationConfig({}).subtitleStyle.backgroundOpacity, 96);
 });

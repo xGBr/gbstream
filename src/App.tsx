@@ -2610,6 +2610,7 @@ export default function App() {
               frameGenConfig={frameGenConfig}
               translationBoxes={translationBoxes}
               includeTranslationInLive={translationConfig.includeInLive}
+              translationStyle={translationConfig.subtitleStyle}
               translationGrabberRef={translationGrabberRef}
               enhancements={studioEnhancements}
               activeBannerAlert={activeBannerAlert}

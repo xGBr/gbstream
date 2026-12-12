@@ -1,5 +1,5 @@
 import { drawTranslationBoxes } from '../utils/translationRenderer';
-import type { TranslationBox } from '../utils/gameTranslation';
+import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle, type TranslationBox } from '../utils/gameTranslation';
 import type { TranslationFrameGrabber } from '../hooks/useGameTranslation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FrameGenRenderer } from '../utils/frameGenRenderer';
@@ -100,6 +100,8 @@ interface PreviewCanvasProps {
   translationBoxes?: TranslationBox[];
   /** Quando falso, a tradução aparece só no preview. */
   includeTranslationInLive?: boolean;
+  /** Cores, transparência e tamanho da legenda da tradução. */
+  translationStyle?: SubtitleStyle;
   /** Recebe a função que captura um recorte da imagem da placa para o OCR. */
   translationGrabberRef?: { current: TranslationFrameGrabber | null };
   telemetry: CaptureTelemetry;
@@ -184,6 +186,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   includeOverlaysInLive = true,
   translationBoxes,
   includeTranslationInLive = false,
+  translationStyle,
   translationGrabberRef,
   telemetry,
   captureProfile,
@@ -586,6 +589,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   translationBoxesRef.current = translationBoxes ?? [];
   const includeTranslationInLiveRef = useRef(includeTranslationInLive);
   includeTranslationInLiveRef.current = includeTranslationInLive;
+  const translationStyleRef = useRef<SubtitleStyle>(DEFAULT_SUBTITLE_STYLE);
+  translationStyleRef.current = translationStyle ?? DEFAULT_SUBTITLE_STYLE;
 
   // Entrega ao hook de tradução uma função que recorta a imagem da placa (já com o corte do usuário) em RGBA.
   useEffect(() => {
@@ -2239,7 +2244,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           ? []
           : translationBoxesRef.current;
       if (translationToDraw.length > 0) {
-        drawTranslationBoxes(activeCtx, translationToDraw);
+        drawTranslationBoxes(activeCtx, translationToDraw, translationStyleRef.current);
       }
 
       // Picture-in-Picture da Facecam (com cantos arredondados, espelho e borda)
