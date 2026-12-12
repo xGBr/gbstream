@@ -2,6 +2,7 @@
 
 mod capture;
 mod commands;
+mod media;
 mod ocr;
 mod stream;
 
@@ -35,6 +36,10 @@ fn main() {
             commands::open_output_folder,
             commands::open_release_page,
             commands::get_system_metrics,
+            media::get_media_dir,
+            media::save_media_begin,
+            media::save_media_chunk,
+            media::save_media_finish,
             ocr::ocr_status,
             ocr::ocr_recognize,
             commands::get_app_version,

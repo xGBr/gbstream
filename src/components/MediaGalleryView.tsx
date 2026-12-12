@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { GalleryItemKind, GalleryMediaItem } from '../types/studio';
 import { clampTrimRange, formatUptime, renameGalleryFileName } from '../utils/studioLogic';
+import { canSaveToDisk, describeSavedFolder, resolveMediaDir, saveMediaBlob } from '../utils/mediaSave';
 
 interface MediaGalleryViewProps {
   items: GalleryMediaItem[];
@@ -185,11 +186,24 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
       const baseNoExt = selectedItem.fileName.replace(/\.[a-z0-9]{2,5}$/i, '');
       const nextName = `${baseNoExt}_trim_${Math.round(trimBounds.startSec)}s-${Math.round(trimBounds.endSec)}s.webm`;
 
+      let savedName = nextName;
+      let savedDir = selectedItem.outputDir;
+      let savedOnDisk = false;
+      if (canSaveToDisk()) {
+        // App instalado: grava na mesma pasta Vídeos\CapiView (ou na pasta personalizada)
+        const saved = await saveMediaBlob(nextName, trimmedBlob, selectedItem.outputDir);
+        if (saved) {
+          savedName = saved.fileName;
+          savedDir = saved.dir;
+          savedOnDisk = true;
+        }
+      }
+
       onAddTrimmedClip({
         id: `trim-${Date.now()}`,
         kind: 'replay_clip',
-        fileName: nextName,
-        outputDir: selectedItem.outputDir,
+        fileName: savedName,
+        outputDir: savedDir,
         mimeType: mime,
         sizeMb: Number((trimmedBlob.size / (1024 * 1024)).toFixed(2)),
         durationSec: Math.max(1, Math.round(trimBounds.clippedDurationSec)),
@@ -197,13 +211,19 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
         url: trimmedUrl,
       });
 
-      const a = document.createElement('a');
-      a.href = trimmedUrl;
-      a.download = nextName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      showNotice(`Clipe aparado salvo: ${nextName}`);
+      if (!savedOnDisk) {
+        const a = document.createElement('a');
+        a.href = trimmedUrl;
+        a.download = nextName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      }
+      showNotice(
+        savedOnDisk
+          ? `Clipe aparado salvo em ${describeSavedFolder(savedDir)}: ${savedName}`
+          : `Clipe aparado salvo: ${nextName}`
+      );
     } catch {
       showNotice('Falha ao exportar trecho aparado.');
     } finally {
@@ -222,7 +242,9 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
 
     if (tauriInvoke) {
       try {
-        await tauriInvoke('open_output_folder', { path: folderPath });
+        // Pasta vazia ou antiga = automática (Vídeos\CapiView); resolve e cria se faltar
+        const info = await resolveMediaDir(folderPath);
+        await tauriInvoke('open_output_folder', { path: info?.path ?? folderPath });
         showNotice('Pasta aberta no explorador do sistema.');
         return;
       } catch {

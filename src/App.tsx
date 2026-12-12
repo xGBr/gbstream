@@ -11,6 +11,7 @@ import { useSystemPerformance } from './hooks/useSystemPerformance';
 import { useAppUpdater } from './hooks/useAppUpdater';
 import AppVersionBadge from './components/AppVersionBadge';
 import { formatVersion } from './utils/appUpdate';
+import { canSaveToDisk, describeSavedFolder, resolveMediaDir, saveMediaBlob } from './utils/mediaSave';
 import { useGameTranslation, type TranslationFrameGrabber } from './hooks/useGameTranslation';
 import {
   sanitizeTranslationConfig,
@@ -1690,10 +1691,38 @@ export default function App() {
         recordingConfig.format
       );
 
+      const createdAtMs = Date.now();
+      const sessionId = `rec-${createdAtMs}`;
       let downloadUrl: string | undefined;
       if (blob) {
         downloadUrl = URL.createObjectURL(blob);
-        if (directoryHandleRef.current) {
+        if (canSaveToDisk()) {
+          // App instalado: grava direto em Vídeos\CapiView (ou na pasta personalizada)
+          saveMediaBlob(fileName, blob, recordingConfig.outputDir)
+            .then((saved) => {
+              if (saved) {
+                // Mostra na lista e na Galeria o nome e a pasta reais do arquivo gravado
+                setRecordingSessions((prev) =>
+                  prev.map((s) =>
+                    s.id === sessionId ? { ...s, fileName: saved.fileName, outputDir: saved.dir } : s
+                  )
+                );
+                setGalleryItems((prev) =>
+                  prev.map((g) =>
+                    g.id === `gal-${sessionId}`
+                      ? { ...g, fileName: saved.fileName, outputDir: saved.dir }
+                      : g
+                  )
+                );
+                showHotkeyNotice(`Gravação salva em ${describeSavedFolder(saved.dir)}`);
+              }
+            })
+            .catch(() => {
+              setAppError(
+                'Não foi possível salvar a gravação na pasta de vídeos. Use o link de download na lista de sessões.'
+              );
+            });
+        } else if (directoryHandleRef.current) {
           const dirHandle = directoryHandleRef.current;
           dirHandle
             .getFileHandle(fileName, { create: true })
@@ -1715,9 +1744,8 @@ export default function App() {
         duration,
         audioPlan.estimatedAudioBitrateKbps
       );
-      const createdAtMs = Date.now();
       const session: RecordingSession = {
-        id: `rec-${createdAtMs}`,
+        id: sessionId,
         fileName,
         outputDir: recordingConfig.outputDir,
         format: recordingConfig.format,
@@ -1757,6 +1785,7 @@ export default function App() {
       recordingConfig.outputDir,
       audioQuality,
       audioCapabilities,
+      showHotkeyNotice,
     ]
   );
 
