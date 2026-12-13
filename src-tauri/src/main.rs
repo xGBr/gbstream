@@ -3,6 +3,7 @@
 mod capture;
 mod commands;
 mod media;
+mod metrics;
 mod ocr;
 mod stream;
 
@@ -26,6 +27,10 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|_app| {
+            metrics::prime();
+            Ok(())
+        })
         .manage(commands::StudioState::default())
         .invoke_handler(tauri::generate_handler![
             commands::list_capture_devices,
@@ -35,7 +40,7 @@ fn main() {
             commands::get_stream_diagnostics_log,
             commands::open_output_folder,
             commands::open_release_page,
-            commands::get_system_metrics,
+            metrics::get_system_metrics,
             media::get_media_dir,
             media::save_media_begin,
             media::save_media_chunk,

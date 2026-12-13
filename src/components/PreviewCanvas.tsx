@@ -304,18 +304,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const capyLogoImgRef = useRef<HTMLImageElement | null>(null);
   const sourceCountRef = useRef(0);
   const sourceCountLastTimeRef = useRef(-1);
-  const [measuredSourceFps, setMeasuredSourceFps] = useState(0);
-  useEffect(() => {
-    if (!perfOverlayVisible) return;
-    let last = performance.now();
-    const id = window.setInterval(() => {
-      const now = performance.now();
-      setMeasuredSourceFps(Math.round((sourceCountRef.current * 1000) / Math.max(1, now - last)));
-      sourceCountRef.current = 0;
-      last = now;
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [perfOverlayVisible]);
   const frameGenRendererRef = useRef(new FrameGenRenderer());
   useEffect(() => {
     const renderer = frameGenRendererRef.current;
@@ -325,6 +313,23 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const toastTimerRef = useRef<number | null>(null);
 
   const [hasSignal, setHasSignal] = useState(false);
+  const [measuredSourceFps, setMeasuredSourceFps] = useState(0);
+  useEffect(() => {
+    if (!hasSignal) {
+      sourceCountRef.current = 0;
+      setMeasuredSourceFps(0);
+      return;
+    }
+    let last = performance.now();
+    sourceCountRef.current = 0;
+    const id = window.setInterval(() => {
+      const now = performance.now();
+      setMeasuredSourceFps(Math.round((sourceCountRef.current * 1000) / Math.max(1, now - last)));
+      sourceCountRef.current = 0;
+      last = now;
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [hasSignal]);
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [devices, setDevices] = useState<DeviceOption[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
@@ -3011,11 +3016,24 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             data-testid="studio-signal-spec"
             className="hidden md:flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-zinc-400 whitespace-nowrap"
           >
-            <span className="text-zinc-200">
-              {canvasDims.width}×{canvasDims.height}
-            </span>
-            <span aria-hidden="true" className="text-zinc-600">·</span>
-            <span>{effectiveFps}fps</span>
+            {hasSignal ? (
+              <>
+                <span className="text-zinc-200">
+                  {canvasDims.width}×{canvasDims.height}
+                </span>
+                <span aria-hidden="true" className="text-zinc-600">·</span>
+                <span title="Quadros novos por segundo recebidos da placa">
+                  {measuredSourceFps > 0 ? measuredSourceFps : effectiveFps}fps
+                </span>
+              </>
+            ) : (
+              <span
+                className="text-zinc-500"
+                title={`Sem sinal da placa. Configurado: ${canvasDims.width}×${canvasDims.height} a ${effectiveFps} fps`}
+              >
+                Sem sinal
+              </span>
+            )}
             <span aria-hidden="true" className="hidden 2xl:inline text-zinc-600">·</span>
             <span className="hidden 2xl:inline">
               {enhancements.lowLatencyMode ? 'Baixa Latência' : 'Padrão'}
@@ -3292,7 +3310,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             targetFps: effectiveFps,
             monitorFps,
             isCaptureActive: hasSignal || isRecording || isStreamingLive,
+            trusted: perfMetrics.source === 'host',
           });
+          const trustedSystem = perfMetrics.source === 'host';
           const frameTone =
             load.level === 'overloaded'
               ? 'bg-rose-950/85 border-rose-500/70 text-rose-100 shadow-lg animate-pulse'
@@ -3308,7 +3328,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             >
               <span className="inline-flex items-center gap-1">
                 <Cpu className="w-3 h-3 text-emerald-400" aria-hidden="true" />
-                <span>CPU {perfMetrics.cpuPercent}%</span>
+                <span
+                  title={
+                    trustedSystem
+                      ? 'Uso de CPU do computador (média da última leitura)'
+                      : 'Leitura do sistema indisponível'
+                  }
+                >
+                  CPU {trustedSystem ? `${perfMetrics.cpuPercent}%` : '—'}
+                </span>
               </span>
               <span aria-hidden="true" className="text-zinc-600">·</span>
               <span
@@ -3320,10 +3348,19 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 }
               >
                 <HardDrive className="w-3 h-3 text-sky-400" aria-hidden="true" />
-                <span>RAM {perfMetrics.memoryPercent}%</span>
+                <span>RAM {trustedSystem ? `${perfMetrics.memoryPercent}%` : '—'}</span>
               </span>
               <span aria-hidden="true" className="text-zinc-600">·</span>
-              <span className="text-zinc-300">{perfMetrics.renderFps} fps</span>
+              {hasSignal || isRecording || isStreamingLive ? (
+                <span
+                  className="text-zinc-300"
+                  title="Taxa em que o app redesenha o preview (limitada pela taxa do monitor). Não é o FPS do jogo."
+                >
+                  tela {perfMetrics.renderFps} fps
+                </span>
+              ) : (
+                <span className="text-zinc-500">sem sinal</span>
+              )}
               {frameGenConfig.enabled && (
                 <>
                   <span aria-hidden="true" className="text-zinc-600">·</span>

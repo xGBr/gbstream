@@ -389,7 +389,11 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
     targetFps: sourceFps,
     monitorFps,
     isCaptureActive,
+    trusted: metrics.source === 'host',
   });
+  const hostMetrics = metrics.source === 'host';
+  const cpuLabel = hostMetrics ? `${metrics.cpuPercent}%` : '—';
+  const memLabel = hostMetrics ? `${metrics.memoryPercent}%` : '—';
 
   const badgeTone =
     load.level === 'overloaded'
@@ -2154,13 +2158,13 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                     data-testid="telemetry-cpu-value"
                     className="text-xs font-mono font-semibold tabular-nums text-zinc-100"
                   >
-                    {metrics.cpuPercent}%
+                    {cpuLabel}
                   </span>
                 </div>
 
                 <progress
                   aria-label="Percentual de uso da CPU"
-                  value={metrics.cpuPercent}
+                  value={hostMetrics ? metrics.cpuPercent : 0}
                   max={100}
                   className={`w-full h-1.5 rounded-full overflow-hidden [&::-webkit-progress-bar]:bg-zinc-800 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:rounded-full ${cpuBarTone}`}
                 />
@@ -2207,13 +2211,13 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                     data-testid="telemetry-ram-value"
                     className="text-xs font-mono font-semibold tabular-nums text-zinc-100"
                   >
-                    {metrics.memoryPercent}%
+                    {memLabel}
                   </span>
                 </div>
 
                 <progress
                   aria-label="Percentual de uso da Memória RAM"
-                  value={metrics.memoryPercent}
+                  value={hostMetrics ? metrics.memoryPercent : 0}
                   max={100}
                   className={`w-full h-1.5 rounded-full overflow-hidden [&::-webkit-progress-bar]:bg-zinc-800 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:rounded-full ${memBarTone}`}
                 />
@@ -2248,6 +2252,10 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                   <span className="text-xs font-mono tabular-nums text-zinc-200">
                     {metrics.renderFps} / {effectivePreviewTargetFps} fps
                   </span>
+                </div>
+                <div className="text-[10px] text-zinc-500 -mt-1.5">
+                  Taxa em que o app redesenha o preview (limitada pela taxa do monitor). Não é o
+                  FPS do jogo.
                 </div>
 
                 <div className="flex items-center justify-between text-[11px] text-zinc-400">
@@ -2292,11 +2300,13 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
           title="Abrir aba Tela & Telemetria detalhada"
           className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-zinc-300 hover:text-white min-w-0 truncate cursor-pointer"
         >
-          <span>CPU {metrics.cpuPercent}%</span>
+          <span>CPU {cpuLabel}</span>
           <span aria-hidden="true" className="text-zinc-600">·</span>
-          <span>RAM {metrics.memoryPercent}%</span>
+          <span>RAM {memLabel}</span>
           <span aria-hidden="true" className="text-zinc-600">·</span>
-          <span>{metrics.renderFps}fps</span>
+          <span title="Taxa de redesenho do preview, não o FPS do jogo">
+            {isCaptureActive ? `tela ${metrics.renderFps}fps` : 'sem sinal'}
+          </span>
         </button>
 
         <div className="flex items-center gap-1.5 shrink-0">
