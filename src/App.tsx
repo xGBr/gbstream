@@ -11,7 +11,23 @@ import { useSystemPerformance } from './hooks/useSystemPerformance';
 import { useAppUpdater } from './hooks/useAppUpdater';
 import AppVersionBadge from './components/AppVersionBadge';
 import { formatVersion } from './utils/appUpdate';
-import { canSaveToDisk, describeSavedFolder, resolveMediaDir, saveMediaBlob } from './utils/mediaSave';
+import {
+  canSaveToDisk,
+  describeSavedFolder,
+  fileToAssetUrl,
+  listMediaFiles,
+  renameMediaFile,
+  resolveMediaDir,
+  saveMediaBlob,
+} from './utils/mediaSave';
+import {
+  itemDiskPath,
+  joinDiskPath,
+  loadHiddenMediaKeys,
+  mediaKey,
+  mergeDiskMedia,
+  saveHiddenMediaKeys,
+} from './utils/mediaLibrary';
 import { useGameTranslation, type TranslationFrameGrabber } from './hooks/useGameTranslation';
 import {
   sanitizeTranslationConfig,
@@ -1954,11 +1970,64 @@ export default function App() {
     setGalleryItems((prev) => [item, ...prev]);
   }, []);
 
-  const handleRenameGalleryItem = useCallback((id: string, nextFileName: string) => {
-    setGalleryItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, fileName: nextFileName } : item))
-    );
+  // Galeria persistente: ao abrir (e ao trocar a pasta de capturas), traz o que já está salvo no disco.
+  const hiddenGalleryKeysRef = useRef<Set<string> | null>(null);
+  const getHiddenGalleryKeys = useCallback(() => {
+    if (!hiddenGalleryKeysRef.current) {
+      hiddenGalleryKeysRef.current = loadHiddenMediaKeys(
+        typeof localStorage !== 'undefined' ? localStorage : null
+      );
+    }
+    return hiddenGalleryKeysRef.current;
   }, []);
+
+  useEffect(() => {
+    if (!canSaveToDisk()) return;
+    let cancelled = false;
+    void listMediaFiles(recordingConfig.outputDir).then((files) => {
+      if (cancelled || !files) return;
+      setGalleryItems((prev) =>
+        mergeDiskMedia(prev, files, getHiddenGalleryKeys(), fileToAssetUrl)
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [recordingConfig.outputDir, getHiddenGalleryKeys]);
+
+  const handleRenameGalleryItem = useCallback(
+    (id: string, nextFileName: string) => {
+      const target = galleryItems.find((item) => item.id === id);
+      const diskPath = target ? itemDiskPath(target) : null;
+      const applyName = (fileName: string) =>
+        setGalleryItems((prev) =>
+          prev.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  fileName,
+                  url: item.id.startsWith('disk:')
+                    ? fileToAssetUrl(joinDiskPath(item.outputDir, fileName))
+                    : item.url,
+                }
+              : item
+          )
+        );
+      if (!target || !diskPath || !canSaveToDisk()) {
+        applyName(nextFileName);
+        return;
+      }
+      // Arquivo no disco: renomeia o arquivo de verdade, para o nome valer também na próxima abertura.
+      renameMediaFile(target.outputDir, target.fileName, nextFileName)
+        .then(applyName)
+        .catch((error: unknown) => {
+          setAppError(
+            `Não foi possível renomear o arquivo: ${error instanceof Error ? error.message : String(error)}`
+          );
+        });
+    },
+    [galleryItems]
+  );
 
   const handleUpdateGalleryTrim = useCallback(
     (id: string, trimStartSec: number, trimEndSec: number) => {
@@ -1974,12 +2043,18 @@ export default function App() {
   const handleDeleteGalleryItem = useCallback((id: string) => {
     setGalleryItems((prev) => {
       const target = prev.find((item) => item.id === id);
+      if (target && itemDiskPath(target)) {
+        // Só tira da Galeria: o arquivo continua na pasta, e fica oculto nas próximas aberturas.
+        const hidden = getHiddenGalleryKeys();
+        hidden.add(mediaKey(target.outputDir, target.fileName));
+        saveHiddenMediaKeys(typeof localStorage !== 'undefined' ? localStorage : null, hidden);
+      }
       if (target && target.url.startsWith('blob:') && target.kind !== 'recording') {
         URL.revokeObjectURL(target.url);
       }
       return prev.filter((item) => item.id !== id);
     });
-  }, []);
+  }, [getHiddenGalleryKeys]);
 
   // Atalhos Globais de Teclado (Hotkeys)
   useEffect(() => {

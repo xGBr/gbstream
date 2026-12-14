@@ -3,6 +3,8 @@
  * Fora do Tauri (navegador/dev) as funções devolvem null e quem chama usa o download do navegador.
  */
 
+import type { DiskMediaFile } from './mediaLibrary';
+
 type TauriInvoke = <T>(
   cmd: string,
   args?: unknown,
@@ -46,6 +48,42 @@ export interface SavedMedia {
   fileName: string;
   /** Pasta onde o arquivo ficou. */
   dir: string;
+}
+
+type TauriInternals = {
+  invoke?: TauriInvoke;
+  convertFileSrc?: (path: string, protocol?: string) => string;
+};
+
+/** Endereço que o app usa para mostrar um arquivo do disco (protocolo asset do Tauri). */
+export function fileToAssetUrl(path: string): string {
+  const internals = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
+  if (internals?.convertFileSrc) return internals.convertFileSrc(path, 'asset');
+  const isWindows = /Windows/i.test(navigator.userAgent);
+  const encoded = encodeURIComponent(path);
+  return isWindows ? `http://asset.localhost/${encoded}` : `asset://localhost/${encoded}`;
+}
+
+/** Fotos e vídeos já salvos na pasta de capturas. null fora do app instalado ou em erro. */
+export async function listMediaFiles(customDir?: string): Promise<DiskMediaFile[] | null> {
+  const invoke = getInvoke();
+  if (!invoke) return null;
+  try {
+    return await invoke<DiskMediaFile[]>('list_media', { dir: normalizeOutputDir(customDir) ?? null });
+  } catch {
+    return null;
+  }
+}
+
+/** Renomeia o arquivo na pasta (sem sobrescrever). Devolve o nome final; lança com a causa se falhar. */
+export async function renameMediaFile(
+  dir: string,
+  oldName: string,
+  newName: string
+): Promise<string> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error('Renomear arquivos só funciona no app instalado.');
+  return invoke<string>('rename_media', { dir, oldName, newName });
 }
 
 export function canSaveToDisk(): boolean {
