@@ -1127,3 +1127,22 @@ test('resolveSceneAudio aplica o áudio de cada cena e restaura no Jogo', () => 
   assert.deepEqual(resolveSceneAudio('brb', saved), { hdmiMuted: true, micMuted: true });
   assert.deepEqual(resolveSceneAudio('game', saved), saved);
 });
+
+test('classifyPerformanceLoad: estimativa do navegador nunca marca "Sobrecarregado"', () => {
+  // 100% de CPU vindo só do atraso do navegador não pode disparar o alerta
+  const fake = classifyPerformanceLoad({
+    cpuPercent: 100,
+    memoryPercent: 66,
+    renderFps: 165,
+    targetFps: 113,
+    monitorFps: 165,
+    isCaptureActive: false,
+    trusted: false,
+  });
+  assert.equal(fake.level, 'normal');
+  assert.equal(fake.label, 'Sem leitura do sistema');
+  // com leitura real do sistema, 100% continua sendo sobrecarga
+  const real = classifyPerformanceLoad({ cpuPercent: 100, memoryPercent: 66, trusted: true });
+  assert.equal(real.level, 'overloaded');
+  assert.equal(classifyPerformanceLoad({ cpuPercent: 100, memoryPercent: 66 }).level, 'overloaded');
+});

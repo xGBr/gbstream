@@ -688,13 +688,19 @@ export function classifyPerformanceLoad(params: {
   targetFps?: number;
   monitorFps?: number;
   isCaptureActive?: boolean;
+  /**
+   * Falso quando CPU/RAM são só uma estimativa do navegador (a leitura do sistema não está
+   * disponível): essas estimativas nunca disparam "Sobrecarregado".
+   */
+  trusted?: boolean;
 }): {
   level: SystemLoadLevel;
   label: string;
   hint: string;
 } {
-  const cpu = Math.min(100, Math.max(0, Number(params.cpuPercent) || 0));
-  const mem = Math.min(100, Math.max(0, Number(params.memoryPercent) || 0));
+  const trusted = params.trusted ?? true;
+  const cpu = trusted ? Math.min(100, Math.max(0, Number(params.cpuPercent) || 0)) : 0;
+  const mem = trusted ? Math.min(100, Math.max(0, Number(params.memoryPercent) || 0)) : 0;
   const rawTargetFps = Math.max(1, Number(params.targetFps) || 60);
   const monitorCap =
     typeof params.monitorFps === 'number' && params.monitorFps > 0
@@ -733,6 +739,14 @@ export function classifyPerformanceLoad(params: {
       level: 'elevated',
       label: 'Carga Alta',
       hint: 'Sistema exigido — monitore FPS durante gravação ou live.',
+    };
+  }
+
+  if (!trusted) {
+    return {
+      level: 'normal',
+      label: 'Sem leitura do sistema',
+      hint: 'A leitura de CPU e RAM do sistema não está disponível; os valores do navegador são só uma estimativa.',
     };
   }
 

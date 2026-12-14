@@ -30,7 +30,8 @@ function measureEventLoopLagMs(): Promise<number> {
 }
 
 interface HostMetricsPayload {
-  cpuPercent?: number;
+  /** null = ainda sem segunda leitura para calcular a média. */
+  cpuPercent?: number | null;
   cpuCores?: number;
   cpuModel?: string;
   memoryPercent?: number;
@@ -170,6 +171,8 @@ export function useSystemPerformance(
     if (!enabled) return;
     let active = true;
     let smoothedFallbackCpu = 0;
+    // Última CPU real lida do sistema; a primeira leitura nativa pode vir sem média ainda
+    let lastHostCpu: number | null = null;
 
     const sample = async () => {
       if (document.hidden) return;
@@ -186,7 +189,12 @@ export function useSystemPerformance(
         const data = await fetchHostMetrics();
         if (data) {
           if (!active) return;
-          const cpu = Math.min(100, Math.max(0, Math.round(data.cpuPercent ?? 0)));
+          if (typeof data.cpuPercent === 'number' && Number.isFinite(data.cpuPercent)) {
+            lastHostCpu = Math.min(100, Math.max(0, Math.round(data.cpuPercent)));
+          }
+          // Sem média de CPU ainda: espera a próxima leitura em vez de mostrar um valor inventado
+          if (lastHostCpu === null) return;
+          const cpu = lastHostCpu;
           const memPct = Math.min(100, Math.max(0, Math.round(data.memoryPercent ?? 0)));
 
           setMetrics({
