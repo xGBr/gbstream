@@ -138,6 +138,7 @@ import {
   validateRecordingConfig,
   migrateFrameGenConfig,
   migrateStudioEnhancements,
+  type SignalInfo,
 } from './utils/studioLogic';
 import type {
   BackupCategoryId,
@@ -330,6 +331,7 @@ export default function App() {
   // Overlays desativados por padrão, Taxa de Quadros do Monitor e HDR
   const [overlaysHidden, setOverlaysHidden] = useState(true);
   const [monitorFps, setMonitorFps] = useState(60);
+  const [signalInfo, setSignalInfo] = useState<SignalInfo | null>(null);
   const [hdrSupport, setHdrSupport] = useState(() => {
     if (typeof window === 'undefined' || !window.matchMedia) {
       return detectHdrCompatibility(false, false);
@@ -474,10 +476,14 @@ export default function App() {
   );
 
   // Mede a taxa de atualização real do monitor (60 / 120 / 144 / 165Hz) via rAF
+  // Repete a medição por alguns segundos e fica com a maior leitura: uma medição única
+  // logo na abertura, com a máquina ocupada, dava 113 Hz num monitor de 165 Hz.
   useEffect(() => {
     let rafId = 0;
     let frames = 0;
     let startTs = 0;
+    let bestHz = 0;
+    let windows = 0;
     const sample = (ts: number) => {
       if (startTs === 0) {
         startTs = ts;
@@ -486,11 +492,18 @@ export default function App() {
       }
       if (frames < 24) {
         rafId = requestAnimationFrame(sample);
-      } else {
-        const elapsedSec = (ts - startTs) / 1000;
-        if (elapsedSec > 0.05) {
-          setMonitorFps(snapRefreshRateHz(frames / elapsedSec));
-        }
+        return;
+      }
+      const elapsedSec = (ts - startTs) / 1000;
+      if (elapsedSec > 0.05) {
+        bestHz = Math.max(bestHz, frames / elapsedSec);
+        setMonitorFps(snapRefreshRateHz(bestHz));
+      }
+      windows += 1;
+      if (windows < 8) {
+        frames = 0;
+        startTs = 0;
+        rafId = requestAnimationFrame(sample);
       }
     };
     rafId = requestAnimationFrame(sample);
@@ -789,7 +802,9 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [isRecording]);
 
-  const effectiveFps = captureProfile.fps === 'auto' ? monitorFps : captureProfile.fps;
+  // Automático = o FPS que a própria placa entrega (60 se ela ainda não informou), não o do monitor.
+  const effectiveFps =
+    captureProfile.fps === 'auto' ? (signalInfo?.fps ?? 60) : captureProfile.fps;
 
   const { metrics: perfMetrics, cpuHistory } = useSystemPerformance(
     activeTab === 'studio' || !overlaysHidden,
@@ -2641,6 +2656,7 @@ export default function App() {
               audioCapabilities={audioCapabilities}
               onAudioCapabilitiesDetected={setAudioCapabilities}
               onSignalChange={setHasCaptureSignal}
+              onSignalInfo={setSignalInfo}
               isStreamingLive={isStreamingLive}
               micConfig={micConfig}
               onMicStatus={setMicStatus}
@@ -2746,6 +2762,7 @@ export default function App() {
               metrics={perfMetrics}
               cpuHistory={cpuHistory}
               sourceFps={effectiveFps}
+              signalInfo={signalInfo}
               monitorFps={monitorFps}
               isRecording={isRecording}
               isStreamingLive={isStreamingLive}

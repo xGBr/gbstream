@@ -74,6 +74,7 @@ import {
   formatHotkeyFromEvent,
   formatMemoryGb,
   gainPercentToDbLabel,
+  type SignalInfo,
 } from '../utils/studioLogic';
 
 interface StudioInspectorSidebarProps {
@@ -131,6 +132,8 @@ interface StudioInspectorSidebarProps {
   metrics: SystemPerformanceMetrics;
   cpuHistory: number[];
   sourceFps: number;
+  /** Tamanho e FPS reais do sinal da placa, quando ela informa. */
+  signalInfo?: SignalInfo | null;
   monitorFps: number;
   isRecording: boolean;
   isStreamingLive: boolean;
@@ -299,6 +302,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   metrics,
   cpuHistory,
   sourceFps,
+  signalInfo,
   monitorFps,
   isRecording,
   isStreamingLive,
@@ -1015,7 +1019,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
               </div>
 
               <label className="block space-y-1">
-                <span className="text-[11px] text-zinc-300">Resolução</span>
+                <span className="text-[11px] text-zinc-300">Tamanho de saída (preview, print e gravação)</span>
                 <select
                   aria-label="Resolução da captura"
                   value={captureProfile.resolution}
@@ -1026,7 +1030,11 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                   }
                   className="w-full bg-[#090C11] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
                 >
-                  <option value="native">Nativa do Monitor (Automática)</option>
+                  <option value="native">
+                    {signalInfo
+                      ? `Automática — tamanho do sinal (${signalInfo.width}×${signalInfo.height})`
+                      : 'Automática — tamanho do sinal da placa'}
+                  </option>
                   <option value="3840x2160">3840×2160 (4K UHD)</option>
                   <option value="2560x1440">2560×1440 (Quad HD)</option>
                   <option value="1920x1080">1920×1080 (Full HD)</option>
@@ -1048,7 +1056,9 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                     }}
                     className="w-full bg-[#090C11] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
                   >
-                    <option value="auto">Auto ({monitorFps}Hz)</option>
+                    <option value="auto">
+                      {signalInfo ? `Auto — taxa do sinal (${signalInfo.fps} fps)` : 'Auto — taxa do sinal da placa'}
+                    </option>
                     <option value="30">30 fps</option>
                     <option value="60">60 fps</option>
                     <option value="120">120 fps</option>

@@ -1682,3 +1682,56 @@ export function resolveSceneAudio(scene: StudioSceneId, saved: SceneAudioState):
   if (scene === 'brb') return { hdmiMuted: true, micMuted: true };
   return { ...saved };
 }
+
+/** Medidas reais do sinal que a placa de captura entrega (lidas da própria faixa de vídeo). */
+export interface SignalInfo {
+  width: number;
+  height: number;
+  fps: number;
+}
+
+const SIGNAL_FPS_STEPS = [24, 25, 30, 50, 60, 100, 120, 144, 165, 240];
+
+/** Aproxima o FPS informado pela placa ao valor padrão mais próximo (59.94 → 60). */
+export function snapSignalFps(fps: number | undefined | null): number {
+  if (typeof fps !== 'number' || !Number.isFinite(fps) || fps < 10 || fps > 480) {
+    return 60;
+  }
+  let best = SIGNAL_FPS_STEPS[0];
+  let bestDiff = Infinity;
+  for (const step of SIGNAL_FPS_STEPS) {
+    const diff = Math.abs(fps - step);
+    if (diff < bestDiff) {
+      best = step;
+      bestDiff = diff;
+    }
+  }
+  return bestDiff <= 1.5 ? best : Math.round(fps);
+}
+
+/** Lê largura, altura e FPS da faixa de vídeo; null se a placa não informar tamanho. */
+export function readSignalInfo(
+  settings: { width?: number; height?: number; frameRate?: number } | undefined | null
+): SignalInfo | null {
+  if (!settings) return null;
+  const width = Math.round(Number(settings.width));
+  const height = Math.round(Number(settings.height));
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width < 160 || height < 90) {
+    return null;
+  }
+  return { width, height, fps: snapSignalFps(settings.frameRate) };
+}
+
+/** Tamanho do canvas na opção automática: o do sinal (limitado a 4K, par e na mesma proporção). */
+export function signalCanvasDimensions(signal: SignalInfo): { width: number; height: number } {
+  const scale = Math.min(1, 3840 / signal.width, 2160 / signal.height);
+  const even = (value: number) => Math.max(2, Math.round((value * scale) / 2) * 2);
+  return { width: even(signal.width), height: even(signal.height) };
+}
+
+/** Tamanho que a captura pede à placa: o escolhido, ou Full HD na opção automática. */
+export function idealCaptureSize(captureResolution: string): { width: number; height: number } {
+  const match = /^(\d+)x(\d+)$/.exec(captureResolution);
+  if (match) return { width: Number(match[1]), height: Number(match[2]) };
+  return { width: 1920, height: 1080 };
+}

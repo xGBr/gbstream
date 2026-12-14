@@ -86,10 +86,14 @@ import {
   getRequestedChannelCount,
   mapPointerToCanvasPercent,
   normalizeAudioCapabilities,
+  idealCaptureSize,
+  readSignalInfo,
   resolveCanvasDimensions,
   resolveOverlayTokens,
   resolvePreferredCaptureDeviceId,
   resolveSafeCaptureAudioInput,
+  signalCanvasDimensions,
+  type SignalInfo,
 } from '../utils/studioLogic';
 
 interface PreviewCanvasProps {
@@ -157,6 +161,8 @@ interface PreviewCanvasProps {
   telemetrySidebarOpen?: boolean;
   onToggleTelemetrySidebar?: () => void;
   onSignalChange?: (hasSignal: boolean) => void;
+  /** Tamanho e FPS reais que a placa entrega (null se não informou). */
+  onSignalInfo?: (info: SignalInfo | null) => void;
   isStreamingLive?: boolean;
   cropConfig: VideoCropConfig;
   facecamConfig: FacecamConfig;
@@ -235,6 +241,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   telemetrySidebarOpen = false,
   onToggleTelemetrySidebar,
   onSignalChange,
+  onSignalInfo,
   isStreamingLive = false,
   cropConfig,
   facecamConfig,
@@ -442,12 +449,24 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     capyLogoImgRef.current = img;
   }, []);
 
+  const [signalInfo, setSignalInfo] = useState<SignalInfo | null>(null);
+
+  // Opção automática: o canvas (preview, print e gravação) tem o tamanho do sinal da placa,
+  // não o do monitor. Sem sinal conhecido ainda, usa o tamanho do monitor como antes.
   const canvasDims = useMemo(() => {
+    if (captureProfile.resolution === 'native' && signalInfo) {
+      return signalCanvasDimensions(signalInfo);
+    }
     if (isFullscreen || captureProfile.resolution === 'native') {
       return { width: nativeDisplay.width, height: nativeDisplay.height };
     }
     return resolveCanvasDimensions(captureProfile.resolution, nativeDisplay);
-  }, [isFullscreen, captureProfile.resolution, nativeDisplay]);
+  }, [isFullscreen, captureProfile.resolution, nativeDisplay, signalInfo]);
+
+  const captureResolutionRef = useRef(captureProfile.resolution);
+  useEffect(() => {
+    captureResolutionRef.current = captureProfile.resolution;
+  }, [captureProfile.resolution]);
 
   const frameGenPlan = useMemo(
     () => evaluateFrameGenPlan(frameGenConfig, effectiveFps, monitorFps),
@@ -1093,15 +1112,16 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       }
 
       const zeroLatencyActive = Boolean(audioQuality.zeroLatencyMode);
-      const bypassBrowserDsp = zeroLatencyActive || audioQuality.directLpcmPassthrough;
+      // Áudio da placa sempre cru: eco, ruído e ganho automático do navegador
+      // alterariam o som do jogo. O microfone tem seu próprio caminho.
       const requestedCh = getRequestedChannelCount(
         audioQuality.channelLayout,
         audioCapabilities.probed ? audioCapabilities.maxChannels : 8
       );
       const rawAudioOpts = {
-        echoCancellation: !bypassBrowserDsp,
-        noiseSuppression: !bypassBrowserDsp,
-        autoGainControl: !bypassBrowserDsp,
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
         channelCount: { ideal: requestedCh },
         sampleRate: { ideal: audioQuality.sampleRateHz },
         sampleSize: { ideal: audioQuality.bitDepth },
@@ -1314,7 +1334,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       audioQuality.channelLayout,
       audioQuality.sampleRateHz,
       audioQuality.bitDepth,
-      audioQuality.directLpcmPassthrough,
       audioQuality.headphoneDownmixStereo,
       audioQuality.zeroLatencyMode,
       audioCapabilities.probed,
@@ -1563,14 +1582,16 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       }
 
       try {
-        const idealW = Math.max(1920, nativeDisplay.width);
-        const idealH = Math.max(1080, nativeDisplay.height);
+        // Pede à placa o tamanho escolhido (ou Full HD no automático), não o do monitor.
+        const { width: idealW, height: idealH } = idealCaptureSize(
+          captureResolutionRef.current
+        );
         const vStream = await navigator.mediaDevices.getUserMedia({
           video: {
             deviceId: deviceId ? { exact: deviceId } : undefined,
             width: { ideal: idealW },
             height: { ideal: idealH },
-            frameRate: { ideal: effectiveFps },
+            frameRate: { ideal: effectiveFpsRef.current },
           },
           audio: false,
         });
@@ -1583,6 +1604,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         const actualDeviceId =
           primaryVideoTrack?.getSettings?.().deviceId || deviceId || '';
         const videoGroupId = primaryVideoTrack?.getSettings?.().groupId || '';
+        const reportedSignal = readSignalInfo(primaryVideoTrack?.getSettings?.());
+        setSignalInfo(reportedSignal);
+        onSignalInfo?.(reportedSignal);
 
         if (primaryVideoTrack) {
           primaryVideoTrack.onended = () => {
@@ -1636,9 +1660,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     },
     [
       stopPhysicalStream,
-      nativeDisplay.width,
-      nativeDisplay.height,
-      effectiveFps,
+      onSignalInfo,
       scanCaptureDevices,
       startUsbAudioCapture,
       selectedAudioInputId,
@@ -3018,8 +3040,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           >
             {hasSignal ? (
               <>
-                <span className="text-zinc-200">
-                  {canvasDims.width}×{canvasDims.height}
+                <span
+                  className="text-zinc-200"
+                  title={
+                    signalInfo
+                      ? `Sinal da placa: ${signalInfo.width}×${signalInfo.height}. Saída (preview, print e gravação): ${canvasDims.width}×${canvasDims.height}`
+                      : `Saída: ${canvasDims.width}×${canvasDims.height} (a placa não informou o tamanho do sinal)`
+                  }
+                >
+                  {signalInfo ? `${signalInfo.width}×${signalInfo.height}` : `${canvasDims.width}×${canvasDims.height}`}
                 </span>
                 <span aria-hidden="true" className="text-zinc-600">·</span>
                 <span title="Quadros novos por segundo recebidos da placa">
