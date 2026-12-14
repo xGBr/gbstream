@@ -196,10 +196,149 @@ pub fn save_media_finish(token: u64, discard: bool) -> Result<(), String> {
         .map_err(|e| format!("Erro ao finalizar o arquivo: {e}"))
 }
 
+const MEDIA_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "webp", "mp4", "mkv", "webm", "mov",
+];
+const MAX_LISTED_FILES: usize = 5000;
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaFileInfo {
+    pub path: String,
+    pub dir: String,
+    pub file_name: String,
+    pub size_bytes: u64,
+    /// Quando o arquivo foi criado (ou modificado, se o sistema não informar), em ms desde 1970.
+    pub created_ms: u64,
+}
+
+fn is_media_file_name(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| MEDIA_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+fn system_time_ms(time: std::time::SystemTime) -> u64 {
+    time.duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Lista fotos e vídeos de uma pasta (sem entrar em subpastas), do mais novo para o mais antigo.
+fn scan_media_dir(dir: &Path) -> Vec<MediaFileInfo> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<MediaFileInfo> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok()?;
+            if !meta.is_file() {
+                return None;
+            }
+            let file_name = entry.file_name().to_string_lossy().to_string();
+            if !is_media_file_name(&file_name) {
+                return None;
+            }
+            let created = meta.created().or_else(|_| meta.modified()).ok()?;
+            Some(MediaFileInfo {
+                path: entry.path().to_string_lossy().to_string(),
+                dir: dir.to_string_lossy().to_string(),
+                file_name,
+                size_bytes: meta.len(),
+                created_ms: system_time_ms(created),
+            })
+        })
+        .collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.created_ms));
+    files.truncate(MAX_LISTED_FILES);
+    files
+}
+
+/// Lista o que já foi salvo na pasta de capturas e libera a pasta para o app exibir os arquivos.
+#[tauri::command]
+pub fn list_media(app: tauri::AppHandle, dir: Option<String>) -> Result<Vec<MediaFileInfo>, String> {
+    let resolved = resolve_media_dir(&app, dir.as_deref())?;
+    std::fs::create_dir_all(&resolved).map_err(|e| format!("Não foi possível criar a pasta: {e}"))?;
+    app.asset_protocol_scope()
+        .allow_directory(&resolved, false)
+        .map_err(|e| format!("Não foi possível liberar a pasta para exibição: {e}"))?;
+    Ok(scan_media_dir(&resolved))
+}
+
+/// Renomeia um arquivo da pasta de capturas, sem sobrescrever outro. Devolve o nome final.
+#[tauri::command]
+pub fn rename_media(
+    app: tauri::AppHandle,
+    dir: Option<String>,
+    old_name: String,
+    new_name: String,
+) -> Result<String, String> {
+    let resolved = resolve_media_dir(&app, dir.as_deref())?;
+    rename_in_dir(&resolved, &old_name, &new_name)
+}
+
+fn rename_in_dir(dir: &Path, old_name: &str, new_name: &str) -> Result<String, String> {
+    let old_name = sanitize_file_name(old_name);
+    let new_name = sanitize_file_name(new_name);
+    if !is_media_file_name(&old_name) || !is_media_file_name(&new_name) {
+        return Err("Só é possível renomear fotos e vídeos.".to_string());
+    }
+    let from = dir.join(&old_name);
+    let to = dir.join(&new_name);
+    if !from.is_file() {
+        return Err("O arquivo não está mais na pasta.".to_string());
+    }
+    if from == to {
+        return Ok(new_name);
+    }
+    if to.exists() {
+        return Err(format!("Já existe um arquivo chamado {new_name}."));
+    }
+    std::fs::rename(&from, &to).map_err(|e| format!("Não foi possível renomear: {e}"))?;
+    Ok(new_name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn lista_so_fotos_e_videos_do_mais_novo_ao_mais_antigo() {
+        let tmp = std::env::temp_dir().join(format!("capiview-list-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("sub")).unwrap();
+        std::fs::write(tmp.join("a.png"), b"1").unwrap();
+        std::fs::write(tmp.join("b.MKV"), b"22").unwrap();
+        std::fs::write(tmp.join("nota.txt"), b"x").unwrap();
+        std::fs::write(tmp.join("sub").join("c.png"), b"x").unwrap();
+        let listed = scan_media_dir(&tmp);
+        let mut names: Vec<&str> = listed.iter().map(|f| f.file_name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, vec!["a.png", "b.MKV"]);
+        assert!(listed.windows(2).all(|w| w[0].created_ms >= w[1].created_ms));
+        assert_eq!(listed.iter().find(|f| f.file_name == "b.MKV").unwrap().size_bytes, 2);
+        assert!(scan_media_dir(&tmp.join("nao-existe")).is_empty());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn renomeia_sem_sobrescrever_e_sem_sair_da_pasta() {
+        let tmp = std::env::temp_dir().join(format!("capiview-rename-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("a.png"), b"a").unwrap();
+        std::fs::write(tmp.join("b.png"), b"b").unwrap();
+        assert!(rename_in_dir(&tmp, "a.png", "b.png").unwrap_err().contains("Já existe"));
+        assert_eq!(rename_in_dir(&tmp, "a.png", "../../fora.png").unwrap(), "fora.png");
+        assert!(tmp.join("fora.png").is_file() && !tmp.join("a.png").exists());
+        assert!(rename_in_dir(&tmp, "fora.png", "virou.exe").is_err());
+        assert!(rename_in_dir(&tmp, "sumiu.png", "x.png").is_err());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn sanitize_remove_pastas_e_caracteres_invalidos() {

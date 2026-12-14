@@ -42,6 +42,8 @@ fn main() {
             commands::open_release_page,
             metrics::get_system_metrics,
             media::get_media_dir,
+            media::list_media,
+            media::rename_media,
             media::save_media_begin,
             media::save_media_chunk,
             media::save_media_finish,

@@ -80,7 +80,7 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 - **Diagnóstico ao vivo:** o overlay de performance mostra FPS da fonte, FPS e bitrate da live, quadros descartados e fila de envio, com aviso do que está limitando. O resumo da sessão vai para o log exportável.
 - **Sobreposições editáveis** com variáveis (`{{fps}}`, `{{res}}`, `{{cpu}}`, `{{ram}}`, `{{meta}}`, `{{ultimo_alerta}}`, `{{tempo}}`).
 - **Gravação local** em MKV ou MP4, **Replay Instantâneo** (buffer circular) e **screenshots PNG**.
-- **Galeria integrada:** revise, renomeie, apare e exporte gravações, clipes e capturas.
+- **Galeria integrada:** revise, renomeie, apare e exporte gravações, clipes e capturas. No app instalado, ela carrega ao abrir tudo o que já está salvo em `Vídeos\CapiView` (fotos `.png`/`.jpg`/`.webp` e vídeos `.mp4`/`.mkv`/`.webm`/`.mov`). **Remover** só tira o item da Galeria e o arquivo continua na pasta. **Renomear** muda o nome do arquivo de verdade.
 - **Backup de configurações:** exporta e importa seus ajustes (configurações antigas são convertidas automaticamente).
 
 ---
