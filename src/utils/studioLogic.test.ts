@@ -1146,3 +1146,42 @@ test('classifyPerformanceLoad: estimativa do navegador nunca marca "Sobrecarrega
   assert.equal(real.level, 'overloaded');
   assert.equal(classifyPerformanceLoad({ cpuPercent: 100, memoryPercent: 66 }).level, 'overloaded');
 });
+
+import {
+  idealCaptureSize,
+  readSignalInfo,
+  signalCanvasDimensions,
+  snapSignalFps,
+} from './studioLogic.ts';
+
+test('snapSignalFps aproxima 59.94 e rejeita valores inválidos', () => {
+  assert.equal(snapSignalFps(59.94), 60);
+  assert.equal(snapSignalFps(29.97), 30);
+  assert.equal(snapSignalFps(undefined), 60);
+  assert.equal(snapSignalFps(0), 60);
+  assert.equal(snapSignalFps(75), 75);
+});
+
+test('readSignalInfo só aceita tamanhos plausíveis', () => {
+  assert.deepEqual(readSignalInfo({ width: 1920, height: 1080, frameRate: 59.94 }), {
+    width: 1920,
+    height: 1080,
+    fps: 60,
+  });
+  assert.equal(readSignalInfo({ width: 0, height: 0 }), null);
+  assert.equal(readSignalInfo(undefined), null);
+});
+
+test('signalCanvasDimensions mantém o sinal e limita acima de 4K', () => {
+  assert.deepEqual(signalCanvasDimensions({ width: 1920, height: 1080, fps: 60 }), {
+    width: 1920,
+    height: 1080,
+  });
+  const big = signalCanvasDimensions({ width: 7680, height: 4320, fps: 30 });
+  assert.deepEqual(big, { width: 3840, height: 2160 });
+});
+
+test('idealCaptureSize usa Full HD no automático e o escolhido no manual', () => {
+  assert.deepEqual(idealCaptureSize('native'), { width: 1920, height: 1080 });
+  assert.deepEqual(idealCaptureSize('2560x1440'), { width: 2560, height: 1440 });
+});

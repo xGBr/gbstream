@@ -50,7 +50,7 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 ## Principais Recursos
 
 ### Vídeo e captura
-- **Captura plug-and-play:** detecção do nome real da placa, resolução (`Nativo`, `4K`, `1440p`, `1080p`, `720p`), taxa de quadros (`Auto`, `60`, `120`, `144 fps`), formato UVC (`NV12`, `YUY2`, `MJPEG`) e botão **Forçar Reconexão**.
+- **Captura plug-and-play:** detecção do nome real da placa, formato UVC (`NV12`, `YUY2`, `MJPEG`) e botão **Forçar Reconexão**. Na opção **Automática**, o tamanho e a taxa de quadros são os do próprio sinal da placa (lidos dela e mostrados na barra do topo); o seletor de resolução (`4K`, `1440p`, `1080p`, `720p`) define o tamanho de saída do preview, dos prints e da gravação. O áudio da placa entra sempre sem processamento do navegador (sem eco, ruído ou ganho automático).
 - **Cor fiel à captura:** o preset *Original* não altera a imagem. Há também *Expansão RGB 16–235 → 0–255*, *Preto Profundo*, *Alto Contraste* e *Vívido*, além de brilho, contraste e saturação manuais.
 - **Nitidez e Clareza:** realce 3×3 ajustável (*Nitidez*) e um ajuste de contraste/saturação (*Clareza*).
 - **Geração de quadros (Frame Gen):** cria quadros intermediários quando a fonte entrega menos FPS que o alvo (por exemplo 30 → 60). Veja os detalhes e limites [abaixo](#o-que-cada-recurso-faz-de-verdade).
