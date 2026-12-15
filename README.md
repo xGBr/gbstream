@@ -26,7 +26,7 @@
 
 O **CapiView** é um estúdio para placas de captura USB/HDMI (Elgato, AverMedia, placas UVC e câmeras USB). Serve para quem quer **ver o console com baixa latência**, **gravar e salvar clipes** e **transmitir ao vivo** sem manter vários programas abertos.
 
-O app desktop é feito com **Tauri 2** (Rust + WebView). O vídeo é capturado e composto no front-end (React + Canvas), codificado em H.264 pela GPU (WebCodecs) e enviado ao **FFmpeg** embutido, que publica via RTMP/RTMPS.
+O app desktop é feito com **Tauri 2** (Rust + WebView). O vídeo é capturado e composto no front-end (React + Canvas), codificado em H.264 pela GPU (WebCodecs) e enviado ao **FFmpeg**, que publica via RTMP/RTMPS.
 
 ---
 
@@ -41,8 +41,8 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 | **Linux x64** | `.deb`, `.rpm` e `.AppImage` |
 | **Linux ARM64** | `.deb`, `.rpm` e `.AppImage` |
 
-- **Windows:** o FFmpeg já vai dentro do instalador. No x86, o FFmpeg embutido é de 64 bits e só funciona em Windows 64 bits; num Windows realmente de 32 bits, instale o FFmpeg no sistema.
-- **Linux:** o FFmpeg **não** vai embutido; instale pelo gerenciador de pacotes (`sudo apt install ffmpeg`). O `.deb` o recomenda como dependência. A transmissão direta pela GPU depende de WebCodecs, que o WebKitGTK ainda não oferece por completo, então no Linux o app tende a usar o modo de compatibilidade, que re-codifica com FFmpeg e usa mais CPU. Os pacotes Linux são compilados automaticamente, mas **ainda não foram validados com uma placa de captura real**.
+- **Windows:** o instalador **não** leva o FFmpeg (fica bem menor). Para transmitir, abra *Modo Streamer → Qualidade & Encoder* e clique em **Instalar FFmpeg**: o app baixa o build do gyan.dev (cerca de 100 MB), confere o checksum SHA-256 publicado, testa o executável e o guarda em `%LOCALAPPDATA%\CapiView\ffmpeg`. Essa pasta fica fora da instalação, então **atualizar o app não apaga o FFmpeg** e não é preciso instalar de novo. Se o gyan.dev falhar, tenta o build do BtbN no GitHub. Gravar, tirar prints e usar a Galeria funcionam sem ele. O FFmpeg é de 64 bits: num Windows realmente de 32 bits, instale-o no sistema.
+- **Linux:** o app não baixa o FFmpeg; instale pelo gerenciador de pacotes (`sudo apt install ffmpeg`). O `.deb` o recomenda como dependência. A transmissão direta pela GPU depende de WebCodecs, que o WebKitGTK ainda não oferece por completo, então no Linux o app tende a usar o modo de compatibilidade, que re-codifica com FFmpeg e usa mais CPU. Os pacotes Linux são compilados automaticamente, mas **ainda não foram validados com uma placa de captura real**.
 - **Atualização automática:** o app instalado pelo `.exe` (Windows) ou pelo `.AppImage` (Linux) verifica sozinho se há versão nova, confere a assinatura e instala com o botão **Atualizar agora**. Ele não atualiza durante uma live ou gravação e nunca reinicia sem você clicar. A versão instalada aparece discretamente ao lado do logo (ex.: `v0.1.42`); clicar nela mostra se está atualizado, o horário da última verificação e, se a verificação falhar, o motivo provável, com o botão **Verificar agora**. O app verifica ao abrir e a cada 6 horas, e avisa uma vez "atualizado: v antiga → v nova" depois de uma atualização. Os pacotes `.msi`, `.deb` e `.rpm` não se atualizam sozinhos: o app só avisa e abre a página de download. A primeira versão com esse recurso precisa ser instalada à mão; as seguintes se atualizam.
 
 ---
@@ -76,6 +76,7 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 - **Multi-plataforma:** Twitch, YouTube Live, Kick e TikTok LIVE via RTMP/RTMPS, com diagnóstico de servidores, metas de doação, alertas e chat da Twitch.
 - **Pipeline direto por GPU:** codificação H.264/AAC no próprio app (WebCodecs) e envio ao FFmpeg em modo `-c copy`, com **bitrate adaptativo** conforme o upload medido.
 - **Teste de upload:** mede seu upload (servidor de teste da Cloudflare) e sugere resolução e bitrate que a conexão sustenta.
+- **AV1 por hardware (opcional):** com o FFmpeg instalado, o app testa de verdade (codificando um quadro e gravando em FLV) se a sua placa de vídeo tem encoder AV1: NVIDIA RTX série 40 (`av1_nvenc`), Intel Arc (`av1_qsv`) ou AMD Radeon RX 7000 (`av1_amf`). Só o que passar no teste aparece na lista de encoders. O AV1 usa sempre o modo de compatibilidade (o FFmpeg recodifica) e envia por Enhanced RTMP; o YouTube aceita, e nas outras plataformas confirme antes. Nunca vem ligado por padrão.
 - **Reconexão automática:** se a rede ou o FFmpeg cair, tenta de novo até 5 vezes (3 s, 6 s, 12 s, 24 s, 30 s); *Parar* cancela.
 - **Diagnóstico ao vivo:** o overlay de performance mostra FPS da fonte, FPS e bitrate da live, quadros descartados e fila de envio, com aviso do que está limitando. O resumo da sessão vai para o log exportável.
 - **Sobreposições editáveis** com variáveis (`{{fps}}`, `{{res}}`, `{{cpu}}`, `{{ram}}`, `{{meta}}`, `{{ultimo_alerta}}`, `{{tempo}}`).
@@ -99,7 +100,7 @@ Para evitar nomes que prometem mais do que entregam:
 | **Latência zero** | Pula o atraso de sincronia, o limitador e os filtros de voz do navegador na captura. | O app não exibe milissegundos estimados; o atraso real depende do driver da placa e do navegador e não é medido. |
 | **CPU/RAM no overlay** | No app instalado, lê CPU e RAM reais do sistema por um comando nativo (no Windows, a CPU vem de `GetSystemTimes`). | Se a leitura nativa falhar, o overlay mostra "—" em vez de inventar um número, e a estimativa do navegador nunca dispara o alerta "Sobrecarregado". A CPU aparece só na segunda leitura (cerca de 2 s depois de abrir). |
 | **FPS no overlay** | "fonte N fps" é a taxa de quadros novos que chega da placa; "tela N fps" é a taxa em que o app redesenha o preview (limitada pelo monitor). | Sem sinal o app mostra "sem sinal", e não um FPS. |
-| **Encoder (NVENC/QSV/AMF)** | Vale no modo de compatibilidade (FFmpeg) ou ao escolher CPU x264. | No pipeline direto, o navegador escolhe o codificador de GPU; a tela explica isso abaixo da lista. |
+| **Encoder (NVENC/QSV/AMF/AV1)** | Vale no modo de compatibilidade (FFmpeg) ou ao escolher CPU x264. O AV1 só aparece se o teste de hardware passar. | No pipeline direto, o navegador escolhe o codificador de GPU; a tela explica isso abaixo da lista. |
 | **Tradução de jogos** | OCR do Windows + tradução offline inglês→português, caixa sobreposta e glossário. | Beta, sem validação com a placa e jogos reais ainda. Depende da qualidade do OCR; só inglês. |
 
 ---

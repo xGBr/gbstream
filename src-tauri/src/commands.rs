@@ -35,6 +35,14 @@ pub async fn start_multistream(
         .map_err(|e| e.to_string())
 }
 
+/// Quais encoders AV1 de hardware este computador (e o FFmpeg instalado) realmente suportam.
+#[tauri::command]
+pub async fn detect_av1_encoders() -> Result<Vec<stream::HardwareEncoder>, String> {
+    stream::detect_av1_encoders(&stream::resolve_ffmpeg_binary())
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn stop_multistream(
     state: State<'_, StudioState>,

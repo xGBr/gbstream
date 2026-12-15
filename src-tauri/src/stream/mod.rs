@@ -10,6 +10,16 @@ mod ffmpeg;
 mod targets;
 
 pub use config::{BroadcastConfig, StreamStatus};
+pub use encoder::{detect_av1_encoders, HardwareEncoder};
+
+/// Caminho do FFmpeg que o app usaria agora (componente baixado, embutido ou do sistema).
+pub fn resolve_ffmpeg_binary() -> std::path::PathBuf {
+    ffmpeg::resolve_binary()
+}
+
+pub async fn ffmpeg_version(bin: &std::path::Path) -> String {
+    ffmpeg::version(bin).await
+}
 pub use targets::{verify_targets, TargetDiagnostic, VerifyTargetInput};
 
 use anyhow::{bail, Result};

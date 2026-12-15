@@ -253,7 +253,10 @@ export type StreamEncoder =
   | 'h264_qsv'
   | 'h264_amf'
   | 'h264_videotoolbox'
-  | 'libx264';
+  | 'libx264'
+  | 'av1_nvenc'
+  | 'av1_qsv'
+  | 'av1_amf';
 
 export interface StreamPlatformConfig {
   id: StreamPlatformId;

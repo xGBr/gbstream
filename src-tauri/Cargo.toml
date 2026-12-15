@@ -20,6 +20,9 @@ nokhwa = { version = "0.10", default-features = false, features = ["input-native
 cpal = "0.15"
 tauri-plugin-updater = "2"
 sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "system-proxy"] }
+sha2 = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [profile.release]
 panic = "abort"

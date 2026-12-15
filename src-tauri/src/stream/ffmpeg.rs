@@ -13,7 +13,7 @@ use tokio::time::timeout;
 use super::diagnostics::DiagLog;
 use super::targets::sanitize_for_log;
 
-pub const NOT_FOUND_MESSAGE: &str = "FFmpeg não encontrado no computador. Instale rapidamente executando 'winget install Gyan.FFmpeg' no PowerShell ou atualize para o instalador mais recente do CapiView (que já inclui o ffmpeg.exe).";
+pub const NOT_FOUND_MESSAGE: &str = "O FFmpeg não está instalado. Em Transmissão, clique em 'Instalar FFmpeg' (download único, cerca de 100 MB) para poder transmitir. Se preferir, instale você mesmo com 'winget install Gyan.FFmpeg'.";
 
 const PROGRESS_LOG_INTERVAL: Duration = Duration::from_secs(5);
 const STDERR_TAIL_LINES: usize = 24;
@@ -57,6 +57,11 @@ pub fn resolve_binary() -> PathBuf {
     let bin_name = "ffmpeg.exe";
     #[cfg(not(target_os = "windows"))]
     let bin_name = "ffmpeg";
+
+    // O FFmpeg baixado pelo app vem primeiro: fica fora da pasta de instalação e sobrevive a atualizações.
+    if let Some(component) = crate::ffmpeg_component::component_binary() {
+        candidates.push(component);
+    }
 
     if let Ok(exe_path) = std::env::current_exe() {
         if let Some(exe_dir) = exe_path.parent() {

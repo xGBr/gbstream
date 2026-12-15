@@ -40,6 +40,7 @@ pub struct BroadcastConfig {
     #[serde(default = "default_audio_bitrate")]
     pub audio_bitrate_kbps: u32,
     /// "h264_nvenc" | "h264_qsv" | "h264_amf" | "h264_videotoolbox" | "libx264"
+    /// | "av1_nvenc" | "av1_qsv" | "av1_amf" (AV1 sempre usa o modo compatibilidade)
     pub encoder: String,
     pub bitrate_kbps: u32,
     pub fps: u32,

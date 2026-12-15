@@ -2,6 +2,7 @@
 
 mod capture;
 mod commands;
+mod ffmpeg_component;
 mod media;
 mod metrics;
 mod ocr;
@@ -41,6 +42,11 @@ fn main() {
             commands::open_output_folder,
             commands::open_release_page,
             metrics::get_system_metrics,
+            ffmpeg_component::ffmpeg_status,
+            ffmpeg_component::install_ffmpeg,
+            ffmpeg_component::ffmpeg_install_progress,
+            ffmpeg_component::remove_ffmpeg_component,
+            commands::detect_av1_encoders,
             media::get_media_dir,
             media::list_media,
             media::rename_media,

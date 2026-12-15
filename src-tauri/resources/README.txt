@@ -1,2 +1,2 @@
 Pasta de recursos embutidos do CapiView.
-No build de Release Windows (GitHub Actions), o binário estático `ffmpeg.exe` é baixado e empacotado automaticamente aqui para que as transmissões RTMP funcionem sem instalação manual.
+O instalador NAO leva o FFmpeg dentro. Quem quiser transmitir baixa o FFmpeg uma vez, pelo proprio app (Transmissao > Instalar FFmpeg). Ele fica em %LOCALAPPDATA%\CapiView\ffmpeg, fora da pasta de instalacao, e as atualizacoes do app nao o apagam.
