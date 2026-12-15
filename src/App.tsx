@@ -9,6 +9,8 @@ import { StudioInspectorSidebar } from './components/StudioInspectorSidebar';
 import { TopBar } from './components/TopBar';
 import { useSystemPerformance } from './hooks/useSystemPerformance';
 import { useAppUpdater } from './hooks/useAppUpdater';
+import { useFfmpegComponent } from './hooks/useFfmpegComponent';
+import { describeEncoderFallback, isAv1Encoder } from './utils/ffmpegComponent';
 import AppVersionBadge from './components/AppVersionBadge';
 import { formatVersion } from './utils/appUpdate';
 import {
@@ -322,6 +324,7 @@ export default function App() {
     Partial<Record<StreamPlatformId, StreamTargetDiagnostic>>
   >({});
   const [ffmpegAvailable, setFfmpegAvailable] = useState<boolean | null>(null);
+  const ffmpegComponent = useFfmpegComponent();
   const [streamStatusMessage, setStreamStatusMessage] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [twitchChatConnected, setTwitchChatConnected] = useState(false);
@@ -1342,6 +1345,8 @@ export default function App() {
         const probe =
           streamBroadcastConfig.encoder === 'libx264'
             ? { reason: 'encoder CPU (libx264) selecionado' }
+            : isAv1Encoder(streamBroadcastConfig.encoder)
+            ? { reason: 'AV1 é codificado pelo FFmpeg' }
             : !broadcastCanvas
             ? { reason: 'canvas dedicado indisponível' }
             : await probeLiveEncoder(encoderSettings);
@@ -1364,6 +1369,11 @@ export default function App() {
 
         const ingestWsUrl = status?.ingest_ws_url ?? status?.ingestWsUrl;
         const activeEncoder = status?.encoder || streamBroadcastConfig.encoder;
+        const fallbackWarning = describeEncoderFallback(streamBroadcastConfig.encoder, status?.encoder);
+        if (fallbackWarning) {
+          appendStreamLog('WARN', 'encoder', fallbackWarning);
+          setStreamStatusMessage(fallbackWarning);
+        }
         appendStreamLog(
           'INFO',
           'tauri',
@@ -2919,6 +2929,7 @@ export default function App() {
             targetDiagnostics={targetDiagnostics}
             ffmpegAvailable={ffmpegAvailable}
             isTauriEnv={isTauriEnv}
+            ffmpeg={ffmpegComponent}
             streamStatusMessage={streamStatusMessage}
             streamError={streamError}
             twitchChatConnected={twitchChatConnected}

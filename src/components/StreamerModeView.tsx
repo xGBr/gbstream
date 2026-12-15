@@ -57,6 +57,9 @@ import {
   getFacecamCornerLabel,
 } from '../utils/studioLogic';
 import { StreamBroadcastSection } from './StreamBroadcastSection';
+import { FfmpegComponentPanel } from './FfmpegComponentPanel';
+import type { FfmpegComponent } from '../hooks/useFfmpegComponent';
+import { availableAv1Encoders, isAv1Encoder } from '../utils/ffmpegComponent';
 import { measureUploadKbps, recommendBroadcastSettings } from '../utils/uploadTest';
 
 interface StreamerModeViewProps {
@@ -87,6 +90,7 @@ interface StreamerModeViewProps {
   isVerifyingTargets: boolean;
   targetDiagnostics: Partial<Record<StreamPlatformId, StreamTargetDiagnostic>>;
   ffmpegAvailable: boolean | null;
+  ffmpeg: FfmpegComponent;
   isTauriEnv: boolean;
   streamStatusMessage: string | null;
   streamError: string | null;
@@ -174,6 +178,7 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
   isVerifyingTargets,
   targetDiagnostics,
   ffmpegAvailable,
+  ffmpeg,
   isTauriEnv,
   streamStatusMessage,
   streamError,
@@ -1101,6 +1106,8 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
               </div>
             </div>
 
+            <FfmpegComponentPanel ffmpeg={ffmpeg} isStreamingLive={isStreamingLive} />
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-zinc-400">Encoder de Vídeo</span>
@@ -1118,11 +1125,33 @@ export const StreamerModeView: React.FC<StreamerModeViewProps> = ({
                   <option value="h264_amf">AMD Radeon AMF (H.264)</option>
                   <option value="h264_videotoolbox">Apple VideoToolbox</option>
                   <option value="libx264">CPU x264 (Compatibilidade)</option>
+                  {(ffmpeg.av1Encoders.length > 0 || isAv1Encoder(encoderDraft.encoder)) && (
+                    <optgroup label="AV1 (testado nesta placa)">
+                      {availableAv1Encoders(ffmpeg.av1Encoders).map((e) => (
+                        <option key={e.codec} value={e.codec}>
+                          {e.label.split(' (')[0]}
+                        </option>
+                      ))}
+                      {isAv1Encoder(encoderDraft.encoder) &&
+                        !ffmpeg.av1Encoders.some((e) => e.codec === encoderDraft.encoder) && (
+                          <option value={encoderDraft.encoder} disabled>
+                            {encoderDraft.encoder} (não detectado nesta placa)
+                          </option>
+                        )}
+                    </optgroup>
+                  )}
                 </select>
                 <span className="text-[10px] leading-snug text-zinc-500">
                   Na transmissão direta (padrão) o navegador escolhe o codificador de GPU sozinho.
                   Esta escolha vale no modo de compatibilidade (FFmpeg) ou ao selecionar CPU x264.
                 </span>
+                {isAv1Encoder(encoderDraft.encoder) && (
+                  <span data-testid="av1-note" className="text-[10px] leading-snug text-amber-300/90">
+                    AV1 usa sempre o modo compatibilidade (o FFmpeg recodifica: mais uso da placa e um
+                    pouco mais de atraso). Envia por Enhanced RTMP; use só em plataformas que aceitam AV1
+                    (o YouTube aceita). Onde não aceitar, a live será recusada.
+                  </span>
+                )}
               </label>
 
               <label className="flex flex-col gap-1">

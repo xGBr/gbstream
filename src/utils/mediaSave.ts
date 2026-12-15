@@ -11,7 +11,9 @@ type TauriInvoke = <T>(
   options?: { headers?: Record<string, string> }
 ) => Promise<T>;
 
-function getInvoke(): TauriInvoke | null {
+export type { TauriInvoke };
+
+export function getInvoke(): TauriInvoke | null {
   return (
     (window as unknown as { __TAURI_INTERNALS__?: { invoke?: TauriInvoke } }).__TAURI_INTERNALS__
       ?.invoke ?? null
