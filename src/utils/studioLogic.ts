@@ -34,12 +34,8 @@ export function formatUptime(totalSeconds: number): string {
 export function validateRecordingConfig(
   config: RecordingConfig
 ): ValidationResult {
-  if (!config.outputDir.trim()) {
-    return {
-      valid: false,
-      error: 'Informe o diretório de destino para salvar a gravação local.',
-    };
-  }
+  // outputDir vazio = pasta automática (Vídeos\CapiView no app instalado,
+  // Downloads do navegador na versão web). Só uma pasta escolhida é validada.
 
   const pattern = config.filenamePattern.trim();
   if (!pattern) {

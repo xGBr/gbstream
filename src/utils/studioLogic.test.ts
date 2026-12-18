@@ -76,7 +76,9 @@ test('validateRecordingConfig validates directory, filename, and bitrate bounds'
     splitAudioTracks: true,
   };
   assert.equal(validateRecordingConfig(validConfig).valid, true);
-  assert.equal(validateRecordingConfig({ ...validConfig, outputDir: '   ' }).valid, false);
+  // pasta vazia = automática (Vídeos\\CapiView): deve poder gravar
+  assert.equal(validateRecordingConfig({ ...validConfig, outputDir: '' }).valid, true);
+  assert.equal(validateRecordingConfig({ ...validConfig, outputDir: '   ' }).valid, true);
   assert.equal(validateRecordingConfig({ ...validConfig, filenamePattern: 'bad/name' }).valid, false);
   assert.equal(validateRecordingConfig({ ...validConfig, bitrateKbps: 500 }).valid, false);
 });
