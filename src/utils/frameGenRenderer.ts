@@ -1,5 +1,6 @@
 import type { FrameGenConfig } from '../types/studio';
 import { FrameInterpolator } from './frameInterpolator';
+import { readSourceFrames } from './sourceFrames';
 
 export interface SourceCropRect {
   sx: number;
@@ -27,7 +28,7 @@ export class FrameGenRenderer {
   private curr: HTMLCanvasElement | null = null;
   private interpolator: FrameInterpolator | null = null;
   private interpolatorFailed = false;
-  private lastVideoTime = -1;
+  private lastFrameId = -1;
   private lastChangeMs = 0;
   private hasPrev = false;
   private sourceIntervalMs = 0;
@@ -62,11 +63,12 @@ export class FrameGenRenderer {
     const interp = useMotion ? this.interpolator : null;
     if (interp) interp.quality = fg.performanceMode ? 'low' : fg.motionQuality;
 
-    if (video.currentTime !== this.lastVideoTime) {
+    const reading = readSourceFrames(video, this.lastFrameId);
+    if (reading.frames > 0) {
       const prevCtx = prev.getContext('2d');
       const currCtx = curr.getContext('2d');
       if (prevCtx && currCtx) {
-        if (this.lastVideoTime >= 0) {
+        if (this.lastFrameId >= 0) {
           prevCtx.clearRect(0, 0, w, h);
           prevCtx.drawImage(curr, 0, 0, w, h);
           this.hasPrev = true;
@@ -80,7 +82,7 @@ export class FrameGenRenderer {
         currCtx.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, w, h);
         interp?.push(curr);
       }
-      this.lastVideoTime = video.currentTime;
+      this.lastFrameId = reading.id;
       this.lastChangeMs = timeMs;
     }
 
