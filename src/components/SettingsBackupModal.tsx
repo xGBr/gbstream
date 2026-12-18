@@ -4,11 +4,9 @@ import {
   CheckCircle2,
   Download,
   FileJson,
-  Layers,
-  Radio,
   Save,
-  ShieldAlert,
   SlidersHorizontal,
+  Video,
   Upload,
   Volume2,
   X,
@@ -40,21 +38,15 @@ const CATEGORY_META: Array<{
   Icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
 }> = [
   {
-    id: 'overlays',
-    title: 'Overlays & Cenas',
-    description: 'Camadas de texto, posições, metas, alertas e webcam nos 4 cantos',
-    Icon: Layers,
-  },
-  {
-    id: 'streaming',
-    title: 'Transmissão & Gravação',
-    description: 'Twitch, YouTube, Kick, TikTok, bitrate, encoder e pasta MKV/MP4',
-    Icon: Radio,
+    id: 'recording',
+    title: 'Gravação',
+    description: 'Formato, qualidade, pasta de capturas e replay instantâneo',
+    Icon: Video,
   },
   {
     id: 'audio',
     title: 'Som & Mixer',
-    description: 'Volume HDMI, microfone, Saída 2, Hi-Res/Surround, Latência Zero e limiter',
+    description: 'Volume HDMI, microfone, saída de áudio, Hi-Res/Surround, Latência Zero e limiter',
     Icon: Volume2,
   },
   {
@@ -89,7 +81,6 @@ export const SettingsBackupModal: React.FC<SettingsBackupModalProps> = ({
   const [exportCategories, setExportCategories] = useState<BackupCategoryId[]>([
     ...ALL_BACKUP_CATEGORIES,
   ]);
-  const [includeSecrets, setIncludeSecrets] = useState(true);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -156,7 +147,6 @@ export const SettingsBackupModal: React.FC<SettingsBackupModalProps> = ({
       const backupFile = createSettingsBackupFile({
         snapshot,
         categories: exportCategories,
-        includeSecrets,
       });
       const jsonString = JSON.stringify(backupFile, null, 2);
       const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
@@ -257,7 +247,7 @@ export const SettingsBackupModal: React.FC<SettingsBackupModalProps> = ({
                 Backup & Restauração de Configurações
               </h2>
               <p className="text-xs text-zinc-400 truncate">
-                Salve, exporte ou restaure overlays, transmissão, som e filtros em um único arquivo .json.
+                Salve, exporte ou restaure gravação, som e filtros em um único arquivo .json.
               </p>
             </div>
           </div>
@@ -367,27 +357,6 @@ export const SettingsBackupModal: React.FC<SettingsBackupModalProps> = ({
                     );
                   })}
                 </div>
-
-                <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-amber-500/[0.07] border border-amber-400/25 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    data-testid="backup-include-secrets-checkbox"
-                    checked={includeSecrets}
-                    onChange={(e) => setIncludeSecrets(e.target.checked)}
-                    className="mt-0.5 rounded border-amber-500/50 bg-zinc-900 text-amber-400 focus:ring-amber-400"
-                  />
-                  <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium text-amber-100">
-                      Incluir chaves de transmissão (Stream Keys) e tokens
-                    </div>
-                    <div className="text-[11px] text-amber-200/75 leading-snug">
-                      {includeSecrets
-                        ? 'Facilita restaurar Twitch/YouTube prontos para live. Guarde o arquivo em local privado.'
-                        : 'As chaves e tokens serão removidos do arquivo exportado.'}
-                    </div>
-                  </div>
-                </label>
               </div>
 
               <button
@@ -493,19 +462,6 @@ export const SettingsBackupModal: React.FC<SettingsBackupModalProps> = ({
                     </div>
 
                     <div className="flex flex-wrap gap-1.5 text-[11px] text-zinc-300">
-                      {pendingSummary.overlayCount > 0 && (
-                        <span className="px-2 py-0.5 rounded bg-white/[0.06] border border-white/[0.08]">
-                          {pendingSummary.overlayCount}{' '}
-                          {pendingSummary.overlayCount === 1 ? 'overlay' : 'overlays'}
-                        </span>
-                      )}
-                      {pendingSummary.availableCategories.includes('streaming') && (
-                        <span className="px-2 py-0.5 rounded bg-white/[0.06] border border-white/[0.08]">
-                          {pendingSummary.configuredPlatformCount > 0
-                            ? `${pendingSummary.configuredPlatformCount} plataforma(s) c/ chave`
-                            : 'Transmissão (sem chaves)'}
-                        </span>
-                      )}
                       {pendingSummary.hasCustomAudio && (
                         <span className="px-2 py-0.5 rounded bg-white/[0.06] border border-white/[0.08]">
                           Som & Mixer

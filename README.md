@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="docs/images/capiview-hero.png" alt="CapiView — Capture · Record · Stream" width="460" />
+<img src="docs/images/capiview-hero.png" alt="CapiView — Capture · Record" width="460" />
 
 # CapiView
 
-**Estúdio para placa de captura USB/HDMI: preview de baixa latência, gravação local, replay instantâneo e transmissão ao vivo para várias plataformas.**
+**Estúdio para placa de captura USB/HDMI: preview de baixa latência, gravação local, replay instantâneo, galeria e tradução de jogos.**
 
-*Capture · Record · Stream — feito com identidade brasileira.*
+*Capture · Record — feito com identidade brasileira.*
 
 <p>
   <img src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=0B0F17" alt="React 19" />
@@ -24,9 +24,9 @@
 
 ## Sobre o Projeto
 
-O **CapiView** é um estúdio para placas de captura USB/HDMI (Elgato, AverMedia, placas UVC e câmeras USB). Serve para quem quer **ver o console com baixa latência**, **gravar e salvar clipes** e **transmitir ao vivo** sem manter vários programas abertos.
+O **CapiView** é um estúdio para placas de captura USB/HDMI (Elgato, AverMedia, placas UVC e câmeras USB). Serve para quem quer **ver o console com baixa latência**, **gravar e salvar clipes** e rever tudo numa galeria, sem manter vários programas abertos. Quando a placa é identificada, o app **conecta sozinho** e mostra o vídeo.
 
-O app desktop é feito com **Tauri 2** (Rust + WebView). O vídeo é capturado e composto no front-end (React + Canvas), codificado em H.264 pela GPU (WebCodecs) e enviado ao **FFmpeg**, que publica via RTMP/RTMPS.
+O app desktop é feito com **Tauri 2** (Rust + WebView). O vídeo é capturado e composto no front-end (React + Canvas) e gravado pelo próprio navegador embutido (MediaRecorder). Não há transmissão ao vivo nem FFmpeg: o app ficou menor e mais leve.
 
 ---
 
@@ -41,9 +41,7 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 | **Linux x64** | `.deb`, `.rpm` e `.AppImage` |
 | **Linux ARM64** | `.deb`, `.rpm` e `.AppImage` |
 
-- **Windows:** o instalador **não** leva o FFmpeg (fica bem menor). Para transmitir, abra *Modo Streamer → Qualidade & Encoder* e clique em **Instalar FFmpeg**: o app baixa o build do gyan.dev (cerca de 100 MB), confere o checksum SHA-256 publicado, testa o executável e o guarda em `%LOCALAPPDATA%\CapiView\ffmpeg`. Essa pasta fica fora da instalação, então **atualizar o app não apaga o FFmpeg** e não é preciso instalar de novo. Se o gyan.dev falhar, tenta o build do BtbN no GitHub. Gravar, tirar prints e usar a Galeria funcionam sem ele. O FFmpeg é de 64 bits: num Windows realmente de 32 bits, instale-o no sistema.
-- **Linux:** o app não baixa o FFmpeg; instale pelo gerenciador de pacotes (`sudo apt install ffmpeg`). O `.deb` o recomenda como dependência. A transmissão direta pela GPU depende de WebCodecs, que o WebKitGTK ainda não oferece por completo, então no Linux o app tende a usar o modo de compatibilidade, que re-codifica com FFmpeg e usa mais CPU. Os pacotes Linux são compilados automaticamente, mas **ainda não foram validados com uma placa de captura real**.
-- **Atualização automática:** o app instalado pelo `.exe` (Windows) ou pelo `.AppImage` (Linux) verifica sozinho se há versão nova, confere a assinatura e instala com o botão **Atualizar agora**. Ele não atualiza durante uma live ou gravação e nunca reinicia sem você clicar. A versão instalada aparece discretamente ao lado do logo (ex.: `v0.1.42`); clicar nela mostra se está atualizado, o horário da última verificação e, se a verificação falhar, o motivo provável, com o botão **Verificar agora**. O app verifica ao abrir e a cada 6 horas, e avisa uma vez "atualizado: v antiga → v nova" depois de uma atualização. Os pacotes `.msi`, `.deb` e `.rpm` não se atualizam sozinhos: o app só avisa e abre a página de download. A primeira versão com esse recurso precisa ser instalada à mão; as seguintes se atualizam.
+- **Atualização automática:** o app instalado pelo `.exe` (Windows) ou pelo `.AppImage` (Linux) verifica sozinho se há versão nova, confere a assinatura e instala com o botão **Atualizar agora**. Ele não atualiza durante uma gravação e nunca reinicia sem você clicar. A versão instalada aparece discretamente ao lado do logo (ex.: `v0.1.42`); clicar nela mostra se está atualizado, o horário da última verificação e, se a verificação falhar, o motivo provável, com o botão **Verificar agora**. O app verifica ao abrir e a cada 6 horas, e avisa uma vez "atualizado: v antiga → v nova" depois de uma atualização. Os pacotes `.msi`, `.deb` e `.rpm` não se atualizam sozinhos: o app só avisa e abre a página de download. A primeira versão com esse recurso precisa ser instalada à mão; as seguintes se atualizam.
 
 ---
 
@@ -56,7 +54,6 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 - **Geração de quadros (Frame Gen):** cria quadros intermediários quando a fonte entrega menos FPS que o alvo (por exemplo 30 → 60). Veja os detalhes e limites [abaixo](#o-que-cada-recurso-faz-de-verdade).
 - **Perfis por console/jogo:** troque em 1 clique entre perfis prontos (*Console 4K*, *Portátil 1080p60*, *Retrô 4:3*) ou salve os seus.
 - **Facecam (PiP) e recorte:** webcam em qualquer canto, com tamanho, bordas e espelhamento, e corte fino nas 4 bordas para remover tarjas pretas e overscan.
-- **Cenas com atalho:** **Jogo**, **Só conversa** (silencia o som do jogo e mantém o microfone) e **Volto já** (cobre a imagem, inclusive na live, e silencia tudo). Botões no topo do preview ou `Alt+1/2/3`.
 - **Onde ficam os arquivos:** no app instalado, prints, gravações e clipes do replay vão para **uma única pasta**, `Vídeos\CapiView` do usuário logado (por exemplo `C:\Users\<seu usuário>\Videos\CapiView` no Windows, `~/Videos/CapiView` no Linux). A pasta é criada sozinha e um arquivo nunca sobrescreve outro (se o nome já existir, vira `nome (1).ext`). Dá para trocar a pasta na aba *Gravação* digitando um caminho completo, e o botão **Abrir pasta** abre ela no explorador. Rodando só no navegador (desenvolvimento), continua valendo o download normal.
 
 ### Áudio (simplificado)
@@ -72,14 +69,7 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 - Requisitos: app instalado no **Windows** com o idioma de OCR de inglês (se faltar, a aba mostra o comando `Add-WindowsCapability -Online -Name "Language.OCR~~~en-US~0.0.1.0"`).
 - Limites: a qualidade depende da fonte do jogo (letras claras em menus e legendas funcionam bem; texto estilizado, pequeno ou sobre cenário falha); a tradução automática pode errar nomes e às vezes usa português de Portugal; só inglês → português por enquanto.
 
-### Transmissão, gravação e galeria
-- **Multi-plataforma:** Twitch, YouTube Live, Kick e TikTok LIVE via RTMP/RTMPS, com diagnóstico de servidores, metas de doação, alertas e chat da Twitch.
-- **Pipeline direto por GPU:** codificação H.264/AAC no próprio app (WebCodecs) e envio ao FFmpeg em modo `-c copy`, com **bitrate adaptativo** conforme o upload medido.
-- **Teste de upload:** mede seu upload (servidor de teste da Cloudflare) e sugere resolução e bitrate que a conexão sustenta.
-- **AV1 por hardware (opcional):** com o FFmpeg instalado, o app testa de verdade (codificando um quadro e gravando em FLV) se a sua placa de vídeo tem encoder AV1: NVIDIA RTX série 40 (`av1_nvenc`), Intel Arc (`av1_qsv`) ou AMD Radeon RX 7000 (`av1_amf`). Só o que passar no teste aparece na lista de encoders. O AV1 usa sempre o modo de compatibilidade (o FFmpeg recodifica) e envia por Enhanced RTMP; o YouTube aceita, e nas outras plataformas confirme antes. Nunca vem ligado por padrão.
-- **Reconexão automática:** se a rede ou o FFmpeg cair, tenta de novo até 5 vezes (3 s, 6 s, 12 s, 24 s, 30 s); *Parar* cancela.
-- **Diagnóstico ao vivo:** o overlay de performance mostra FPS da fonte, FPS e bitrate da live, quadros descartados e fila de envio, com aviso do que está limitando. O resumo da sessão vai para o log exportável.
-- **Sobreposições editáveis** com variáveis (`{{fps}}`, `{{res}}`, `{{cpu}}`, `{{ram}}`, `{{meta}}`, `{{ultimo_alerta}}`, `{{tempo}}`).
+### Gravação e galeria
 - **Gravação local** em MKV ou MP4, **Replay Instantâneo** (buffer circular) e **screenshots PNG**.
 - **Galeria integrada:** revise, renomeie, apare e exporte gravações, clipes e capturas. No app instalado, ela carrega ao abrir tudo o que já está salvo em `Vídeos\CapiView` (fotos `.png`/`.jpg`/`.webp` e vídeos `.mp4`/`.mkv`/`.webm`/`.mov`). **Remover** só tira o item da Galeria e o arquivo continua na pasta. **Renomear** muda o nome do arquivo de verdade.
 - **Backup de configurações:** exporta e importa seus ajustes (configurações antigas são convertidas automaticamente).
@@ -94,13 +84,12 @@ Para evitar nomes que prometem mais do que entregam:
 | :--- | :--- | :--- |
 | **Frame Gen: Movimento compensado** | Estima o movimento de blocos 16×16 entre dois quadros reais e desenha o quadro intermediário na GPU (WebGL2). Cai na mistura simples onde a estimativa falha. | Adiciona 1 quadro da fonte de latência. Movimentos muito rápidos melhoram pouco; pode haver artefatos em bordas. Se a fonte já entrega ≥ 95% do alvo, não gera nada. |
 | **Frame Gen: Mistura simples** | Sobrepõe dois quadros reais (fantasma em movimento). | Mais leve, qualidade menor. |
-| **Nitidez** | Kernel de realce 3×3 real. | Desligado durante a live no modo de baixa latência. |
+| **Nitidez** | Kernel de realce 3×3 real. | Usa o filtro do navegador; em 4K a GPU pode pesar. |
 | **Suavizar bordas** | Desfoque gaussiano leve + realce. | **Não é FXAA**: suaviza de forma simples. |
-| **Cores amplas (HDR)** | Coloca o preview no espaço de cor Display-P3 quando o monitor reporta HDR. | **Não captura nem transmite HDR**: live e gravação são SDR (H.264 8 bits). A tela avisa isso. |
+| **Cores amplas (HDR)** | Coloca o preview no espaço de cor Display-P3 quando o monitor reporta HDR. | **Não grava HDR**: a gravação é SDR (H.264 8 bits). A tela avisa isso. |
 | **Latência zero** | Pula o atraso de sincronia, o limitador e os filtros de voz do navegador na captura. | O app não exibe milissegundos estimados; o atraso real depende do driver da placa e do navegador e não é medido. |
 | **CPU/RAM no overlay** | No app instalado, lê CPU e RAM reais do sistema por um comando nativo (no Windows, a CPU vem de `GetSystemTimes`). | Se a leitura nativa falhar, o overlay mostra "—" em vez de inventar um número, e a estimativa do navegador nunca dispara o alerta "Sobrecarregado". A CPU aparece só na segunda leitura (cerca de 2 s depois de abrir). |
 | **FPS no overlay** | "fonte N fps" é a taxa de quadros novos que chega da placa; "tela N fps" é a taxa em que o app redesenha o preview (limitada pelo monitor). | Sem sinal o app mostra "sem sinal", e não um FPS. |
-| **Encoder (NVENC/QSV/AMF/AV1)** | Vale no modo de compatibilidade (FFmpeg) ou ao escolher CPU x264. O AV1 só aparece se o teste de hardware passar. | No pipeline direto, o navegador escolhe o codificador de GPU; a tela explica isso abaixo da lista. |
 | **Tradução de jogos** | OCR do Windows + tradução offline inglês→português, caixa sobreposta e glossário. | Beta, sem validação com a placa e jogos reais ainda. Depende da qualidade do OCR; só inglês. |
 
 ---
@@ -114,20 +103,10 @@ Para evitar nomes que prometem mais do que entregam:
   <img src="docs/images/studio-framegen.png" alt="Estúdio de captura USB e Frame Gen do CapiView" width="100%" />
 </p>
 
-### Modo Streamer e Galeria
-
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <strong>Modo Streamer (Twitch, YouTube, Kick &amp; TikTok)</strong><br /><br />
-      <img src="docs/images/streamer-mode.png" alt="Modo Streamer do CapiView" width="100%" />
-    </td>
-    <td width="50%" align="center">
-      <strong>Galeria de clipes &amp; screenshots</strong><br /><br />
-      <img src="docs/images/gallery-view.png" alt="Galeria do CapiView" width="100%" />
-    </td>
-  </tr>
-</table>
+### Galeria
+<p align="center">
+  <img src="docs/images/gallery-view.png" alt="Galeria do CapiView" width="100%" />
+</p>
 
 ---
 
@@ -143,16 +122,13 @@ Todos são personalizáveis no painel do Studio (com detecção de conflitos e b
 | Screenshot (PNG) | `Alt + S` |
 | Conectar / desconectar placa | `Alt + V` |
 | Forçar reconexão da placa | `Alt + Shift + R` |
-| Iniciar / parar transmissão | `Alt + L` |
 | Silenciar som do jogo | `Alt + M` |
 | Silenciar microfone | `Alt + Shift + M` |
 | Latência zero | `Alt + Z` |
 | Frame Gen liga/desliga | `Alt + G` |
 | Replay instantâneo liga/desliga | `Alt + Shift + C` |
 | Ajustar / preencher a tela | `Alt + A` |
-| Mostrar / ocultar sobreposições | `Alt + O` |
 | Mostrar / ocultar painel lateral | `Alt + B` |
-| Cena **Jogo** / **Só conversa** / **Volto já** | `Alt + 1` / `Alt + 2` / `Alt + 3` |
 
 Há também os perfis de atalhos *NVIDIA ShadowPlay* e *Teclas F2–F11 (1 mão)*.
 
@@ -163,10 +139,9 @@ Há também os perfis de atalhos *NVIDIA ShadowPlay* e *Teclas F2–F11 (1 mão)
 | Camada | Tecnologias |
 | :--- | :--- |
 | **Interface** | React 19, TypeScript, Tailwind CSS v4, Lucide Icons |
-| **Vídeo e áudio** | Canvas 2D, WebGL2 (interpolação de quadros), MediaDevices (UVC/UAC), Web Audio API, WebCodecs (H.264/AAC), MediaRecorder |
-| **Backend nativo** | Tauri 2 (Rust): captura, ponte WebSocket → TCP → FFmpeg, comandos IPC |
-| **Streaming** | FFmpeg (RTMP/RTMPS), muxer FLV próprio, bitrate adaptativo |
-| **Servidor de desenvolvimento** | Node.js, Express, `ws` (apenas no modo `npm run dev`) |
+| **Vídeo e áudio** | Canvas 2D, WebGL2 (interpolação de quadros), MediaDevices (UVC/UAC), Web Audio API, MediaRecorder |
+| **Backend nativo** | Tauri 2 (Rust): captura, mídia no disco, OCR do Windows, métricas e comandos IPC |
+| **Servidor de desenvolvimento** | Node.js, Express (apenas no modo `npm run dev`) |
 | **Qualidade** | `tsc --noEmit`, Node Test Runner, `cargo test` e `clippy`, CI no GitHub Actions |
 
 ---
@@ -175,7 +150,6 @@ Há também os perfis de atalhos *NVIDIA ShadowPlay* e *Teclas F2–F11 (1 mão)
 
 ### Pré-requisitos
 - **Node.js** 20+
-- **FFmpeg** no `PATH` (para transmitir em modo de desenvolvimento)
 - *(Opcional, para o app desktop)* **Rust + Cargo**. No Linux, instale também `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libasound2-dev`, `libssl-dev`, `libxdo-dev` e `patchelf`.
 
 ### Instalar e rodar
@@ -223,31 +197,26 @@ gbstream/
 ├── public/assets/            # Mascote e recursos estáticos
 ├── src/
 │   ├── components/
-│   │   ├── PreviewCanvas.tsx            # Palco: vídeo, áudio, facecam, replay, cenas e overlay de diagnóstico
+│   │   ├── PreviewCanvas.tsx            # Palco: vídeo, áudio, facecam, replay, conexão automática e overlay de diagnóstico
 │   │   ├── StudioInspectorSidebar.tsx   # Painel do Studio: qualidade, Frame Gen, cor, tela
 │   │   ├── AudioSettingsView.tsx        # Tela de som simplificada (saída, console, microfone, avançado)
-│   │   ├── StreamerModeView.tsx         # Central de live: encoder, upload, metas e alertas
-│   │   ├── StreamBroadcastSection.tsx   # Plataformas, chaves e diagnóstico de servidores
-│   │   ├── OverlaysView.tsx · RecordingView.tsx · MediaGalleryView.tsx · ...
+│   │   ├── RecordingView.tsx · MediaGalleryView.tsx · ...
 │   ├── hooks/useSystemPerformance.ts    # FPS de render e CPU/RAM (ver tabela de limites)
 │   ├── types/studio.ts                  # Tipos da aplicação
 │   └── utils/
 │       ├── frameInterpolator.ts         # Interpolação com compensação de movimento (WebGL2)
 │       ├── frameGenRenderer.ts          # Decide quando gerar quadros e desenha o resultado
-│       ├── liveEncoder.ts · flvMuxer.ts · adaptiveBitrate.ts · liveAudioMix.ts   # Pipeline direto H.264/AAC
-│       ├── liveDiagnostics.ts           # Saúde da live, resumo da sessão e backoff de reconexão
-│       ├── uploadTest.ts                # Teste de upload e recomendação de bitrate
 │       ├── simpleAudio.ts               # Lista de saídas do Windows e qualidade de áudio simples
 │       ├── updateCheck.ts               # Aviso de nova versão (GitHub Releases)
-│       ├── studioLogic.ts · defaultState.ts · settingsBackup.ts · streamDiagnostics.ts
+│       ├── studioLogic.ts · defaultState.ts · settingsBackup.ts
 │       └── *.test.ts                    # Testes unitários
-├── src-tauri/                # Rust: captura, stream/* (FFmpeg, ponte, diagnóstico) e comandos IPC
-├── server.ts                 # Servidor Express do modo de desenvolvimento
+├── src-tauri/                # Rust: captura, mídia, OCR, métricas e comandos IPC
+├── server.ts                 # Servidor Express do modo de desenvolvimento (métricas)
 └── package.json
 ```
 
 ---
 
 <div align="center">
-  Feito para quem captura, grava e faz live sem complicação. 🦫🎮
+  Feito para quem captura e grava sem complicação. 🦫🎮
 </div>

@@ -46,7 +46,7 @@ export interface AppUpdater {
 
 /**
  * Versão do app e auto-update: mostra a versão atual, verifica ao abrir, a cada 6 horas
- * e sob demanda, e nunca instala durante live ou gravação.
+ * e sob demanda, e nunca instala durante a gravação.
  */
 export function useAppUpdater(busy: boolean): AppUpdater {
   const supported = getInvoke() !== null;

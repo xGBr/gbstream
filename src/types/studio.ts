@@ -1,4 +1,4 @@
-export type NavTab = 'studio' | 'streamer' | 'audio' | 'overlays' | 'recording' | 'gallery';
+export type NavTab = 'studio' | 'audio' | 'recording' | 'gallery';
 
 export type CapturePixelFormat = 'NV12' | 'YUY2' | 'MJPEG';
 
@@ -87,32 +87,6 @@ export interface AudioOutputDevice {
   isVirtualCable?: boolean;
 }
 
-export type StreamerAlertType = 'follow' | 'sub' | 'donation' | 'chat';
-
-export interface StreamerAlertEvent {
-  id: string;
-  type: StreamerAlertType;
-  author: string;
-  message?: string;
-  amountBrl?: number;
-  createdAtMs: number;
-}
-
-export interface DonationGoalConfig {
-  enabled: boolean;
-  title: string;
-  currentBrl: number;
-  targetBrl: number;
-}
-
-export interface ChatAlertConfig {
-  enabled: boolean;
-  showInCanvas: boolean;
-  soundAlert: boolean;
-  durationSec: number;
-  minDonationBrl: number;
-}
-
 export interface AudioInputDevice {
   deviceId: string;
   label: string;
@@ -174,20 +148,6 @@ export interface CaptureProfile {
   audioDelayMs: number;
 }
 
-export interface TextOverlay {
-  id: string;
-  label: string;
-  text: string;
-  visible: boolean;
-  xPercent: number;
-  yPercent: number;
-  fontSize: number;
-  fontFamily: 'Plus Jakarta Sans' | 'DM Sans' | 'JetBrains Mono';
-  textColor: string;
-  bgColor: string;
-  bgOpacity: number;
-}
-
 export interface CaptureTelemetry {
   uptimeSec: number;
   fps: number;
@@ -244,52 +204,6 @@ export interface RecordingSession {
   estimatedSizeMb: number;
   createdAtMs: number;
   downloadUrl?: string;
-}
-
-export type StreamPlatformId = 'twitch' | 'youtube' | 'kick' | 'tiktok';
-
-export type StreamEncoder =
-  | 'h264_nvenc'
-  | 'h264_qsv'
-  | 'h264_amf'
-  | 'h264_videotoolbox'
-  | 'libx264'
-  | 'av1_nvenc'
-  | 'av1_qsv'
-  | 'av1_amf';
-
-export interface StreamPlatformConfig {
-  id: StreamPlatformId;
-  name: string;
-  enabled: boolean;
-  rtmpUrl: string;
-  streamKey: string;
-  channelHandle: string;
-  streamTitle: string;
-  category: string;
-  clientId: string;
-  accessToken: string;
-  broadcastId: string;
-}
-
-export interface StreamBroadcastConfig {
-  encoder: StreamEncoder;
-  resolution: '1920x1080' | '1280x720' | '2560x1440';
-  fps: 30 | 60 | 120;
-  bitrateKbps: number;
-  audioBitrateKbps: 160 | 256 | 320;
-  includeOverlays: boolean;
-  recordBackup: boolean;
-}
-
-export interface StreamTargetDiagnostic {
-  id: StreamPlatformId;
-  reachable: boolean;
-  protocol: 'rtmp' | 'rtmps' | 'invalid';
-  host: string;
-  port: number;
-  latencyMs?: number;
-  detail: string;
 }
 
 export interface VideoCropConfig {
@@ -366,17 +280,9 @@ export type HotkeyActionId =
   | 'toggleZeroLatency'
   | 'toggleFullscreen'
   | 'toggleFitMode'
-  | 'toggleOverlays'
   | 'toggleInspectorSidebar'
   | 'toggleFrameGen'
-  | 'toggleLiveStream'
-  | 'sceneGame'
-  | 'sceneChat'
-  | 'sceneBrb'
   | 'toggleTranslation';
-
-/** Cena ativa: jogo normal, só conversa (som do jogo mudo) ou "volto já" (tela coberta e tudo mudo). */
-export type StudioSceneId = 'game' | 'chat' | 'brb';
 
 export type HotkeyBindings = Record<HotkeyActionId, string>;
 
@@ -398,26 +304,11 @@ export interface GalleryMediaItem {
   trimEndSec?: number;
 }
 
-export type ScreenShareDisplaySurface = 'monitor' | 'window' | 'browser';
-
-export interface ScreenShareState {
-  active: boolean;
-  displaySurface: ScreenShareDisplaySurface;
-  includeAudio: boolean;
-  sourceLabel: string | null;
-  status: string | null;
-}
-
 export interface StudioQuickActions {
   toggleCaptureConnection: () => void;
   takeScreenshot: () => void;
   saveReplayClip: () => void;
   forceReconnect: () => void;
   toggleFullscreen: () => void;
-  startScreenShare: (options?: {
-    displaySurface?: ScreenShareDisplaySurface;
-    includeAudio?: boolean;
-  }) => Promise<boolean>;
-  stopScreenShare: () => void;
 }
 

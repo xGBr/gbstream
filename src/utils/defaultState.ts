@@ -4,10 +4,8 @@ import type {
   AudioMeterLevels,
   AudioQualityConfig,
   CaptureProfile,
-  ChatAlertConfig,
   ConsoleGameProfile,
   FilterPresetOption,
-  DonationGoalConfig,
   FacecamConfig,
   FrameGenConfig,
   HotkeyActionId,
@@ -18,12 +16,7 @@ import type {
   ImagePresetId,
   MicInputConfig,
   RecordingConfig,
-  StreamBroadcastConfig,
-  StreamerAlertEvent,
-  StreamPlatformConfig,
-  StreamPlatformId,
   StudioEnhancementsConfig,
-  TextOverlay,
   VideoCropConfig,
 } from '../types/studio';
 
@@ -69,7 +62,7 @@ export const IMAGE_PRESET_OPTIONS: Array<{
   {
     id: 'vivid',
     label: 'Vívido (Cores Vibrantes)',
-    description: 'Aumenta contraste e saturação para jogos coloridos e transmissões vibrantes.',
+    description: 'Aumenta contraste e saturação para jogos coloridos e vibrantes.',
     brightness: 102,
     contrast: 120,
     saturate: 132,
@@ -192,93 +185,6 @@ export const DEFAULT_STUDIO_ENHANCEMENTS: StudioEnhancementsConfig = {
   mirrorHorizontal: false,
 };
 
-export const DEFAULT_OVERLAYS: TextOverlay[] = [
-  {
-    id: 'ov-capture-header',
-    label: 'Status da Captura',
-    text: 'Captura · {{fps}} FPS · {{uptime}}',
-    visible: false,
-    xPercent: 4,
-    yPercent: 5,
-    fontSize: 18,
-    fontFamily: 'JetBrains Mono',
-    textColor: '#F4F4F5',
-    bgColor: '#09090B',
-    bgOpacity: 0.78,
-  },
-  {
-    id: 'ov-lower-third',
-    label: 'Rótulo Inferior',
-    text: 'Placa de Captura · Sinal HDMI',
-    visible: false,
-    xPercent: 4,
-    yPercent: 86,
-    fontSize: 20,
-    fontFamily: 'Plus Jakarta Sans',
-    textColor: '#FFFFFF',
-    bgColor: '#18181B',
-    bgOpacity: 0.82,
-  },
-  {
-    id: 'ov-donation-goal',
-    label: 'Meta de Doações',
-    text: '{{meta}}',
-    visible: false,
-    xPercent: 4,
-    yPercent: 18,
-    fontSize: 18,
-    fontFamily: 'Plus Jakarta Sans',
-    textColor: '#ECFDF5',
-    bgColor: '#064E3B',
-    bgOpacity: 0.84,
-  },
-  {
-    id: 'ov-chat-alert',
-    label: 'Último Alerta do Chat',
-    text: '{{ultimo_alerta}}',
-    visible: false,
-    xPercent: 4,
-    yPercent: 74,
-    fontSize: 18,
-    fontFamily: 'Plus Jakarta Sans',
-    textColor: '#FFF1F2',
-    bgColor: '#881337',
-    bgOpacity: 0.86,
-  },
-];
-
-export const DEFAULT_DONATION_GOAL: DonationGoalConfig = {
-  enabled: true,
-  title: 'Meta da Live · Novos Jogos',
-  currentBrl: 120,
-  targetBrl: 500,
-};
-
-export const DEFAULT_CHAT_ALERT_CONFIG: ChatAlertConfig = {
-  enabled: true,
-  showInCanvas: true,
-  soundAlert: true,
-  durationSec: 5,
-  minDonationBrl: 5,
-};
-
-export const DEFAULT_STREAMER_ALERTS: StreamerAlertEvent[] = [
-  {
-    id: 'alert-seed-1',
-    type: 'donation',
-    author: 'Rafael_SP',
-    message: 'Bora zerar hoje!',
-    amountBrl: 25,
-    createdAtMs: 1700000000000,
-  },
-  {
-    id: 'alert-seed-2',
-    type: 'follow',
-    author: 'LunaPlays',
-    createdAtMs: 1699999900000,
-  },
-];
-
 export const DEFAULT_RECORDING_CONFIG: RecordingConfig = {
   outputDir: '',
   format: 'mkv',
@@ -286,175 +192,6 @@ export const DEFAULT_RECORDING_CONFIG: RecordingConfig = {
   qualityPreset: 'high_bitrate',
   bitrateKbps: 16000,
   splitAudioTracks: true,
-};
-
-export interface StreamPlatformMeta {
-  id: StreamPlatformId;
-  name: string;
-  accentColor: string;
-  badgeTextColor: string;
-  ingestPresets: Array<{ label: string; url: string }>;
-  rtmpPlaceholder: string;
-  keyPlaceholder: string;
-  keyGuide: string;
-  dashboardUrlLabel: string;
-  channelLabel: string;
-  channelPlaceholder: string;
-  clientIdLabel: string;
-  tokenLabel: string;
-  broadcastIdLabel: string;
-  recommendedBitrateNote: string;
-}
-
-export const STREAM_PLATFORM_META: Record<StreamPlatformId, StreamPlatformMeta> = {
-  twitch: {
-    id: 'twitch',
-    name: 'Twitch',
-    accentColor: '#9146FF',
-    badgeTextColor: '#E9D5FF',
-    ingestPresets: [
-      { label: 'São Paulo (Brasil)', url: 'rtmp://sao01.contribute.live-video.net/app' },
-      { label: 'Rio de Janeiro (Brasil)', url: 'rtmp://rio01.contribute.live-video.net/app' },
-      { label: 'Global Automático', url: 'rtmp://live.twitch.tv/app' },
-    ],
-    rtmpPlaceholder: 'rtmp://sao01.contribute.live-video.net/app',
-    keyPlaceholder: 'live_000000000_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
-    keyGuide: 'Painel do Criador → Configurações → Transmissão → Chave de transmissão principal.',
-    dashboardUrlLabel: 'dashboard.twitch.tv',
-    channelLabel: 'Canal Twitch (para Chat IRC)',
-    channelPlaceholder: 'ex: seucanal',
-    clientIdLabel: 'Client ID (opcional Helix API)',
-    tokenLabel: 'OAuth Token (oauth:... opcional)',
-    broadcastIdLabel: 'User ID (opcional)',
-    recommendedBitrateNote: 'Recomendado Twitch: 6.000 kbps · 1080p60 · Keyframe 2s.',
-  },
-  youtube: {
-    id: 'youtube',
-    name: 'YouTube Live',
-    accentColor: '#FF0000',
-    badgeTextColor: '#FECACA',
-    ingestPresets: [
-      { label: 'YouTube Primário (RTMP)', url: 'rtmp://a.rtmp.youtube.com/live2' },
-      { label: 'YouTube Backup (RTMP)', url: 'rtmp://b.rtmp.youtube.com/live2?backup=1' },
-      { label: 'YouTube Seguro (RTMPS)', url: 'rtmps://a.rtmps.youtube.com/live2' },
-    ],
-    rtmpPlaceholder: 'rtmp://a.rtmp.youtube.com/live2',
-    keyPlaceholder: 'xxxx-xxxx-xxxx-xxxx-xxxx',
-    keyGuide: 'YouTube Studio → Criar → Transmitir ao vivo → Chave da transmissão.',
-    dashboardUrlLabel: 'studio.youtube.com',
-    channelLabel: 'Handle / ID do Canal',
-    channelPlaceholder: 'ex: @seucanal ou UC...',
-    clientIdLabel: 'API Key / Client ID (opcional Chat)',
-    tokenLabel: 'Access Token OAuth (opcional)',
-    broadcastIdLabel: 'Live Video ID (opcional)',
-    recommendedBitrateNote: 'YouTube aceita até 25.000 kbps (1440p60) ou 9.000 kbps (1080p60).',
-  },
-  kick: {
-    id: 'kick',
-    name: 'Kick',
-    accentColor: '#53FC18',
-    badgeTextColor: '#DCFCE7',
-    ingestPresets: [
-      {
-        label: 'Kick Global (RTMPS)',
-        url: 'rtmps://fa723fc1b171.global-contribute.live-video.net/app',
-      },
-    ],
-    rtmpPlaceholder: 'rtmps://fa723fc1b171.global-contribute.live-video.net/app',
-    keyPlaceholder: 'sk_us-west-2_xxxxxxxxxxxxxxxxxxxx',
-    keyGuide: 'Kick Creator Dashboard → Settings → Stream Key (copie Stream URL e Stream Key).',
-    dashboardUrlLabel: 'kick.com/dashboard',
-    channelLabel: 'Slug do Canal Kick',
-    channelPlaceholder: 'ex: seucanal',
-    clientIdLabel: 'Client ID / App Key (opcional)',
-    tokenLabel: 'Bearer Token (opcional)',
-    broadcastIdLabel: 'Chatroom ID (opcional)',
-    recommendedBitrateNote: 'Kick recomenda RTMPS em até 8.000 kbps (1080p60) e keyframe 2s.',
-  },
-  tiktok: {
-    id: 'tiktok',
-    name: 'TikTok LIVE',
-    accentColor: '#FE2C55',
-    badgeTextColor: '#FFE4E6',
-    ingestPresets: [
-      { label: 'Servidor Dinâmico (cole URL do TikTok LIVE)', url: '' },
-    ],
-    rtmpPlaceholder: 'rtmps://push-rtmp-... (copie do painel TikTok LIVE)',
-    keyPlaceholder: 'stream-xxxxxxxxxxxxxxxx?expire=...',
-    keyGuide: 'TikTok LIVE / LIVE Center → Transmitir com RTMP → copie URL do Servidor + Chave (mudam a cada live).',
-    dashboardUrlLabel: 'tiktok.com/live',
-    channelLabel: '@Usuário TikTok',
-    channelPlaceholder: 'ex: @seuperfil',
-    clientIdLabel: 'App Key / Session ID (opcional)',
-    tokenLabel: 'Cookie / Access Token (opcional)',
-    broadcastIdLabel: 'Room ID (opcional)',
-    recommendedBitrateNote: 'TikTok exige URL do servidor + chave gerada para a sessão (4.000–6.000 kbps).',
-  },
-};
-
-export const DEFAULT_STREAM_PLATFORMS: StreamPlatformConfig[] = [
-  {
-    id: 'twitch',
-    name: 'Twitch',
-    enabled: false,
-    rtmpUrl: 'rtmp://sao01.contribute.live-video.net/app',
-    streamKey: '',
-    channelHandle: '',
-    streamTitle: 'Jogando ao Vivo · Placa de Captura',
-    category: 'Gameplay',
-    clientId: '',
-    accessToken: '',
-    broadcastId: '',
-  },
-  {
-    id: 'youtube',
-    name: 'YouTube Live',
-    enabled: false,
-    rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2',
-    streamKey: '',
-    channelHandle: '',
-    streamTitle: 'Gameplay ao Vivo · Placa de Captura',
-    category: 'Jogos',
-    clientId: '',
-    accessToken: '',
-    broadcastId: '',
-  },
-  {
-    id: 'kick',
-    name: 'Kick',
-    enabled: false,
-    rtmpUrl: 'rtmps://fa723fc1b171.global-contribute.live-video.net/app',
-    streamKey: '',
-    channelHandle: '',
-    streamTitle: 'Transmissão ao Vivo · CapiView',
-    category: 'Games',
-    clientId: '',
-    accessToken: '',
-    broadcastId: '',
-  },
-  {
-    id: 'tiktok',
-    name: 'TikTok LIVE',
-    enabled: false,
-    rtmpUrl: '',
-    streamKey: '',
-    channelHandle: '',
-    streamTitle: 'Gameplay ao Vivo · CapiView',
-    category: 'Gaming',
-    clientId: '',
-    accessToken: '',
-    broadcastId: '',
-  },
-];
-
-export const DEFAULT_STREAM_BROADCAST_CONFIG: StreamBroadcastConfig = {
-  encoder: 'h264_nvenc',
-  resolution: '1920x1080',
-  fps: 60,
-  bitrateKbps: 6000,
-  audioBitrateKbps: 160,
-  includeOverlays: true,
-  recordBackup: false,
 };
 
 export const DEFAULT_MIC_CONFIG: MicInputConfig = {
@@ -542,13 +279,8 @@ export const DEFAULT_HOTKEY_BINDINGS: HotkeyBindings = {
   toggleZeroLatency: 'Alt+Z',
   toggleFullscreen: 'F11',
   toggleFitMode: 'Alt+A',
-  toggleOverlays: 'Alt+O',
   toggleInspectorSidebar: 'Alt+B',
   toggleFrameGen: 'Alt+G',
-  toggleLiveStream: 'Alt+L',
-  sceneGame: 'Alt+1',
-  sceneChat: 'Alt+2',
-  sceneBrb: 'Alt+3',
   toggleTranslation: 'Alt+T',
 };
 
@@ -580,13 +312,8 @@ export const HOTKEY_PRESETS: Array<{
       toggleZeroLatency: 'Alt+Z',
       toggleFullscreen: 'F11',
       toggleFitMode: 'Alt+A',
-      toggleOverlays: 'Alt+O',
       toggleInspectorSidebar: 'Alt+B',
       toggleFrameGen: 'Alt+G',
-      toggleLiveStream: 'Alt+F8',
-      sceneGame: 'Alt+1',
-      sceneChat: 'Alt+2',
-      sceneBrb: 'Alt+3',
       toggleTranslation: 'Alt+T',
     },
   },
@@ -606,13 +333,8 @@ export const HOTKEY_PRESETS: Array<{
       toggleZeroLatency: 'F3',
       toggleFullscreen: 'F11',
       toggleFitMode: 'Alt+A',
-      toggleOverlays: 'Alt+O',
       toggleInspectorSidebar: 'Alt+B',
       toggleFrameGen: 'Alt+G',
-      toggleLiveStream: 'Shift+F9',
-      sceneGame: 'Alt+1',
-      sceneChat: 'Alt+2',
-      sceneBrb: 'Alt+3',
       toggleTranslation: 'Alt+T',
     },
   },
@@ -693,7 +415,7 @@ export const HOTKEY_ACTION_LABELS: Array<{
     id: 'toggleMicMute',
     category: 'audio',
     label: 'Mutar / Desmutar Microfone',
-    description: 'Silencia rapidamente o microfone na live ou gravação (padrão Discord).',
+    description: 'Silencia rapidamente o microfone na gravação (padrão Discord).',
     featuredInSidebar: true,
   },
   {
@@ -716,40 +438,10 @@ export const HOTKEY_ACTION_LABELS: Array<{
     description: 'Alterna entre preencher a tela inteira ou exibir sem cortes.',
   },
   {
-    id: 'toggleOverlays',
-    category: 'studio',
-    label: 'Ocultar / Exibir Sobreposições',
-    description: 'Mostra ou esconde textos, metas e alertas sobre o vídeo.',
-  },
-  {
     id: 'toggleInspectorSidebar',
     category: 'studio',
     label: 'Abrir / Ocultar Painel Lateral',
     description: 'Expande ou recolhe o inspetor lateral do Studio (padrão IDE).',
-  },
-  {
-    id: 'toggleLiveStream',
-    category: 'studio',
-    label: 'Iniciar / Parar Transmissão ao Vivo',
-    description: 'Inicia ou encerra o broadcast configurado no Modo Streamer.',
-  },
-  {
-    id: 'sceneGame',
-    category: 'studio',
-    label: 'Cena: Jogo',
-    description: 'Volta ao normal: restaura o áudio do jogo e do microfone como estavam.',
-  },
-  {
-    id: 'sceneChat',
-    category: 'studio',
-    label: 'Cena: Só conversa',
-    description: 'Silencia o som do jogo e mantém o microfone aberto.',
-  },
-  {
-    id: 'sceneBrb',
-    category: 'studio',
-    label: 'Cena: Volto já',
-    description: 'Cobre a imagem com a tela "Volto já" (inclusive na live) e silencia jogo e microfone.',
   },
   {
     id: 'toggleTranslation',

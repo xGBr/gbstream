@@ -5,58 +5,27 @@ import {
   CAPIVIEW_BACKUP_SCHEMA,
   createSettingsBackupFile,
   parseSettingsBackup,
+  sanitizeHotkeyBindings,
   type CapiViewSettingsSnapshot,
 } from './settingsBackup';
 import {
   DEFAULT_AUDIO_LIMITER_CONFIG,
   DEFAULT_AUDIO_QUALITY_CONFIG,
   DEFAULT_CAPTURE_PROFILE,
-  DEFAULT_CHAT_ALERT_CONFIG,
   DEFAULT_CONSOLE_PROFILES,
-  DEFAULT_DONATION_GOAL,
   DEFAULT_FACECAM_CONFIG,
   DEFAULT_FRAME_GEN_CONFIG,
   DEFAULT_HOTKEY_BINDINGS,
   DEFAULT_IMAGE_CONFIG,
   DEFAULT_MIC_CONFIG,
-  DEFAULT_OVERLAYS,
   DEFAULT_RECORDING_CONFIG,
-  DEFAULT_STREAMER_ALERTS,
-  DEFAULT_STREAM_BROADCAST_CONFIG,
-  DEFAULT_STREAM_PLATFORMS,
   DEFAULT_STUDIO_ENHANCEMENTS,
   DEFAULT_VIDEO_CROP_CONFIG,
 } from './defaultState';
 
 function makeSampleSnapshot(): Required<CapiViewSettingsSnapshot> {
   return {
-    overlays: {
-      overlays: [
-        {
-          ...DEFAULT_OVERLAYS[0],
-          text: 'Live do PC Novo · {{fps}} FPS',
-          visible: true,
-        },
-      ],
-      overlaysHidden: false,
-      donationGoal: { ...DEFAULT_DONATION_GOAL, currentBrl: 250, targetBrl: 600 },
-      chatAlertConfig: { ...DEFAULT_CHAT_ALERT_CONFIG, enabled: true },
-      streamerAlerts: [...DEFAULT_STREAMER_ALERTS],
-      facecamConfig: { ...DEFAULT_FACECAM_CONFIG, enabled: true, corner: 'top-left' },
-    },
-    streaming: {
-      streamPlatforms: DEFAULT_STREAM_PLATFORMS.map((p) =>
-        p.id === 'twitch'
-          ? {
-              ...p,
-              enabled: true,
-              streamKey: 'live_secret_12345',
-              accessToken: 'oauth_token_abc',
-              clientId: 'client_xyz',
-            }
-          : { ...p }
-      ),
-      streamBroadcastConfig: { ...DEFAULT_STREAM_BROADCAST_CONFIG, bitrateKbps: 8000 },
+    recording: {
       recordingConfig: { ...DEFAULT_RECORDING_CONFIG, format: 'mp4', outputDir: 'D:\\Capturas' },
     },
     audio: {
@@ -80,6 +49,7 @@ function makeSampleSnapshot(): Required<CapiViewSettingsSnapshot> {
       consoleProfiles: [...DEFAULT_CONSOLE_PROFILES],
       activeConsoleProfileId: DEFAULT_CONSOLE_PROFILES[0].id,
       cropConfig: { ...DEFAULT_VIDEO_CROP_CONFIG, leftPercent: 2 },
+      facecamConfig: { ...DEFAULT_FACECAM_CONFIG, enabled: true, corner: 'top-left' },
       hotkeyBindings: { ...DEFAULT_HOTKEY_BINDINGS, toggleRecording: 'F10' },
       telemetrySidebarOpen: false,
       perfOverlayVisible: true,
@@ -92,60 +62,88 @@ test('buildBackupFileName produces a clean timestamped JSON filename', () => {
   assert.equal(buildBackupFileName(dt), 'CapiView_Backup_2026-05-09_14-07.json');
 });
 
-test('createSettingsBackupFile and parseSettingsBackup round-trip full settings with secrets', () => {
-  const snapshot = makeSampleSnapshot();
+test('createSettingsBackupFile and parseSettingsBackup round-trip the settings', () => {
   const backup = createSettingsBackupFile({
-    snapshot,
-    includeSecrets: true,
+    snapshot: makeSampleSnapshot(),
     exportedAt: '2026-05-09T14:07:00.000Z',
   });
 
   assert.equal(backup.schema, CAPIVIEW_BACKUP_SCHEMA);
-  assert.equal(backup.includesSecrets, true);
-  assert.deepEqual(backup.categories, ['overlays', 'streaming', 'audio', 'studio']);
+  assert.deepEqual(backup.categories, ['recording', 'audio', 'studio']);
 
   const parsed = parseSettingsBackup(JSON.stringify(backup, null, 2));
   assert.equal(parsed.ok, true);
   assert.ok(parsed.backup);
   assert.ok(parsed.summary);
-  assert.equal(parsed.summary.overlayCount, 1);
-  assert.equal(parsed.summary.configuredPlatformCount, 1);
-  assert.equal(parsed.summary.enabledPlatformCount, 1);
   assert.equal(parsed.summary.hasCustomAudio, true);
-  assert.equal(parsed.backup.settings.overlays?.overlays[0].text, 'Live do PC Novo · {{fps}} FPS');
-  assert.equal(parsed.backup.settings.overlays?.facecamConfig.corner, 'top-left');
-  assert.equal(
-    parsed.backup.settings.streaming?.streamPlatforms.find((p) => p.id === 'twitch')?.streamKey,
-    'live_secret_12345'
-  );
+  assert.equal(parsed.backup.settings.recording?.recordingConfig.outputDir, 'D:\\Capturas');
+  assert.equal(parsed.backup.settings.studio?.facecamConfig.corner, 'top-left');
   assert.equal(parsed.backup.settings.audio?.audioQuality.zeroLatencyMode, true);
   assert.equal(parsed.backup.settings.audio?.hdmiGain, 74);
   assert.equal(parsed.backup.settings.studio?.hotkeyBindings.toggleRecording, 'F10');
 });
 
-test('createSettingsBackupFile redacts stream keys when includeSecrets is false without mutating input', () => {
-  const snapshot = makeSampleSnapshot();
+test('createSettingsBackupFile exports only the chosen categories', () => {
   const backup = createSettingsBackupFile({
-    snapshot,
-    categories: ['streaming', 'audio'],
-    includeSecrets: false,
+    snapshot: makeSampleSnapshot(),
+    categories: ['audio'],
   });
-
-  assert.equal(backup.includesSecrets, false);
-  assert.deepEqual(backup.categories, ['streaming', 'audio']);
-  assert.equal(backup.settings.overlays, undefined);
+  assert.deepEqual(backup.categories, ['audio']);
+  assert.equal(backup.settings.recording, undefined);
   assert.equal(backup.settings.studio, undefined);
+  assert.ok(backup.settings.audio);
+});
 
-  const twitchExported = backup.settings.streaming?.streamPlatforms.find((p) => p.id === 'twitch');
-  assert.equal(twitchExported?.streamKey, '');
-  assert.equal(twitchExported?.accessToken, '');
-  assert.equal(twitchExported?.clientId, '');
+test('backups antigos (v1) abrem: transmissão e sobreposições são descartadas, gravação e facecam ficam', () => {
+  const legacy = {
+    schema: CAPIVIEW_BACKUP_SCHEMA,
+    version: 1,
+    app: 'CapiView',
+    exportedAt: '2026-05-09T14:07:00.000Z',
+    includesSecrets: true,
+    categories: ['overlays', 'streaming', 'audio', 'studio'],
+    settings: {
+      overlays: {
+        overlays: [{ id: 'ov-1', text: 'Live' }],
+        donationGoal: { enabled: true },
+        facecamConfig: { ...DEFAULT_FACECAM_CONFIG, enabled: true, corner: 'bottom-left' },
+      },
+      streaming: {
+        streamPlatforms: [{ id: 'twitch', streamKey: 'live_secret_12345', enabled: true }],
+        streamBroadcastConfig: { encoder: 'h264_nvenc' },
+        recordingConfig: { ...DEFAULT_RECORDING_CONFIG, format: 'mp4', outputDir: 'E:\\Gravacoes' },
+      },
+      audio: makeSampleSnapshot().audio,
+      studio: {
+        ...makeSampleSnapshot().studio,
+        hotkeyBindings: {
+          ...DEFAULT_HOTKEY_BINDINGS,
+          toggleLiveStream: 'Alt+L',
+          sceneBrb: 'Alt+3',
+          toggleRecording: 'F10',
+        },
+      },
+    },
+  };
+  const parsed = parseSettingsBackup(JSON.stringify(legacy));
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.backup?.categories, ['recording', 'audio', 'studio']);
+  assert.equal(parsed.backup?.settings.recording?.recordingConfig.outputDir, 'E:\\Gravacoes');
+  assert.equal(parsed.backup?.settings.studio?.hotkeyBindings.toggleRecording, 'F10');
+  const bindings = parsed.backup?.settings.studio?.hotkeyBindings as Record<string, string>;
+  assert.equal('toggleLiveStream' in bindings, false);
+  assert.equal('sceneBrb' in bindings, false);
+  const json = JSON.stringify(parsed.backup);
+  assert.equal(json.includes('live_secret_12345'), false);
+  assert.equal('includesSecrets' in (parsed.backup ?? {}), false);
+});
 
-  // Input snapshot permanece intacto
-  assert.equal(
-    snapshot.streaming.streamPlatforms.find((p) => p.id === 'twitch')?.streamKey,
-    'live_secret_12345'
-  );
+test('sanitizeHotkeyBindings ignora ações removidas e completa as que faltam', () => {
+  const merged = sanitizeHotkeyBindings({ toggleRecording: 'F7', toggleLiveStream: 'Alt+L', takeScreenshot: 42 });
+  assert.equal(merged.toggleRecording, 'F7');
+  assert.equal(merged.takeScreenshot, DEFAULT_HOTKEY_BINDINGS.takeScreenshot);
+  assert.equal('toggleLiveStream' in merged, false);
+  assert.deepEqual(sanitizeHotkeyBindings(null), DEFAULT_HOTKEY_BINDINGS);
 });
 
 test('parseSettingsBackup rejects corrupted, empty, non-CapiView, or future-version JSON cleanly', () => {

@@ -37,7 +37,5 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Set-Content dist/index.html "<!doctype html>"
-          New-Item -ItemType Directory -Force -Path src-tauri/resources | Out-Null
-          if (-not (Get-ChildItem src-tauri/resources -ErrorAction SilentlyContinue)) { Set-Content src-tauri/resources/.keep "" }
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml

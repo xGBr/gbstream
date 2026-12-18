@@ -14,9 +14,6 @@ interface TopBarProps {
   onOpenShortcuts?: () => void;
   onOpenBackup?: () => void;
   recordHotkey?: string;
-  isStreamingLive?: boolean;
-  streamDurationSec?: number;
-  livePlatformCount?: number;
   isStandby?: boolean;
   galleryCount?: number;
   /** Selo discreto de versão (ao lado do logo). */
@@ -25,9 +22,7 @@ interface TopBarProps {
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
   { id: 'studio', label: 'Captura USB' },
-  { id: 'streamer', label: 'Modo Streamer' },
   { id: 'audio', label: 'Configurações de Som' },
-  { id: 'overlays', label: 'Sobreposições' },
   { id: 'recording', label: 'Gravação' },
   { id: 'gallery', label: 'Galeria' },
 ];
@@ -42,9 +37,6 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   onOpenShortcuts,
   onOpenBackup,
   recordHotkey = 'F9',
-  isStreamingLive = false,
-  streamDurationSec = 0,
-  livePlatformCount = 0,
   isStandby = false,
   galleryCount = 0,
   versionSlot,
@@ -115,20 +107,6 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
       </nav>
 
       <div className="relative z-10 flex items-center gap-2.5 shrink-0">
-        {isStreamingLive && (
-          <button
-            type="button"
-            data-testid="topbar-live-badge"
-            onClick={() => onSelectTab('streamer')}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-semibold whitespace-nowrap cursor-pointer"
-          >
-            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />
-            <span>
-              AO VIVO ({livePlatformCount}) · {formatUptime(streamDurationSec)}
-            </span>
-          </button>
-        )}
-
         {onOpenBackup && (
           <button
             type="button"

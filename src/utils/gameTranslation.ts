@@ -8,8 +8,6 @@ export type TranslationRegionPreset = 'full' | 'bottom' | 'top';
 export interface TranslationConfig {
   enabled: boolean;
   region: TranslationRegionPreset;
-  /** Quando falso, a tradução aparece só no preview e não vai para a live/gravação. */
-  includeInLive: boolean;
   /** Intervalo mínimo entre leituras de OCR. */
   intervalMs: number;
   /** Uma entrada por linha: "termo original = tradução". */
@@ -70,7 +68,6 @@ export function sanitizeSubtitleStyle(raw: unknown): SubtitleStyle {
 export const DEFAULT_TRANSLATION_CONFIG: TranslationConfig = {
   enabled: false,
   region: 'bottom',
-  includeInLive: false,
   intervalMs: 1000,
   glossary: '',
   subtitleStyle: { ...DEFAULT_SUBTITLE_STYLE },
@@ -103,7 +100,6 @@ export function sanitizeTranslationConfig(raw: unknown): TranslationConfig {
   return {
     enabled: r.enabled === true,
     region,
-    includeInLive: r.includeInLive === true,
     intervalMs: Number.isFinite(interval) ? Math.min(3000, Math.max(500, Math.round(interval))) : base.intervalMs,
     glossary: typeof r.glossary === 'string' ? r.glossary.slice(0, GLOSSARY_MAX_CHARS) : '',
     subtitleStyle: sanitizeSubtitleStyle(r.subtitleStyle),

@@ -3,26 +3,18 @@ import type {
   AudioChannelLayout,
   AudioHardwareCapabilities,
   AudioQualityConfig,
-  CaptureTelemetry,
   FilterPresetId,
   FilterPresetOption,
-  DonationGoalConfig,
   FacecamConfig,
   FacecamCorner,
   FrameGenConfig,
   HotkeyActionId,
   HotkeyBindings,
-  StudioSceneId,
   ImageAdjustmentConfig,
   RecordingConfig,
   RecordingFormat,
-  ScreenShareDisplaySurface,
-  StreamBroadcastConfig,
-  StreamerAlertEvent,
-  StreamPlatformConfig,
   StudioEnhancementsConfig,
   SystemLoadLevel,
-  TextOverlay,
   VideoCropConfig,
 } from '../types/studio';
 
@@ -37,34 +29,6 @@ export function formatUptime(totalSeconds: number): string {
   const mins = Math.floor((safe % 3600) / 60);
   const secs = safe % 60;
   return [hrs, mins, secs].map((v) => String(v).padStart(2, '0')).join(':');
-}
-
-export function resolveOverlayTokens(
-  template: string,
-  telemetry: CaptureTelemetry
-): string {
-  return template
-    .replace(/\{\{uptime\}\}/gi, formatUptime(telemetry.uptimeSec))
-    .replace(/\{\{fps\}\}/gi, String(telemetry.fps))
-    .replace(/\{\{bitrate\}\}/gi, `${telemetry.bitrateKbps} kbps`)
-    .replace(/\{\{cpu\}\}/gi, `${Math.round(telemetry.cpuPercent ?? 0)}%`)
-    .replace(/\{\{ram\}\}/gi, `${Math.round(telemetry.memoryPercent ?? 0)}%`)
-    .replace(/\{\{meta\}\}/gi, telemetry.goalSummary ?? 'Meta: R$ 0 / R$ 500 (0%)')
-    .replace(/\{\{meta_pct\}\}/gi, telemetry.goalPercent ?? '0%')
-    .replace(/\{\{meta_valor\}\}/gi, telemetry.goalCurrentBrl ?? 'R$ 0,00')
-    .replace(/\{\{meta_alvo\}\}/gi, telemetry.goalTargetBrl ?? 'R$ 500,00')
-    .replace(/\{\{ultimo_alerta\}\}/gi, telemetry.latestAlertText ?? 'Aguardando alertas do chat');
-}
-
-export function clampOverlayPosition(
-  xPercent: number,
-  yPercent: number
-): { xPercent: number; yPercent: number } {
-  const clamp = (val: number) => Math.min(95, Math.max(2, Number(val.toFixed(1))));
-  return {
-    xPercent: clamp(xPercent),
-    yPercent: clamp(yPercent),
-  };
 }
 
 export function validateRecordingConfig(
@@ -355,61 +319,6 @@ export function resolveSafeCaptureAudioInput(
   return { deviceId: null, label: null, reason: 'none' };
 }
 
-export function formatBrl(value: number): string {
-  const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
-  return `R$ ${safe.toFixed(2).replace('.', ',')}`;
-}
-
-export function calculateGoalProgress(goal: DonationGoalConfig): {
-  percent: number;
-  percentLabel: string;
-  currentLabel: string;
-  targetLabel: string;
-  summary: string;
-} {
-  const target = Math.max(1, Number(goal.targetBrl) || 1);
-  const current = Math.max(0, Number(goal.currentBrl) || 0);
-  const rawPct = Math.round((current / target) * 100);
-  const percent = Math.min(100, Math.max(0, rawPct));
-  const currentLabel = formatBrl(current);
-  const targetLabel = formatBrl(target);
-  const title = goal.title.trim() || 'Meta de Doações';
-  return {
-    percent,
-    percentLabel: `${rawPct}%`,
-    currentLabel,
-    targetLabel,
-    summary: `${title}: ${currentLabel} / ${targetLabel} (${rawPct}%)`,
-  };
-}
-
-export function formatStreamerAlertText(alert: StreamerAlertEvent): string {
-  const author = alert.author.trim() || 'Espectador';
-  const msg = alert.message?.trim();
-  if (alert.type === 'donation') {
-    const amount = formatBrl(alert.amountBrl ?? 0);
-    return msg ? `${author} doou ${amount}: "${msg}"` : `${author} doou ${amount}!`;
-  }
-  if (alert.type === 'sub') {
-    return msg ? `Novo Sub: ${author} — "${msg}"` : `Novo Sub: ${author}!`;
-  }
-  if (alert.type === 'chat') {
-    return msg ? `${author}: ${msg}` : `${author} enviou mensagem no chat`;
-  }
-  return `Novo Follow: ${author}!`;
-}
-
-export function upsertStreamerOverlayLayer(
-  overlays: TextOverlay[],
-  layer: TextOverlay
-): TextOverlay[] {
-  const exists = overlays.some((ov) => ov.id === layer.id);
-  if (exists) {
-    return overlays.map((ov) => (ov.id === layer.id ? { ...ov, ...layer } : ov));
-  }
-  return [...overlays, layer];
-}
-
 export function detectHdrCompatibility(
   dynamicRangeHigh: boolean,
   colorGamutP3: boolean
@@ -435,207 +344,6 @@ export function buildCanvasFilterString(config: {
     return 'none';
   }
   return `brightness(${b}%) contrast(${c}%) saturate(${s}%)`;
-}
-
-export function maskStreamKey(key: string): string {
-  const trimmed = key.trim();
-  if (!trimmed) return 'Não configurada';
-  if (trimmed.length <= 8) return '••••••••';
-  return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
-}
-
-export function parseRtmpEndpoint(rtmpUrl: string): {
-  valid: boolean;
-  protocol: 'rtmp' | 'rtmps' | 'invalid';
-  host: string;
-  port: number;
-} {
-  const trimmed = rtmpUrl.trim();
-  const match = /^(rtmps?):\/\/([^/:?#\s]+)(?::(\d+))?(?:\/.*)?$/i.exec(trimmed);
-  if (!match) {
-    return { valid: false, protocol: 'invalid', host: '', port: 0 };
-  }
-  const protocol = match[1].toLowerCase() === 'rtmps' ? 'rtmps' : 'rtmp';
-  const host = match[2];
-  const explicitPort = match[3] ? Number(match[3]) : 0;
-  const port = explicitPort > 0 && explicitPort <= 65535 ? explicitPort : protocol === 'rtmps' ? 443 : 1935;
-  return { valid: true, protocol, host, port };
-}
-
-export function validateStreamPlatform(platform: StreamPlatformConfig): ValidationResult & {
-  protocol: 'rtmp' | 'rtmps' | 'invalid';
-  host: string;
-  port: number;
-} {
-  const { valid: endpointValid, protocol, host, port } = parseRtmpEndpoint(platform.rtmpUrl);
-  if (!endpointValid) {
-    return {
-      valid: false,
-      error:
-        platform.id === 'tiktok'
-          ? 'Cole a URL do servidor RTMP/RTMPS gerada no painel do TikTok LIVE.'
-          : `URL do servidor RTMP inválida para ${platform.name} (use rtmp:// ou rtmps://).`,
-      protocol,
-      host,
-      port,
-    };
-  }
-
-  const key = platform.streamKey.trim();
-  if (!key) {
-    return {
-      valid: false,
-      error: `Informe a Chave de Transmissão (Stream Key) de ${platform.name}.`,
-      protocol,
-      host,
-      port,
-    };
-  }
-
-  if (/\s/.test(key) || key.length < 6) {
-    return {
-      valid: false,
-      error: `Chave de Transmissão de ${platform.name} parece incompleta ou contém espaços.`,
-      protocol,
-      host,
-      port,
-    };
-  }
-
-  return { valid: true, protocol, host, port };
-}
-
-export function validateBroadcastTargets(
-  platforms: StreamPlatformConfig[],
-  broadcastConfig: StreamBroadcastConfig
-): ValidationResult & { readyPlatforms: StreamPlatformConfig[] } {
-  const enabled = platforms.filter((p) => p.enabled);
-  if (enabled.length === 0) {
-    return {
-      valid: false,
-      error: 'Ative pelo menos uma plataforma (Twitch, YouTube, Kick ou TikTok) antes de iniciar.',
-      readyPlatforms: [],
-    };
-  }
-
-  for (const p of enabled) {
-    const check = validateStreamPlatform(p);
-    if (!check.valid) {
-      return {
-        valid: false,
-        error: check.error,
-        readyPlatforms: [],
-      };
-    }
-  }
-
-  if (broadcastConfig.bitrateKbps < 1500 || broadcastConfig.bitrateKbps > 50000) {
-    return {
-      valid: false,
-      error: 'O bitrate da live deve ficar entre 1.500 e 50.000 kbps.',
-      readyPlatforms: [],
-    };
-  }
-
-  return { valid: true, readyPlatforms: enabled };
-}
-
-/**
- * Converte a resolução de transmissão (ex: "1920x1080") em dimensões pares seguras
- * para renderização no canvas dedicado de broadcast sem sobrecarga de 1440p/4K.
- */
-export function parseBroadcastResolution(resolution: string): { width: number; height: number } {
-  const [wStr, hStr] = String(resolution || '1920x1080').split('x');
-  const rawW = Number(wStr);
-  const rawH = Number(hStr);
-  const clampedW = Number.isFinite(rawW) && rawW > 0 ? Math.min(3840, Math.max(320, Math.round(rawW))) : 1920;
-  const clampedH = Number.isFinite(rawH) && rawH > 0 ? Math.min(2160, Math.max(240, Math.round(rawH))) : 1080;
-  return {
-    width: Math.floor(clampedW / 2) * 2,
-    height: Math.floor(clampedH / 2) * 2,
-  };
-}
-
-export function buildTauriBroadcastPayload(params: {
-  platforms: StreamPlatformConfig[];
-  broadcastConfig: StreamBroadcastConfig;
-  recordingConfig: RecordingConfig;
-  audioDelayMs: number;
-  hasAudio?: boolean;
-}) {
-  const { width, height } = parseBroadcastResolution(params.broadcastConfig.resolution);
-  return {
-    audio_delay_ms: params.audioDelayMs,
-    has_audio: params.hasAudio ?? true,
-    // Respeita o bitrate AAC configurado para a transmissão (ex: 160 kbps recomendado pela Twitch)
-    audio_bitrate_kbps: params.broadcastConfig.audioBitrateKbps,
-    encoder: params.broadcastConfig.encoder,
-    bitrate_kbps: params.broadcastConfig.bitrateKbps,
-    fps: params.broadcastConfig.fps,
-    width,
-    height,
-    targets: params.platforms.map((p) => ({
-      name: p.name,
-      enabled: p.enabled,
-      rtmp_url: p.rtmpUrl.trim(),
-      stream_key: p.streamKey.trim(),
-    })),
-    recording: params.broadcastConfig.recordBackup
-      ? {
-          enabled: true,
-          output_dir: params.recordingConfig.outputDir,
-          format: params.recordingConfig.format,
-          filename: buildRecordingFileName(
-            params.recordingConfig.filenamePattern,
-            params.recordingConfig.format
-          ),
-        }
-      : null,
-  };
-}
-
-/**
- * Escolhe o melhor MIME type WebM suportado pelo MediaRecorder para envio em tempo real
- * ao motor FFmpeg. Prioriza VP8 multi-thread em tempo real (nativo yuv420p sem quedas
- * dinâmicas de resolução do OpenH264 no Chromium/WebView2) com fallback para H.264/VP9.
- */
-export function pickBestStreamRecorderMimeType(
-  hasAudio: boolean,
-  isSupported?: (mime: string) => boolean
-): string {
-  const check =
-    isSupported ??
-    ((mime: string) =>
-      typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function'
-        ? MediaRecorder.isTypeSupported(mime)
-        : false);
-
-  const candidates = hasAudio
-    ? [
-        'video/webm;codecs=vp8,opus',
-        'video/webm;codecs=h264,opus',
-        'video/webm;codecs=avc1.42E01E,opus',
-        'video/webm;codecs=vp9,opus',
-        'video/webm',
-      ]
-    : [
-        'video/webm;codecs=vp8',
-        'video/webm;codecs=h264',
-        'video/webm;codecs=avc1.42E01E',
-        'video/webm;codecs=vp9',
-        'video/webm',
-      ];
-
-  return candidates.find((mime) => check(mime)) ?? 'video/webm';
-}
-
-/**
- * Calcula o bitrate da ponte local WebView2 -> FFmpeg (127.0.0.1 em RAM) equilibrando
- * nitidez sem sobrecarregar o encoder de ingestão do navegador antes do NVENC CBR final.
- */
-export function computeLocalIngestBitrateBps(outputBitrateKbps: number): number {
-  const safeKbps = Number.isFinite(outputBitrateKbps) ? Math.max(1500, outputBitrateKbps) : 6000;
-  return Math.min(14_000_000, Math.max(8_000_000, Math.round(safeKbps * 1500)));
 }
 
 export function formatMemoryGb(mb: number): string {
@@ -754,35 +462,6 @@ export function classifyPerformanceLoad(params: {
     level: 'normal',
     label: 'Estável',
     hint: 'Folga de CPU e memória para captura sem engasgos.',
-  };
-}
-
-export function buildDefaultOverlayResetPatch(
-  overlay: TextOverlay,
-  defaultOverlays: TextOverlay[]
-): Partial<TextOverlay> {
-  const factory = defaultOverlays.find((item) => item.id === overlay.id);
-  if (factory) {
-    return {
-      label: factory.label,
-      text: factory.text,
-      xPercent: factory.xPercent,
-      yPercent: factory.yPercent,
-      fontSize: factory.fontSize,
-      fontFamily: factory.fontFamily,
-      textColor: factory.textColor,
-      bgColor: factory.bgColor,
-      bgOpacity: factory.bgOpacity,
-    };
-  }
-  return {
-    xPercent: 8,
-    yPercent: 18,
-    fontSize: 20,
-    fontFamily: 'Plus Jakarta Sans',
-    textColor: '#FFFFFF',
-    bgColor: '#12151B',
-    bgOpacity: 0.85,
   };
 }
 
@@ -1142,20 +821,16 @@ export function evaluateAudioCapturePlan(
 export interface StandbyStateInput {
   hasCaptureSignal: boolean;
   isRecording: boolean;
-  isStreamingLive: boolean;
-  screenShareActive?: boolean;
 }
 
 /**
  * Determina se o CapiView está em modo de espera (sem sinal ativo da placa,
- * sem compartilhamento de tela ativo, sem gravação local em andamento e sem transmissão ao vivo).
+ * sem gravação local em andamento).
  */
 export function isAppInStandby(state: StandbyStateInput): boolean {
   return (
     !state.hasCaptureSignal &&
-    !state.isRecording &&
-    !state.isStreamingLive &&
-    !state.screenShareActive
+    !state.isRecording
   );
 }
 
@@ -1581,71 +1256,6 @@ export function cycleFacecamCorner(current: FacecamCorner): FacecamCorner {
   return order[(idx + 1) % order.length];
 }
 
-export function buildScreenShareConstraints(
-  displaySurface: ScreenShareDisplaySurface,
-  includeAudio: boolean,
-  targetFps = 60
-): DisplayMediaStreamOptions {
-  const safeFps = Math.min(120, Math.max(30, Math.round(Number(targetFps) || 60)));
-  return {
-    video: {
-      displaySurface,
-      frameRate: { ideal: safeFps, max: safeFps },
-      width: { ideal: 1920 },
-      height: { ideal: 1080 },
-    } as MediaTrackConstraints,
-    audio: includeAudio
-      ? ({
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-        } as MediaTrackConstraints)
-      : false,
-  };
-}
-
-export function formatScreenShareSourceLabel(
-  displaySurface: ScreenShareDisplaySurface | string | undefined,
-  trackLabel?: string | null
-): string {
-  const prefix =
-    displaySurface === 'window'
-      ? 'Janela'
-      : displaySurface === 'browser'
-      ? 'Aba'
-      : 'Tela';
-  const clean = (trackLabel ?? '')
-    .trim()
-    .replace(/^(screen|window|web-contents-media-stream):[^\s]*\s*/i, '')
-    .trim();
-  if (!clean || /^(screen|window):\d+:\d+$/i.test(clean)) {
-    return displaySurface === 'window'
-      ? 'Janela de Jogo / App'
-      : displaySurface === 'browser'
-      ? 'Aba do Navegador'
-      : 'Monitor Inteiro';
-  }
-  return `${prefix}: ${clean.length > 48 ? `${clean.slice(0, 45)}...` : clean}`;
-}
-
-export function computeScreenShareDrawRect(
-  canvasWidth: number,
-  canvasHeight: number,
-  sourceWidth: number,
-  sourceHeight: number
-): { dx: number; dy: number; dw: number; dh: number } {
-  const cw = Math.max(1, Number(canvasWidth) || 1280);
-  const ch = Math.max(1, Number(canvasHeight) || 720);
-  const sw = Math.max(1, Number(sourceWidth) || cw);
-  const sh = Math.max(1, Number(sourceHeight) || ch);
-  const scale = Math.min(cw / sw, ch / sh);
-  const dw = Math.round(sw * scale);
-  const dh = Math.round(sh * scale);
-  const dx = Math.round((cw - dw) / 2);
-  const dy = Math.round((ch - dh) / 2);
-  return { dx, dy, dw, dh };
-}
-
 /** Converte configurações de Studio salvas por versões antigas (campo `dlssPreset`). */
 export function migrateStudioEnhancements(
   raw: Partial<StudioEnhancementsConfig> & { dlssPreset?: FilterPresetId }
@@ -1669,18 +1279,6 @@ export function migrateFrameGenConfig(
   } = (raw ?? {}) as Partial<FrameGenConfig> & Record<string, unknown>;
   if (motionSource === 'zero_motion' && rest.method === 'optical_flow_gpu') rest.method = 'temporal_blend';
   return rest;
-}
-
-export interface SceneAudioState {
-  hdmiMuted: boolean;
-  micMuted: boolean;
-}
-
-/** Áudio que cada cena impõe; a cena "Jogo" devolve o estado guardado antes de sair dela. */
-export function resolveSceneAudio(scene: StudioSceneId, saved: SceneAudioState): SceneAudioState {
-  if (scene === 'chat') return { hdmiMuted: true, micMuted: false };
-  if (scene === 'brb') return { hdmiMuted: true, micMuted: true };
-  return { ...saved };
 }
 
 /** Medidas reais do sinal que a placa de captura entrega (lidas da própria faixa de vídeo). */
