@@ -319,20 +319,9 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
           </select>
         </label>
 
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-xs font-medium text-zinc-100">Mostrar também na live</div>
-            <p className="text-[11px] text-zinc-400 leading-relaxed mt-0.5">
-              Desligado: só você vê a tradução. Ligado: ela vai junto na transmissão e na gravação.
-            </p>
-          </div>
-          <Switch
-            checked={config.includeInLive}
-            onChange={() => onUpdate({ includeInLive: !config.includeInLive })}
-            label="Mostrar a tradução também na live"
-            testId="translation-in-live"
-          />
-        </div>
+        <p className="text-[11px] text-zinc-400 leading-relaxed">
+          A tradução aparece no preview e também entra nos prints e nas gravações.
+        </p>
       </div>
 
       <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5">

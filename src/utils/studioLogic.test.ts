@@ -2,22 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCanvasFilterString,
-  buildDefaultOverlayResetPatch,
   buildImageFilterPipeline,
   buildRecordingFileName,
-  buildScreenShareConstraints,
   buildSharpenKernel,
-  buildTauriBroadcastPayload,
-  calculateGoalProgress,
-  clampOverlayPosition,
   clampTrimRange,
   classifyPerformanceLoad,
   computeAudioMeterLevel,
   computeCroppedSourceRect,
   computeFacecamRect,
-  computeLocalIngestBitrateBps,
   computeMasterMixLevel,
-  computeScreenShareDrawRect,
   computeVuSegmentStates,
   cycleFacecamCorner,
   detectActiveHotkeyPreset,
@@ -36,8 +29,6 @@ import {
   formatChannelLayoutLabel,
   formatHotkeyFromEvent,
   formatMemoryGb,
-  formatScreenShareSourceLabel,
-  formatStreamerAlertText,
   formatUptime,
   gainPercentToDbLabel,
   getFacecamCornerLabel,
@@ -48,26 +39,17 @@ import {
   isSameAudioOutputDevice,
   isVirtualAudioCableDevice,
   mapPointerToCanvasPercent,
-  maskStreamKey,
   matchHotkeyEvent,
   normalizeAudioCapabilities,
-  parseBroadcastResolution,
-  parseRtmpEndpoint,
-  pickBestStreamRecorderMimeType,
   pickPreferredVirtualOutput,
   renameGalleryFileName,
   resolveCanvasDimensions,
   resolveFilterPresetPatch,
-  resolveSceneAudio,
-  resolveOverlayTokens,
   resolvePreferredCaptureDeviceId,
   resolveSafeCaptureAudioInput,
   snapRefreshRateHz,
   updatePeakHold,
-  upsertStreamerOverlayLayer,
-  validateBroadcastTargets,
   validateRecordingConfig,
-  validateStreamPlatform,
 } from './studioLogic';
 import {
   DEFAULT_HOTKEY_BINDINGS,
@@ -76,34 +58,12 @@ import {
   DEFAULT_IMAGE_CONFIG,
   IMAGE_PRESET_OPTIONS,
 } from './defaultState';
-import type { RecordingConfig, StreamBroadcastConfig, StreamPlatformConfig, TextOverlay } from '../types/studio';
+import type { RecordingConfig } from '../types/studio';
 
 test('formatUptime formats seconds into HH:MM:SS', () => {
   assert.equal(formatUptime(0), '00:00:00');
   assert.equal(formatUptime(65), '00:01:05');
   assert.equal(formatUptime(3661), '01:01:01');
-});
-
-test('resolveOverlayTokens replaces capture telemetry and streamer tokens', () => {
-  const out = resolveOverlayTokens(
-    'HD60 S+ · {{uptime}} · {{fps}} FPS · {{meta_pct}} · {{ultimo_alerta}}',
-    {
-      uptimeSec: 125,
-      fps: 60,
-      bitrateKbps: 16000,
-      goalPercent: '40%',
-      latestAlertText: 'Rafael_SP doou R$ 25,00!',
-    }
-  );
-  assert.equal(
-    out,
-    'HD60 S+ · 00:02:05 · 60 FPS · 40% · Rafael_SP doou R$ 25,00!'
-  );
-});
-
-test('clampOverlayPosition keeps coordinates inside safe bounds', () => {
-  assert.deepEqual(clampOverlayPosition(-10, 120), { xPercent: 2, yPercent: 95 });
-  assert.deepEqual(clampOverlayPosition(12.34, 88.88), { xPercent: 12.3, yPercent: 88.9 });
 });
 
 test('validateRecordingConfig validates directory, filename, and bitrate bounds', () => {
@@ -225,227 +185,12 @@ test('isVirtualAudioCableDevice and pickPreferredVirtualOutput detect VB-Cable, 
   assert.equal(selected?.deviceId, 'vbcable-1');
 });
 
-test('calculateGoalProgress, formatStreamerAlertText and upsertStreamerOverlayLayer work cleanly', () => {
-  const progress = calculateGoalProgress({
-    enabled: true,
-    title: 'Meta Switch 2',
-    currentBrl: 150,
-    targetBrl: 500,
-  });
-  assert.equal(progress.percent, 30);
-  assert.equal(progress.percentLabel, '30%');
-  assert.equal(progress.summary, 'Meta Switch 2: R$ 150,00 / R$ 500,00 (30%)');
-
-  assert.equal(
-    formatStreamerAlertText({
-      id: '1',
-      type: 'donation',
-      author: 'Ana',
-      amountBrl: 20,
-      message: 'Boa live!',
-      createdAtMs: 1,
-    }),
-    'Ana doou R$ 20,00: "Boa live!"'
-  );
-
-  const base: TextOverlay[] = [
-    {
-      id: 'ov-donation-goal',
-      label: 'Meta',
-      text: '{{meta}}',
-      visible: false,
-      xPercent: 4,
-      yPercent: 14,
-      fontSize: 18,
-      fontFamily: 'Plus Jakarta Sans',
-      textColor: '#fff',
-      bgColor: '#000',
-      bgOpacity: 0.8,
-    },
-  ];
-  const updated = upsertStreamerOverlayLayer(base, { ...base[0], visible: true });
-  assert.equal(updated.length, 1);
-  assert.equal(updated[0].visible, true);
-});
-
 test('buildCanvasFilterString returns none for neutral and CSS filter string for presets', () => {
   assert.equal(buildCanvasFilterString({ brightness: 100, contrast: 100, saturate: 100 }), 'none');
   assert.equal(
     buildCanvasFilterString({ brightness: 96, contrast: 124, saturate: 116 }),
     'brightness(96%) contrast(124%) saturate(116%)'
   );
-});
-
-test('maskStreamKey, parseRtmpEndpoint and validateStreamPlatform handle Twitch/YouTube/Kick/TikTok', () => {
-  assert.equal(maskStreamKey(''), 'Não configurada');
-  assert.equal(maskStreamKey('live_123456_secret99'), 'live••••et99');
-
-  assert.deepEqual(parseRtmpEndpoint('rtmp://a.rtmp.youtube.com/live2'), {
-    valid: true,
-    protocol: 'rtmp',
-    host: 'a.rtmp.youtube.com',
-    port: 1935,
-  });
-  assert.deepEqual(parseRtmpEndpoint('rtmps://fa723fc1b171.global-contribute.live-video.net/app'), {
-    valid: true,
-    protocol: 'rtmps',
-    host: 'fa723fc1b171.global-contribute.live-video.net',
-    port: 443,
-  });
-  assert.equal(parseRtmpEndpoint('https://invalid.url').valid, false);
-
-  const tiktokMissingUrl: StreamPlatformConfig = {
-    id: 'tiktok',
-    name: 'TikTok LIVE',
-    enabled: true,
-    rtmpUrl: '',
-    streamKey: 'stream-123456',
-    channelHandle: '@user',
-    streamTitle: 'Live',
-    category: 'Gaming',
-    clientId: '',
-    accessToken: '',
-    broadcastId: '',
-  };
-  assert.equal(validateStreamPlatform(tiktokMissingUrl).valid, false);
-
-  const twitchReady: StreamPlatformConfig = {
-    ...tiktokMissingUrl,
-    id: 'twitch',
-    name: 'Twitch',
-    rtmpUrl: 'rtmp://sao01.contribute.live-video.net/app',
-    streamKey: 'live_999999_abcdef12345',
-  };
-  assert.equal(validateStreamPlatform(twitchReady).valid, true);
-});
-
-test('validateBroadcastTargets and buildTauriBroadcastPayload enforce target readiness and dimensions', () => {
-  const broadcastConfig: StreamBroadcastConfig = {
-    encoder: 'h264_nvenc',
-    resolution: '1920x1080',
-    fps: 60,
-    bitrateKbps: 6000,
-    audioBitrateKbps: 160,
-    includeOverlays: true,
-    recordBackup: true,
-  };
-
-  const disabledPlatform: StreamPlatformConfig = {
-    id: 'youtube',
-    name: 'YouTube Live',
-    enabled: false,
-    rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2',
-    streamKey: 'abcd-efgh-ijkl-mnop',
-    channelHandle: '@canal',
-    streamTitle: 'Live',
-    category: 'Jogos',
-    clientId: '',
-    accessToken: '',
-    broadcastId: '',
-  };
-
-  assert.equal(validateBroadcastTargets([disabledPlatform], broadcastConfig).valid, false);
-
-  const activePlatform = { ...disabledPlatform, enabled: true };
-  const validCheck = validateBroadcastTargets([activePlatform], broadcastConfig);
-  assert.equal(validCheck.valid, true);
-  assert.equal(validCheck.readyPlatforms.length, 1);
-
-  const payload = buildTauriBroadcastPayload({
-    platforms: [activePlatform],
-    broadcastConfig,
-    recordingConfig: {
-      outputDir: 'C:\\Videos\\CapiView',
-      format: 'mkv',
-      filenamePattern: 'Live_{data}',
-      qualityPreset: 'high_bitrate',
-      bitrateKbps: 16000,
-      splitAudioTracks: true,
-    },
-    audioDelayMs: 15,
-  });
-
-  assert.equal(payload.width, 1920);
-  assert.equal(payload.height, 1080);
-  assert.equal(payload.bitrate_kbps, 6000);
-  assert.equal(payload.targets[0].rtmp_url, 'rtmp://a.rtmp.youtube.com/live2');
-  assert.equal(payload.recording?.enabled, true);
-});
-
-test('classifyPerformanceLoad, formatMemoryGb and {{cpu}}/{{ram}} tokens detect overload cleanly', () => {
-  assert.equal(formatMemoryGb(16384), '16.0 GB');
-
-  assert.equal(
-    classifyPerformanceLoad({ cpuPercent: 25, memoryPercent: 45, renderFps: 60, targetFps: 60 }).level,
-    'normal'
-  );
-  assert.equal(
-    classifyPerformanceLoad({ cpuPercent: 72, memoryPercent: 50, renderFps: 60, targetFps: 60 }).level,
-    'elevated'
-  );
-  assert.equal(
-    classifyPerformanceLoad({ cpuPercent: 91, memoryPercent: 60, renderFps: 60, targetFps: 60 }).level,
-    'overloaded'
-  );
-  assert.equal(
-    classifyPerformanceLoad({ cpuPercent: 40, memoryPercent: 92, renderFps: 60, targetFps: 60 }).level,
-    'overloaded'
-  );
-
-  const rendered = resolveOverlayTokens('CPU {{cpu}} · RAM {{ram}} · {{fps}}fps', {
-    uptimeSec: 12,
-    fps: 60,
-    bitrateKbps: 16000,
-    cpuPercent: 42,
-    memoryPercent: 58,
-  });
-  assert.equal(rendered, 'CPU 42% · RAM 58% · 60fps');
-});
-
-test('buildDefaultOverlayResetPatch restores factory or safe defaults for overlays', () => {
-  const factoryList: TextOverlay[] = [
-    {
-      id: 'ov-capture-header',
-      label: 'Status da Captura',
-      text: 'Captura · {{fps}} FPS · {{uptime}}',
-      visible: false,
-      xPercent: 4,
-      yPercent: 5,
-      fontSize: 18,
-      fontFamily: 'JetBrains Mono',
-      textColor: '#F4F4F5',
-      bgColor: '#09090B',
-      bgOpacity: 0.78,
-    },
-  ];
-  const modifiedFactory: TextOverlay = {
-    ...factoryList[0],
-    xPercent: 72,
-    fontSize: 38,
-    textColor: '#00FF00',
-  };
-  const factoryPatch = buildDefaultOverlayResetPatch(modifiedFactory, factoryList);
-  assert.equal(factoryPatch.xPercent, 4);
-  assert.equal(factoryPatch.fontSize, 18);
-  assert.equal(factoryPatch.textColor, '#F4F4F5');
-
-  const customLayer: TextOverlay = {
-    id: 'ov-custom-99',
-    label: 'Custom',
-    text: 'Teste',
-    visible: true,
-    xPercent: 80,
-    yPercent: 85,
-    fontSize: 40,
-    fontFamily: 'DM Sans',
-    textColor: '#FF0000',
-    bgColor: '#000000',
-    bgOpacity: 0.1,
-  };
-  const customPatch = buildDefaultOverlayResetPatch(customLayer, factoryList);
-  assert.equal(customPatch.xPercent, 8);
-  assert.equal(customPatch.fontSize, 20);
-  assert.equal(customPatch.bgOpacity, 0.85);
 });
 
 test('evaluateFrameGenPlan computes adaptive capping, monitor warnings and latency', () => {
@@ -552,25 +297,6 @@ test('evaluateAudioCapturePlan handles Surround 5.1/7.1, Hi-Res, lossless PCM/FL
 
   assert.equal(formatChannelLayoutLabel(6), '5.1 Surround (6 ch)');
   assert.equal(formatAudioSampleRate(192000), '192 kHz');
-});
-
-test('isAppInStandby returns true only when capture signal, recording, and live stream are all inactive', () => {
-  assert.equal(
-    isAppInStandby({ hasCaptureSignal: false, isRecording: false, isStreamingLive: false }),
-    true
-  );
-  assert.equal(
-    isAppInStandby({ hasCaptureSignal: true, isRecording: false, isStreamingLive: false }),
-    false
-  );
-  assert.equal(
-    isAppInStandby({ hasCaptureSignal: false, isRecording: true, isStreamingLive: false }),
-    false
-  );
-  assert.equal(
-    isAppInStandby({ hasCaptureSignal: false, isRecording: false, isStreamingLive: true }),
-    false
-  );
 });
 
 test('classifyPerformanceLoad avoids false overload alerts when CPU/RAM are low or in standby', () => {
@@ -719,12 +445,16 @@ test('hotkey formatting, matching, presets, and conflict detection work cleanly'
   );
   assert.equal(conflict, 'toggleRecording');
 
-  // Every market preset must have 19 unique conflict-free bindings and be detected accurately
+  // Every market preset must have 14 unique conflict-free bindings and be detected accurately
   for (const preset of HOTKEY_PRESETS) {
     const entries = Object.entries(preset.bindings);
-    assert.equal(entries.length, 19, `Preset ${preset.id} should define all 19 actions`);
+    assert.equal(
+      entries.length,
+      Object.keys(DEFAULT_HOTKEY_BINDINGS).length,
+      `Preset ${preset.id} should define every action`
+    );
     const uniqueBindings = new Set(entries.map(([, v]) => v.toLowerCase()));
-    assert.equal(uniqueBindings.size, 19, `Preset ${preset.id} must have zero duplicate hotkeys`);
+    assert.equal(uniqueBindings.size, entries.length, `Preset ${preset.id} must have zero duplicate hotkeys`);
     assert.equal(detectActiveHotkeyPreset(preset.bindings, HOTKEY_PRESETS), preset.id);
   }
 
@@ -960,130 +690,6 @@ test('Image filter presets and multi-stage anti-aliasing pipeline resolve accura
   assert.ok(lvl2AaPipe.clarityContrastDeltaPct > 0);
 });
 
-test('screen share helpers and 4-corner webcam presets resolve accurately', () => {
-  assert.equal(FACECAM_CORNER_PRESETS.length, 4);
-  assert.equal(getFacecamCornerLabel('top-left'), 'Superior Esquerdo');
-  assert.equal(getFacecamCornerLabel('bottom-right'), 'Inferior Direito');
-  assert.equal(cycleFacecamCorner('top-left'), 'top-right');
-  assert.equal(cycleFacecamCorner('top-right'), 'bottom-right');
-  assert.equal(cycleFacecamCorner('bottom-right'), 'bottom-left');
-  assert.equal(cycleFacecamCorner('bottom-left'), 'top-left');
-
-  const winConstraints = buildScreenShareConstraints('window', true, 60);
-  assert.equal((winConstraints.video as { displaySurface?: string }).displaySurface, 'window');
-  assert.ok(typeof winConstraints.audio === 'object' && winConstraints.audio !== null);
-
-  const monitorSilent = buildScreenShareConstraints('monitor', false, 144);
-  assert.equal(monitorSilent.audio, false);
-  assert.equal((monitorSilent.video as { frameRate?: { ideal?: number } }).frameRate?.ideal, 120);
-
-  assert.equal(formatScreenShareSourceLabel('window', 'Counter-Strike 2'), 'Janela: Counter-Strike 2');
-  assert.equal(formatScreenShareSourceLabel('monitor', 'screen:0:0'), 'Monitor Inteiro');
-  assert.equal(formatScreenShareSourceLabel('browser', 'YouTube - Live'), 'Aba: YouTube - Live');
-
-  assert.equal(
-    isAppInStandby({ hasCaptureSignal: false, isRecording: false, isStreamingLive: false, screenShareActive: true }),
-    false
-  );
-
-  // Ultrawide or 4:3 window preserves aspect ratio centered inside 1280x720
-  const rect43 = computeScreenShareDrawRect(1280, 720, 1024, 768);
-  assert.equal(rect43.dh, 720);
-  assert.equal(rect43.dw, 960);
-  assert.equal(rect43.dx, 160);
-  assert.equal(rect43.dy, 0);
-});
-
-test('buildTauriBroadcastPayload propagates has_audio and pickBestStreamRecorderMimeType respects audio tracks', () => {
-  const broadcastConfig: StreamBroadcastConfig = {
-    encoder: 'h264_nvenc',
-    resolution: '1920x1080',
-    fps: 60,
-    bitrateKbps: 6000,
-    audioBitrateKbps: 160,
-    includeOverlays: true,
-    recordBackup: false,
-  };
-  const twitchPlatform: StreamPlatformConfig = {
-    id: 'twitch',
-    name: 'Twitch',
-    enabled: true,
-    rtmpUrl: 'rtmp://sae10.contribute.live-video.net/app/',
-    streamKey: 'live_123456_abcdef',
-    channelHandle: 'canal',
-    streamTitle: 'Teste',
-    category: 'Jogos',
-    clientId: '',
-    accessToken: '',
-    broadcastId: '',
-  };
-
-  const silentPayload = buildTauriBroadcastPayload({
-    platforms: [twitchPlatform],
-    broadcastConfig,
-    recordingConfig: {
-      outputDir: 'C:\\Videos\\CapiView',
-      format: 'mkv',
-      filenamePattern: 'Live_{data}',
-      qualityPreset: 'high_bitrate',
-      bitrateKbps: 16000,
-      splitAudioTracks: false,
-    },
-    audioDelayMs: 0,
-    hasAudio: false,
-  });
-  assert.equal(silentPayload.has_audio, false);
-
-  const audioPayload = buildTauriBroadcastPayload({
-    platforms: [twitchPlatform],
-    broadcastConfig,
-    recordingConfig: {
-      outputDir: 'C:\\Videos\\CapiView',
-      format: 'mkv',
-      filenamePattern: 'Live_{data}',
-      qualityPreset: 'high_bitrate',
-      bitrateKbps: 16000,
-      splitAudioTracks: false,
-    },
-    audioDelayMs: 0,
-    hasAudio: true,
-  });
-  assert.equal(audioPayload.has_audio, true);
-  assert.equal(audioPayload.audio_bitrate_kbps, 160);
-
-  assert.deepEqual(parseBroadcastResolution('1920x1080'), { width: 1920, height: 1080 });
-  assert.deepEqual(parseBroadcastResolution('1281x721'), { width: 1280, height: 720 });
-  assert.deepEqual(parseBroadcastResolution('invalido'), { width: 1920, height: 1080 });
-
-  assert.equal(
-    pickBestStreamRecorderMimeType(
-      true,
-      (m) => m === 'video/webm;codecs=vp8,opus' || m === 'video/webm;codecs=h264,opus'
-    ),
-    'video/webm;codecs=vp8,opus'
-  );
-  assert.equal(
-    pickBestStreamRecorderMimeType(true, (m) => m === 'video/webm;codecs=h264,opus'),
-    'video/webm;codecs=h264,opus'
-  );
-  assert.equal(
-    pickBestStreamRecorderMimeType(
-      false,
-      (m) => m === 'video/webm;codecs=vp8' || m === 'video/webm;codecs=h264'
-    ),
-    'video/webm;codecs=vp8'
-  );
-  assert.equal(
-    pickBestStreamRecorderMimeType(false, () => false),
-    'video/webm'
-  );
-  assert.equal(computeLocalIngestBitrateBps(6000), 9_000_000);
-  assert.equal(computeLocalIngestBitrateBps(4500), 8_000_000);
-  assert.equal(computeLocalIngestBitrateBps(25000), 14_000_000);
-});
-
-
-
 test('o padrão é fiel à captura e a expansão RGB limitado→total mapeia 16→0 e 235→255', () => {
   assert.equal(
     buildCanvasFilterString(DEFAULT_IMAGE_CONFIG),
@@ -1119,13 +725,6 @@ test('migrateFrameGenConfig remove opções extintas e converte Zero Motion', ()
   assert.equal(migrated.multiplier, 3);
   assert.equal('strictPacing' in migrated, false);
   assert.equal('motionSource' in migrated, false);
-});
-
-test('resolveSceneAudio aplica o áudio de cada cena e restaura no Jogo', () => {
-  const saved = { hdmiMuted: false, micMuted: true };
-  assert.deepEqual(resolveSceneAudio('chat', saved), { hdmiMuted: true, micMuted: false });
-  assert.deepEqual(resolveSceneAudio('brb', saved), { hdmiMuted: true, micMuted: true });
-  assert.deepEqual(resolveSceneAudio('game', saved), saved);
 });
 
 test('classifyPerformanceLoad: estimativa do navegador nunca marca "Sobrecarregado"', () => {

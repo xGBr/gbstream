@@ -127,8 +127,6 @@ interface StudioInspectorSidebarProps {
   hdrEnabled: boolean;
   hdrSupport: { supported: boolean; label: string };
   onToggleHdr: () => void;
-  overlaysHidden: boolean;
-  onToggleOverlaysHidden: () => void;
   metrics: SystemPerformanceMetrics;
   cpuHistory: number[];
   sourceFps: number;
@@ -136,7 +134,6 @@ interface StudioInspectorSidebarProps {
   signalInfo?: SignalInfo | null;
   monitorFps: number;
   isRecording: boolean;
-  isStreamingLive: boolean;
   hasCaptureSignal: boolean;
   perfOverlayVisible: boolean;
   onTogglePerfOverlay: () => void;
@@ -297,15 +294,12 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   hdrEnabled,
   hdrSupport,
   onToggleHdr,
-  overlaysHidden,
-  onToggleOverlaysHidden,
   metrics,
   cpuHistory,
   sourceFps,
   signalInfo,
   monitorFps,
   isRecording,
-  isStreamingLive,
   hasCaptureSignal,
   perfOverlayVisible,
   onTogglePerfOverlay,
@@ -377,7 +371,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
     [audioQuality, audioCapabilities, recordingFormat]
   );
 
-  const isCaptureActive = hasCaptureSignal || isRecording || isStreamingLive;
+  const isCaptureActive = hasCaptureSignal || isRecording;
   const effectivePreviewTargetFps = Math.max(
     1,
     Math.min(
@@ -1601,7 +1595,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
               <div className="space-y-2">
                 <ToggleRow
                   title="Compressor / Limiter Suave"
-                  description="Evita estouro de áudio em explosões ou gritos durante a live e gravação."
+                  description="Evita estouro de áudio em explosões ou gritos durante a gravação."
                   checked={audioLimiterConfig.enabled}
                   onChange={() =>
                     onUpdateAudioLimiter({ enabled: !audioLimiterConfig.enabled })
@@ -1828,7 +1822,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 title="Cores amplas (Display-P3) · só no preview"
                 description={
                   hdrSupport.supported
-                    ? 'Mostra o preview em Display-P3. A live e a gravação continuam em SDR (não transmite HDR).'
+                    ? 'Mostra o preview em Display-P3. A gravação continua em SDR.'
                     : `${hdrSupport.label} — ative HDR no sistema para liberar.`
                 }
                 checked={hdrEnabled && hdrSupport.supported}
@@ -1837,15 +1831,8 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
               />
 
               <ToggleRow
-                title={`Exibir Sobreposições (${hotkeyBindings.toggleOverlays})`}
-                description="Mostra textos, metas de doação e alertas do Modo Streamer sobre o vídeo."
-                checked={!overlaysHidden}
-                onChange={onToggleOverlaysHidden}
-              />
-
-              <ToggleRow
                 title="Grade de Enquadramento (Terços)"
-                description="Exibe guias sutis 3×3 sobre o preview para alinhar câmera, HUD e sobreposições."
+                description="Exibe guias sutis 3×3 sobre o preview para alinhar câmera e HUD."
                 checked={enhancements.showSafeGrid}
                 onChange={() =>
                   onUpdateEnhancements({
@@ -2287,9 +2274,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 <div className="flex items-center justify-between text-[11px] text-zinc-400">
                   <span>Atividade</span>
                   <span className="font-mono text-zinc-300">
-                    {isStreamingLive
-                      ? 'Live + Captura'
-                      : isRecording
+                    {isRecording
                       ? 'Gravando'
                       : hasCaptureSignal
                       ? 'Capturando vídeo'

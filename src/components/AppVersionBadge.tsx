@@ -4,7 +4,7 @@ import { describeUpdaterState, explainUpdaterError, formatVersion } from '../uti
 
 interface AppVersionBadgeProps {
   updater: AppUpdater;
-  /** Live ou gravação em andamento: a instalação fica bloqueada. */
+  /** Gravação em andamento: a instalação fica bloqueada. */
   busy: boolean;
 }
 
@@ -88,7 +88,7 @@ const AppVersionBadge: React.FC<AppVersionBadgeProps> = ({ updater, busy }) => {
           )}
           {state.kind === 'available' && busy && (
             <p className="text-zinc-500 leading-relaxed">
-              Instale depois da live ou da gravação.
+              Instale depois da gravação.
             </p>
           )}
           <div className="flex items-center gap-2 pt-1">

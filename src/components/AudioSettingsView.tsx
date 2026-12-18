@@ -251,7 +251,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
         </div>
         <p className="text-[11px] text-zinc-500">
           {audioOutputStatus ??
-            'Lista do próprio Windows. Plugou um fone novo? Clique em Atualizar dispositivos. Isso só muda o que você ouve; a live e a gravação não são afetadas.'}
+            'Lista do próprio Windows. Plugou um fone novo? Clique em Atualizar dispositivos. Isso só muda o que você ouve; a gravação não é afetada.'}
         </p>
       </Card>
 
@@ -420,7 +420,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
             />
             <span>Reduzir ruído e eco</span>
           </label>
-          <span className="text-[11px] text-zinc-500 truncate">{micStatus ?? (micConfig.enabled ? 'Vai na live e na gravação' : 'Desligado')}</span>
+          <span className="text-[11px] text-zinc-500 truncate">{micStatus ?? (micConfig.enabled ? 'Vai na gravação' : 'Desligado')}</span>
         </div>
       </Card>
 

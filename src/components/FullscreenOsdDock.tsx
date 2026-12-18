@@ -3,8 +3,6 @@ import {
   Camera,
   Check,
   Circle,
-  Eye,
-  EyeOff,
   History,
   Layers,
   List,
@@ -21,11 +19,9 @@ import type {
   ConsoleGameProfile,
   FilterPresetId,
   HotkeyBindings,
-  StudioSceneId,
   VideoFitMode,
 } from '../types/studio';
 import { FILTER_PRESETS } from '../utils/defaultState';
-import { formatUptime } from '../utils/studioLogic';
 
 interface FullscreenOsdDockProps {
   visible: boolean;
@@ -37,20 +33,16 @@ interface FullscreenOsdDockProps {
   deviceLabel: string;
   resolutionText: string;
   effectiveFps: number;
-  uptimeSec: number;
   hasSignal: boolean;
   isReconnecting: boolean;
   isRecording: boolean;
   fitMode: VideoFitMode;
-  overlaysHidden: boolean;
   hdmiGain: number;
   hdmiMuted: boolean;
   activeFilterPreset: FilterPresetId;
   consoleProfiles: ConsoleGameProfile[];
   activeConsoleProfileId: string | null;
   hotkeyBindings: HotkeyBindings;
-  activeScene?: StudioSceneId;
-  onSceneChange?: (scene: StudioSceneId) => void;
   onSelectFilterPreset: (presetId: FilterPresetId) => void;
   onSelectConsoleProfile?: (profileId: string) => void;
   onOpenProPresetManager?: () => void;
@@ -59,7 +51,6 @@ interface FullscreenOsdDockProps {
   onTakeScreenshot: () => void;
   onSaveReplayClip: () => void;
   onToggleRecording: () => void;
-  onToggleOverlaysHidden: () => void;
   onChangeFitMode: (mode: VideoFitMode) => void;
   onToggleHdmiMute: () => void;
   onChangeHdmiGain: (gain: number) => void;
@@ -76,20 +67,16 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
   deviceLabel,
   resolutionText,
   effectiveFps,
-  uptimeSec,
   hasSignal,
   isReconnecting,
   isRecording,
   fitMode,
-  overlaysHidden,
   hdmiGain,
   hdmiMuted,
   activeFilterPreset,
   consoleProfiles,
   activeConsoleProfileId,
   hotkeyBindings,
-  activeScene = 'game',
-  onSceneChange,
   onSelectFilterPreset,
   onSelectConsoleProfile,
   onOpenProPresetManager,
@@ -98,7 +85,6 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
   onTakeScreenshot,
   onSaveReplayClip,
   onToggleRecording,
-  onToggleOverlaysHidden,
   onChangeFitMode,
   onToggleHdmiMute,
   onChangeHdmiGain,
@@ -307,40 +293,8 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
           </button>
         </div>
 
-        {/* Centro: Controles principais de captura + linha de status/tempo */}
+        {/* Centro: Controles principais de captura + linha de status */}
         <div className="flex flex-col items-center gap-1.5 flex-1 min-w-[210px] max-w-[300px]">
-          {onSceneChange && (
-            <div
-              role="group"
-              aria-label="Cena"
-              data-testid="scene-switcher"
-              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-white/[0.06] border border-white/[0.08]"
-            >
-              {(
-                [
-                  { id: 'game', label: 'Jogo', hotkey: hotkeyBindings.sceneGame },
-                  { id: 'chat', label: 'Só conversa', hotkey: hotkeyBindings.sceneChat },
-                  { id: 'brb', label: 'Volto já', hotkey: hotkeyBindings.sceneBrb },
-                ] as const
-              ).map((scene) => (
-                <button
-                  key={scene.id}
-                  type="button"
-                  aria-pressed={activeScene === scene.id}
-                  data-testid={`scene-${scene.id}`}
-                  title={scene.hotkey ? `${scene.label} (${scene.hotkey})` : scene.label}
-                  onClick={() => onSceneChange(scene.id)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    activeScene === scene.id
-                      ? 'bg-sky-400 text-slate-950'
-                      : 'text-zinc-300 hover:text-white'
-                  }`}
-                >
-                  {scene.label}
-                </button>
-              ))}
-            </div>
-          )}
           <div className="flex items-center justify-center gap-2.5">
             <button
               type="button"
@@ -444,9 +398,6 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
 
           {/* Linha fina de sessão / sinal igual ao player de referência */}
           <div className="w-full flex items-center gap-2 px-1">
-            <span className="text-[10px] font-mono tabular-nums text-zinc-400 shrink-0">
-              {formatUptime(uptimeSec)}
-            </span>
             <div className="flex-1 h-[3px] rounded-full bg-white/[0.15] overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
@@ -464,7 +415,7 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
           </div>
         </div>
 
-        {/* Direita: Chip de Predefinição de filtro, Volume, Reconectar, Tela Cheia e Overlays */}
+        {/* Direita: Chip de Predefinição de filtro, Volume, Reconectar e Tela Cheia */}
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
@@ -548,25 +499,6 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
             className="p-1.5 rounded-md text-zinc-300 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
           >
             <Minimize2 className="w-4 h-4" aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            data-testid="fullscreen-overlays-btn"
-            onClick={onToggleOverlaysHidden}
-            aria-label={overlaysHidden ? 'Exibir sobreposições' : 'Ocultar sobreposições'}
-            title={`${overlaysHidden ? 'Exibir' : 'Ocultar'} sobreposições (${hotkeyBindings.toggleOverlays})`}
-            className={`p-1.5 rounded-md transition-colors cursor-pointer ${
-              overlaysHidden
-                ? 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
-                : 'text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25'
-            }`}
-          >
-            {overlaysHidden ? (
-              <EyeOff className="w-4 h-4" aria-hidden="true" />
-            ) : (
-              <Eye className="w-4 h-4" aria-hidden="true" />
-            )}
           </button>
         </div>
       </div>

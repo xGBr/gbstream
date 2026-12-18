@@ -3,9 +3,6 @@ import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle, type TranslationBox } from 
 import type { TranslationFrameGrabber } from '../hooks/useGameTranslation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FrameGenRenderer } from '../utils/frameGenRenderer';
-import type { LiveEncoderStats } from '../utils/liveEncoder';
-import { classifyLiveHealth } from '../utils/liveDiagnostics';
-import { createLiveAudioMix, type BroadcastStream, type LiveMixSource } from '../utils/liveAudioMix';
 import { canSaveToDisk, describeSavedFolder, saveMediaBlob } from '../utils/mediaSave';
 import {
   AlertTriangle,
@@ -17,7 +14,6 @@ import {
   HardDrive,
   History,
   Maximize2,
-  MonitorUp,
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
@@ -35,25 +31,19 @@ import type {
   AudioMeterLevels,
   AudioQualityConfig,
   CaptureProfile,
-  CaptureTelemetry,
   ConsoleGameProfile,
   FilterPresetId,
   FacecamConfig,
   FrameGenConfig,
   GalleryMediaItem,
   HotkeyBindings,
-  StudioSceneId,
   ImageAdjustmentConfig,
   ImagePresetId,
   MicInputConfig,
   RecordingConfig,
-  ScreenShareDisplaySurface,
-  ScreenShareState,
-  StreamerAlertType,
   StudioEnhancementsConfig,
   StudioQuickActions,
   SystemPerformanceMetrics,
-  TextOverlay,
   VideoCropConfig,
   VideoFitMode,
 } from '../types/studio';
@@ -67,29 +57,24 @@ import {
   buildCanvasFilterString,
   buildImageFilterPipeline,
   buildRecordingFileName,
-  buildScreenShareConstraints,
-  clampOverlayPosition,
   classifyPerformanceLoad,
   computeAudioMeterLevel,
   computeCroppedSourceRect,
   computeFacecamRect,
   computeMasterMixLevel,
-  computeScreenShareDrawRect,
   detectNativeDisplayResolution,
   evaluateAudioCapturePlan,
   evaluateFrameGenPlan,
   formatAudioSampleRate,
   formatCaptureDeviceLabel,
+  isCaptureVideoDevice,
   formatChannelLayoutLabel,
   formatMemoryGb,
-  formatScreenShareSourceLabel,
   getRequestedChannelCount,
-  mapPointerToCanvasPercent,
   normalizeAudioCapabilities,
   idealCaptureSize,
   readSignalInfo,
   resolveCanvasDimensions,
-  resolveOverlayTokens,
   resolvePreferredCaptureDeviceId,
   resolveSafeCaptureAudioInput,
   signalCanvasDimensions,
@@ -97,18 +82,12 @@ import {
 } from '../utils/studioLogic';
 
 interface PreviewCanvasProps {
-  overlays: TextOverlay[];
-  /** Quando falso, os textos ficam fora do quadro enviado à transmissão. */
-  includeOverlaysInLive?: boolean;
   /** Caixas com a tradução do texto do jogo (espaço lógico 1280x720). */
   translationBoxes?: TranslationBox[];
-  /** Quando falso, a tradução aparece só no preview. */
-  includeTranslationInLive?: boolean;
   /** Cores, transparência e tamanho da legenda da tradução. */
   translationStyle?: SubtitleStyle;
   /** Recebe a função que captura um recorte da imagem da placa para o OCR. */
   translationGrabberRef?: { current: TranslationFrameGrabber | null };
-  telemetry: CaptureTelemetry;
   captureProfile: CaptureProfile;
   effectiveFps: number;
   monitorFps: number;
@@ -121,25 +100,16 @@ interface PreviewCanvasProps {
   audioDelayMs: number;
   selectedAudioInputId: string;
   audioOutputId: string;
-  overlaysHidden: boolean;
   hdrEnabled: boolean;
   hdrSupport: { supported: boolean; label: string };
   imageConfig: ImageAdjustmentConfig;
   frameGenConfig: FrameGenConfig;
   enhancements: StudioEnhancementsConfig;
-  activeBannerAlert?: {
-    text: string;
-    type: StreamerAlertType;
-    expiresAtMs: number;
-  } | null;
   onChangeFitMode: (mode: VideoFitMode) => void;
   onChangeImageConfig: (next: ImageAdjustmentConfig) => void;
   onUpdateEnhancements: (patch: Partial<StudioEnhancementsConfig>) => void;
   onChangeHdmiGain: (val: number) => void;
   onToggleHdmiMute: () => void;
-  onToggleOverlaysHidden: () => void;
-  onHideSingleOverlay: (id: string) => void;
-  onMoveOverlay: (id: string, xPercent: number, yPercent: number) => void;
   onToggleRecording: () => void;
   onRecordingBlob: (blob: Blob) => void;
   onAudioCaptureStatus: (status: string | null) => void;
@@ -149,21 +119,13 @@ interface PreviewCanvasProps {
   micConfig: MicInputConfig;
   onMicStatus?: (status: string | null) => void;
   isStudioTabActive?: boolean;
-  broadcastStreamGetterRef?: React.MutableRefObject<
-    ((fps: number, targetWidth?: number, targetHeight?: number) => MediaStream | null) | null
-  >;
-  broadcastDrawCountRef?: React.MutableRefObject<number>;
   perfMetrics?: SystemPerformanceMetrics;
   perfOverlayVisible?: boolean;
-  liveStats?: LiveEncoderStats | null;
-  activeScene?: StudioSceneId;
-  onSceneChange?: (scene: StudioSceneId) => void;
   telemetrySidebarOpen?: boolean;
   onToggleTelemetrySidebar?: () => void;
   onSignalChange?: (hasSignal: boolean) => void;
   /** Tamanho e FPS reais que a placa entrega (null se não informou). */
   onSignalInfo?: (info: SignalInfo | null) => void;
-  isStreamingLive?: boolean;
   cropConfig: VideoCropConfig;
   facecamConfig: FacecamConfig;
   audioLimiterConfig: AudioLimiterConfig;
@@ -178,8 +140,6 @@ interface PreviewCanvasProps {
   onApplyFilterPreset?: (presetId: FilterPresetId) => void;
   onApplyConsoleProfile?: (profileId: string) => void;
   onOpenProPresetManager?: () => void;
-  screenShareState?: ScreenShareState;
-  onScreenShareChange?: (patch: Partial<ScreenShareState>) => void;
 }
 
 interface DeviceOption {
@@ -188,13 +148,9 @@ interface DeviceOption {
 }
 
 export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
-  overlays,
-  includeOverlaysInLive = true,
   translationBoxes,
-  includeTranslationInLive = false,
   translationStyle,
   translationGrabberRef,
-  telemetry,
   captureProfile,
   effectiveFps,
   monitorFps,
@@ -207,21 +163,16 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   audioDelayMs,
   selectedAudioInputId,
   audioOutputId,
-  overlaysHidden,
   hdrEnabled,
   hdrSupport,
   imageConfig,
   frameGenConfig,
   enhancements,
-  activeBannerAlert,
   onChangeFitMode,
   onChangeImageConfig,
   onUpdateEnhancements,
   onChangeHdmiGain,
   onToggleHdmiMute,
-  onToggleOverlaysHidden,
-  onHideSingleOverlay,
-  onMoveOverlay,
   onToggleRecording,
   onRecordingBlob,
   onAudioCaptureStatus,
@@ -231,18 +182,12 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   micConfig,
   onMicStatus,
   isStudioTabActive = true,
-  broadcastStreamGetterRef,
-  broadcastDrawCountRef,
   perfMetrics,
   perfOverlayVisible = false,
-  liveStats = null,
-  activeScene = 'game',
-  onSceneChange,
   telemetrySidebarOpen = false,
   onToggleTelemetrySidebar,
   onSignalChange,
   onSignalInfo,
-  isStreamingLive = false,
   cropConfig,
   facecamConfig,
   audioLimiterConfig,
@@ -257,32 +202,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   onApplyFilterPreset,
   onApplyConsoleProfile,
   onOpenProPresetManager,
-  screenShareState,
-  onScreenShareChange,
 }) => {
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const broadcastCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const broadcastCtxRef = useRef<CanvasRenderingContext2D | null>(null);
-  const broadcastVideoTrackRef = useRef<MediaStreamTrack | null>(null);
-  const broadcastTargetFpsRef = useRef<number>(60);
-  /** Último quadro pedido pelo encoder direto; enquanto recente, ele é o único relógio de desenho. */
-  const encoderDrawMsRef = useRef<number>(-Infinity);
   const micConfigRef = useRef(micConfig);
   micConfigRef.current = micConfig;
-  const zeroLatencyDelaySecRef = useRef(0);
-  // No modo Latência Zero a placa ignora o DelayNode; a live ainda respeita o atraso configurado
-  zeroLatencyDelaySecRef.current = audioQuality.zeroLatencyMode
-    ? Math.min(2, Math.max(0, audioDelayMs) / 1000)
-    : 0;
-  const liveMixRef = useRef<{ stop: () => void } | null>(null);
-  const drawFrameRef = useRef<((timeMs: number, fromEncoder?: boolean) => void) | null>(null);
+  const drawFrameRef = useRef<((timeMs: number) => void) | null>(null);
   const lastDrawMsRef = useRef<number>(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const screenVideoRef = useRef<HTMLVideoElement | null>(null);
-  const screenStreamRef = useRef<MediaStream | null>(null);
-  const screenShareActiveRef = useRef<boolean>(false);
-  const screenAudioSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const facecamVideoRef = useRef<HTMLVideoElement | null>(null);
   const facecamStreamRef = useRef<MediaStream | null>(null);
   const facecamCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -300,8 +227,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const hdmiAnalyserRef = useRef<AnalyserNode | null>(null);
   const destAudioStreamRef = useRef<MediaStream | null>(null);
   const fallbackAudioStreamRef = useRef<MediaStream | null>(null);
-  const broadcastDestStreamRef = useRef<MediaStream | null>(null);
-  const broadcastAudioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
+  const recordDestStreamRef = useRef<MediaStream | null>(null);
+  const recordAudioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const replayRecorderRef = useRef<MediaRecorder | null>(null);
@@ -343,11 +270,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const [deviceStatus, setDeviceStatus] = useState<string | null>(null);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const [lastFileName, setLastFileName] = useState<string>('');
-  const [draggingId, setDraggingId] = useState<string | null>(null);
   const [stageToast, setStageToast] = useState<string | null>(null);
   const selectedDeviceIdRef = useRef<string>('');
   const devicesRef = useRef<DeviceOption[]>([]);
-  const draggingIdRef = useRef<string | null>(null);
   const forceStandbyRedrawRef = useRef<boolean>(true);
   const cropConfigRef = useRef<VideoCropConfig>(cropConfig);
   const facecamConfigRef = useRef<FacecamConfig>(facecamConfig);
@@ -398,20 +323,12 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   }, [audioLimiterConfig]);
 
   useEffect(() => {
-    draggingIdRef.current = draggingId;
-    forceStandbyRedrawRef.current = true;
-  }, [draggingId]);
-
-  useEffect(() => {
     forceStandbyRedrawRef.current = true;
   }, [
     deviceStatus,
     imageConfig,
     enhancements,
-    overlays,
-    overlaysHidden,
     hasSignal,
-    activeBannerAlert,
     isStudioTabActive,
   ]);
 
@@ -506,7 +423,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const combinedCanvasFilterRef = useRef<string>(combinedCanvasFilter);
   const isStudioTabActiveRef = useRef<boolean>(isStudioTabActive);
   const isRecordingRef = useRef<boolean>(isRecording);
-  const isStreamingLiveRef = useRef<boolean>(isStreamingLive);
 
   useEffect(() => {
     combinedCanvasFilterRef.current = combinedCanvasFilter;
@@ -519,13 +435,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   useEffect(() => {
     isRecordingRef.current = isRecording;
   }, [isRecording]);
-
-  useEffect(() => {
-    isStreamingLiveRef.current = isStreamingLive;
-    if (isStreamingLive) {
-      forceStandbyRedrawRef.current = true;
-    }
-  }, [isStreamingLive]);
 
   const activeCaptureDeviceLabel = useMemo(() => {
     const selected = devices.find((d) => d.deviceId === selectedDeviceId);
@@ -562,7 +471,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     []
   );
 
-  // Atualiza ganho, mudo, sincronia e saídas (Principal + Saída 2) em tempo real sem duplicar som
+  // Atualiza ganho, mudo, sincronia e a saída de áudio em tempo real sem duplicar som
   useEffect(() => {
     const shouldPlayMonitor = hdmiMonitor && !hdmiMuted && hasSignal;
     const targetMonitorGain = shouldPlayMonitor
@@ -606,13 +515,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     applyAudioElementSink,
   ]);
 
-  const overlaysRef = useRef(overlays);
-  const includeOverlaysInLiveRef = useRef(includeOverlaysInLive);
-  includeOverlaysInLiveRef.current = includeOverlaysInLive;
   const translationBoxesRef = useRef<TranslationBox[]>([]);
   translationBoxesRef.current = translationBoxes ?? [];
-  const includeTranslationInLiveRef = useRef(includeTranslationInLive);
-  includeTranslationInLiveRef.current = includeTranslationInLive;
   const translationStyleRef = useRef<SubtitleStyle>(DEFAULT_SUBTITLE_STYLE);
   translationStyleRef.current = translationStyle ?? DEFAULT_SUBTITLE_STYLE;
 
@@ -645,34 +549,17 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       translationGrabberRef.current = null;
     };
   }, [translationGrabberRef]);
-  const telemetryRef = useRef(telemetry);
   const hasSignalRef = useRef(hasSignal);
-  const overlaysHiddenRef = useRef(overlaysHidden);
-  const activeSceneRef = useRef(activeScene);
   const effectiveFpsRef = useRef(effectiveFps);
   const deviceStatusRef = useRef(deviceStatus);
   const imageConfigRef = useRef(imageConfig);
   const frameGenConfigRef = useRef(frameGenConfig);
   const enhancementsRef = useRef(enhancements);
-  const activeBannerAlertRef = useRef(activeBannerAlert);
-
-  useEffect(() => {
-    overlaysRef.current = overlays;
-  }, [overlays]);
-
-  useEffect(() => {
-    telemetryRef.current = telemetry;
-  }, [telemetry]);
 
   useEffect(() => {
     hasSignalRef.current = hasSignal;
     onSignalChange?.(hasSignal);
   }, [hasSignal, onSignalChange]);
-
-  useEffect(() => {
-    overlaysHiddenRef.current = overlaysHidden;
-    activeSceneRef.current = activeScene;
-  }, [overlaysHidden]);
 
   useEffect(() => {
     effectiveFpsRef.current = effectiveFps;
@@ -693,10 +580,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   useEffect(() => {
     enhancementsRef.current = enhancements;
   }, [enhancements]);
-
-  useEffect(() => {
-    activeBannerAlertRef.current = activeBannerAlert;
-  }, [activeBannerAlert]);
 
   useEffect(() => {
     return () => {
@@ -806,113 +689,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     };
   }, [isFullscreen, isStudioTabActive, toggleFullscreen, wakeFullscreenHud]);
 
-  useEffect(() => {
-    if (!broadcastStreamGetterRef) return;
-    broadcastStreamGetterRef.current = (
-      targetFps: number,
-      targetWidth?: number,
-      targetHeight?: number
-    ) => {
-      const previewCanvas = canvasRef.current;
-      if (!previewCanvas) return null;
-      if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
-        void audioCtxRef.current.resume().catch(() => undefined);
-      }
-      const safeFps = Math.min(120, Math.max(15, Math.round(Number(targetFps) || 60)));
-      broadcastTargetFpsRef.current = safeFps;
-
-      // Usa canvas dedicado na resolução exata da live (ex: 1920x1080) em vez de
-      // sobrecarregar o MediaRecorder/FFmpeg com 2560x1440 de monitores QHD/4K.
-      const outW =
-        targetWidth && targetWidth >= 320
-          ? Math.floor(Math.min(3840, targetWidth) / 2) * 2
-          : Math.max(640, previewCanvas.width || 1280);
-      const outH =
-        targetHeight && targetHeight >= 240
-          ? Math.floor(Math.min(2160, targetHeight) / 2) * 2
-          : Math.max(360, previewCanvas.height || 720);
-
-      let captureCanvas: HTMLCanvasElement = previewCanvas;
-      if (typeof document !== 'undefined') {
-        const bCanvas = broadcastCanvasRef.current ?? document.createElement('canvas');
-        if (bCanvas.width !== outW || bCanvas.height !== outH) {
-          bCanvas.width = outW;
-          bCanvas.height = outH;
-        }
-        let bCtx: CanvasRenderingContext2D | null = null;
-        try {
-          bCtx = bCanvas.getContext('2d', { alpha: false, desynchronized: true });
-        } catch {
-          bCtx = bCanvas.getContext('2d');
-        }
-        if (bCtx && typeof bCanvas.captureStream === 'function') {
-          broadcastCanvasRef.current = bCanvas;
-          broadcastCtxRef.current = bCtx;
-          captureCanvas = bCanvas;
-        }
-      }
-
-      if (typeof captureCanvas.captureStream !== 'function') return null;
-      forceStandbyRedrawRef.current = true;
-      const vStream = captureCanvas.captureStream(safeFps);
-      const videoTrack = vStream.getVideoTracks()[0] ?? null;
-      broadcastVideoTrackRef.current = captureCanvas === broadcastCanvasRef.current ? videoTrack : null;
-      if (broadcastDrawCountRef) {
-        broadcastDrawCountRef.current = 0;
-      }
-      drawFrameRef.current?.(performance.now());
-
-      const tracks = [...vStream.getVideoTracks()];
-      liveMixRef.current?.stop();
-      liveMixRef.current = null;
-      const mix = createLiveAudioMix(() => {
-        const sources: LiveMixSource[] = [];
-        const captureTrack = broadcastDestStreamRef.current?.getAudioTracks()[0];
-        if (captureTrack) {
-          sources.push({ track: captureTrack, gain: 1, delaySec: zeroLatencyDelaySecRef.current });
-        }
-        // Tela e microfone só entram aqui quando ainda não passam pelo mixer da placa
-        const screenRouted =
-          Boolean(captureTrack) &&
-          screenAudioSourceRef.current?.context === audioCtxRef.current;
-        const screenTrack =
-          screenStreamRef.current?.getAudioTracks()[0] ??
-          (captureTrack ? undefined : fallbackAudioStreamRef.current?.getAudioTracks()[0]);
-        if (screenTrack && !screenRouted) sources.push({ track: screenTrack, gain: 1 });
-        const micTrack = micStreamRef.current?.getAudioTracks()[0];
-        if (micTrack && !(captureTrack && micGainNodeRef.current)) {
-          const mic = micConfigRef.current;
-          sources.push({
-            track: micTrack,
-            gain: mic.muted ? 0 : Math.min(1.5, Math.max(0, mic.gain / 100)),
-          });
-        }
-        return sources;
-      });
-      liveMixRef.current = mix;
-      if (mix) tracks.push(mix.track);
-
-      const result: BroadcastStream = new MediaStream(tracks);
-      if (captureCanvas === broadcastCanvasRef.current) {
-        result.broadcastCanvas = captureCanvas;
-        result.renderBroadcastFrame = () => {
-          const now = performance.now();
-          encoderDrawMsRef.current = now;
-          drawFrameRef.current?.(now, true);
-        };
-      }
-      result.releaseBroadcast = () => {
-        mix?.stop();
-        if (liveMixRef.current === mix) liveMixRef.current = null;
-      };
-      return result;
-    };
-    return () => {
-      broadcastStreamGetterRef.current = null;
-      broadcastVideoTrackRef.current = null;
-    };
-  }, [broadcastStreamGetterRef, broadcastDrawCountRef]);
-
   const stopMicPipeline = useCallback(() => {
     if (micStreamRef.current) {
       micStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -953,8 +729,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     hdmiAnalyserRef.current = null;
     destAudioStreamRef.current = null;
     fallbackAudioStreamRef.current = null;
-    broadcastDestStreamRef.current = null;
-    broadcastAudioDestRef.current = null;
+    recordDestStreamRef.current = null;
+    recordAudioDestRef.current = null;
     if (monitorAudioRef.current) {
       monitorAudioRef.current.srcObject = null;
     }
@@ -1057,19 +833,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     },
     [onVideoDevicesDetected]
   );
-
-  // Atualiza automaticamente a lista quando uma placa USB/HDMI é conectada ou desconectada
-  useEffect(() => {
-    const mediaDevices = navigator.mediaDevices;
-    if (!mediaDevices?.addEventListener) return;
-    const handleDeviceChange = () => {
-      void scanCaptureDevices({ unlockLabels: false });
-    };
-    mediaDevices.addEventListener('devicechange', handleDeviceChange);
-    return () => {
-      mediaDevices.removeEventListener('devicechange', handleDeviceChange);
-    };
-  }, [scanCaptureDevices]);
 
   // Captura dedicada da faixa de áudio UAC 48kHz apenas da placa de captura (bloqueia loopback do PC)
   const startUsbAudioCapture = useCallback(
@@ -1223,9 +986,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
         const gain = ctx.createGain();
         const dest = ctx.createMediaStreamDestination();
-        const broadcastDest = ctx.createMediaStreamDestination();
-        const captureBroadcastGain = ctx.createGain();
-        captureBroadcastGain.gain.value = 1;
+        const recordDest = ctx.createMediaStreamDestination();
+        const captureRecordGain = ctx.createGain();
+        captureRecordGain.gain.value = 1;
 
         // Preserva canais Surround discretos (5.1 / 7.1) na gravação quando a placa suporta
         const activeMultich = Math.min(
@@ -1233,12 +996,12 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           Math.max(2, detectedCaps.activeChannels)
         );
         if (activeMultich > 2) {
-          captureBroadcastGain.channelCount = activeMultich;
-          captureBroadcastGain.channelCountMode = 'explicit';
-          captureBroadcastGain.channelInterpretation = 'discrete';
-          broadcastDest.channelCount = activeMultich;
-          broadcastDest.channelCountMode = 'explicit';
-          broadcastDest.channelInterpretation = 'discrete';
+          captureRecordGain.channelCount = activeMultich;
+          captureRecordGain.channelCountMode = 'explicit';
+          captureRecordGain.channelInterpretation = 'discrete';
+          recordDest.channelCount = activeMultich;
+          recordDest.channelCountMode = 'explicit';
+          recordDest.channelInterpretation = 'discrete';
         }
         if (audioQuality.headphoneDownmixStereo) {
           dest.channelCount = 2;
@@ -1261,8 +1024,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           source.connect(hdmiAnalyser);
           source.connect(gain);
           gain.connect(dest);
-          source.connect(captureBroadcastGain);
-          captureBroadcastGain.connect(broadcastDest);
+          source.connect(captureRecordGain);
+          captureRecordGain.connect(recordDest);
         } else {
           delay = ctx.createDelay(1.0);
           if (activeMultich > 2) {
@@ -1291,8 +1054,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           limiter.connect(hdmiAnalyser);
           limiter.connect(gain);
           gain.connect(dest);
-          limiter.connect(captureBroadcastGain);
-          captureBroadcastGain.connect(broadcastDest);
+          limiter.connect(captureRecordGain);
+          captureRecordGain.connect(recordDest);
         }
 
         audioCtxRef.current = ctx;
@@ -1301,8 +1064,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         hdmiLimiterNodeRef.current = limiter;
         hdmiAnalyserRef.current = hdmiAnalyser;
         destAudioStreamRef.current = dest.stream;
-        broadcastDestStreamRef.current = broadcastDest.stream;
-        broadcastAudioDestRef.current = broadcastDest;
+        recordDestStreamRef.current = recordDest.stream;
+        recordAudioDestRef.current = recordDest;
 
         if (monitorAudioRef.current) {
           monitorAudioRef.current.srcObject = dest.stream;
@@ -1349,7 +1112,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     ]
   );
 
-  // Mixa entrada de microfone opcional apenas no fluxo de Saída 2 / Live / Gravação (sem eco no fone)
+  // Mixa entrada de microfone opcional apenas na gravação (sem eco no fone)
   useEffect(() => {
     if (!micConfig.enabled || !navigator.mediaDevices?.getUserMedia) {
       stopMicPipeline();
@@ -1403,8 +1166,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           micSource.connect(micGain);
           micGain.connect(micLimiter);
           micLimiter.connect(micAnalyser);
-          if (broadcastAudioDestRef.current) {
-            micLimiter.connect(broadcastAudioDestRef.current);
+          if (recordAudioDestRef.current) {
+            micLimiter.connect(recordAudioDestRef.current);
           }
           micGainNodeRef.current = micGain;
           micLimiterNodeRef.current = micLimiter;
@@ -1667,10 +1430,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     ]
   );
 
+  const autoConnectAllowedRef = useRef(true);
+  const autoConnectBusyRef = useRef(false);
+
   // Reinicia completamente o stream UVC/UAC para recuperar imagem travada ou tela preta
   const forceReconnectCapture = useCallback(async () => {
     if (isReconnecting) return;
     setIsReconnecting(true);
+    autoConnectAllowedRef.current = true;
+    autoConnectBusyRef.current = true;
     const previousLabel =
       devicesRef.current.find((d) => d.deviceId === selectedDeviceIdRef.current)
         ?.label || '';
@@ -1691,198 +1459,81 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         showToast('Sem sinal da placa — verifique o cabo USB/HDMI.');
       }
     } finally {
+      autoConnectBusyRef.current = false;
       setIsReconnecting(false);
     }
   }, [isReconnecting, showToast, stopPhysicalStream, scanCaptureDevices, startPhysicalCapture]);
 
-  const stopScreenShare = useCallback(
-    (notifyStatus?: string | null) => {
-      if (screenAudioSourceRef.current) {
-        try {
-          screenAudioSourceRef.current.disconnect();
-        } catch {
-          // ignore
-        }
-        screenAudioSourceRef.current = null;
-      }
-      if (screenStreamRef.current) {
-        screenStreamRef.current.getTracks().forEach((t) => {
-          t.onended = null;
-          t.stop();
-        });
-        screenStreamRef.current = null;
-      }
-      if (screenVideoRef.current) {
-        screenVideoRef.current.srcObject = null;
-      }
-      const wasActive = screenShareActiveRef.current;
-      screenShareActiveRef.current = false;
-      forceStandbyRedrawRef.current = true;
-      onScreenShareChange?.({
-        active: false,
-        sourceLabel: null,
-        status: notifyStatus !== undefined ? notifyStatus : null,
-      });
-      if (wasActive && !notifyStatus) {
-        showToast('Compartilhamento de tela encerrado.');
-      }
-    },
-    [onScreenShareChange, showToast]
-  );
+  // Alterna a conexão pelo botão, atalho ou barra da tela cheia. Desconectar à mão desliga a
+  // conexão automática até a próxima conexão manual.
+  const toggleCaptureConnection = useCallback(() => {
+    if (hasSignal) {
+      autoConnectAllowedRef.current = false;
+      stopPhysicalStream();
+    } else {
+      autoConnectAllowedRef.current = true;
+      void startPhysicalCapture(selectedDeviceId || undefined);
+    }
+  }, [hasSignal, stopPhysicalStream, startPhysicalCapture, selectedDeviceId]);
 
-  const startScreenShare = useCallback(
-    async (options?: {
-      displaySurface?: ScreenShareDisplaySurface;
-      includeAudio?: boolean;
-    }): Promise<boolean> => {
-      const surface: ScreenShareDisplaySurface =
-        options?.displaySurface ?? screenShareState?.displaySurface ?? 'window';
-      const includeAudio =
-        options?.includeAudio ?? screenShareState?.includeAudio ?? true;
-
-      if (!navigator.mediaDevices?.getDisplayMedia) {
-        onScreenShareChange?.({
-          active: false,
-          sourceLabel: null,
-          status:
-            'Compartilhamento de tela não suportado neste navegador. Use Chrome, Edge ou o app Desktop.',
-        });
-        return false;
-      }
-
+  // Conexão automática: quando uma placa de captura é identificada (ao abrir o app ou ao plugá-la),
+  // o app conecta sozinho e mostra o vídeo. Só tenta uma vez por evento, sem laços de reconexão.
+  const autoConnectCaptureCard = useCallback(
+    async (deviceId: string) => {
+      if (!deviceId || !autoConnectAllowedRef.current || autoConnectBusyRef.current) return;
+      if (hasSignalRef.current) return;
+      const device = devicesRef.current.find((d) => d.deviceId === deviceId);
+      if (!device || !isCaptureVideoDevice(device.label)) return;
+      autoConnectBusyRef.current = true;
       try {
-        const constraints = buildScreenShareConstraints(
-          surface,
-          includeAudio,
-          effectiveFps
-        );
-        const displayStream = await navigator.mediaDevices.getDisplayMedia(constraints);
-
-        // Encerra compartilhamento anterior antes de ativar o novo
-        if (screenAudioSourceRef.current) {
-          try {
-            screenAudioSourceRef.current.disconnect();
-          } catch {
-            // ignore
-          }
-          screenAudioSourceRef.current = null;
-        }
-        if (screenStreamRef.current) {
-          screenStreamRef.current.getTracks().forEach((t) => {
-            t.onended = null;
-            t.stop();
-          });
-        }
-
-        screenStreamRef.current = displayStream;
-        const videoTrack = displayStream.getVideoTracks()[0];
-        const trackSettings = videoTrack?.getSettings?.() as
-          | { displaySurface?: string }
-          | undefined;
-        const resolvedSurface =
-          trackSettings?.displaySurface === 'monitor' ||
-          trackSettings?.displaySurface === 'window' ||
-          trackSettings?.displaySurface === 'browser'
-            ? trackSettings.displaySurface
-            : surface;
-        const sourceLabel = formatScreenShareSourceLabel(
-          resolvedSurface,
-          videoTrack?.label
-        );
-
-        if (videoTrack) {
-          videoTrack.onended = () => {
-            if (screenStreamRef.current === displayStream) {
-              stopScreenShare('Compartilhamento encerrado pelo sistema.');
-            }
-          };
-        }
-
-        if (screenVideoRef.current) {
-          screenVideoRef.current.srcObject = displayStream;
-          screenVideoRef.current.muted = true;
-          await screenVideoRef.current.play().catch(() => undefined);
-        }
-
-        // Roteia áudio da janela/tela para a mixagem de live/gravação quando disponível
-        const audioTrack = displayStream.getAudioTracks()[0];
-        if (audioTrack && audioCtxRef.current && broadcastAudioDestRef.current) {
-          try {
-            const screenAudioOnly = new MediaStream([audioTrack]);
-            const src = audioCtxRef.current.createMediaStreamSource(screenAudioOnly);
-            src.connect(broadcastAudioDestRef.current);
-            screenAudioSourceRef.current = src;
-          } catch {
-            // Prossegue com vídeo mesmo sem áudio da tela
-          }
-        }
-
-        screenShareActiveRef.current = true;
-        forceStandbyRedrawRef.current = true;
-        onScreenShareChange?.({
-          active: true,
-          displaySurface: resolvedSurface,
-          includeAudio,
-          sourceLabel,
-          status: `Compartilhando ao vivo: ${sourceLabel}`,
-        });
-        showToast(`Tela compartilhada: ${sourceLabel}`);
-        return true;
-      } catch (err) {
-        const errName = err instanceof DOMException ? err.name : '';
-        const statusMsg =
-          errName === 'NotAllowedError'
-            ? 'Seleção de tela cancelada ou permissão negada.'
-            : 'Não foi possível iniciar o compartilhamento de tela neste ambiente.';
-        onScreenShareChange?.({
-          status: statusMsg,
-        });
-        return false;
+        const result = await startPhysicalCapture(deviceId);
+        if (result.connected) showToast(`Placa conectada: ${result.label}`);
+      } finally {
+        autoConnectBusyRef.current = false;
       }
     },
-    [
-      screenShareState?.displaySurface,
-      screenShareState?.includeAudio,
-      effectiveFps,
-      onScreenShareChange,
-      stopScreenShare,
-      showToast,
-    ]
+    [startPhysicalCapture, showToast]
   );
 
-  // Ao abrir o app, apenas lista as placas disponíveis e mantém o logo do CapiView até clicar em "Conectar Placa"
+  // Atualiza a lista quando uma placa USB/HDMI é plugada ou removida e conecta sozinho se for uma placa de captura
+  useEffect(() => {
+    const mediaDevices = navigator.mediaDevices;
+    if (!mediaDevices?.addEventListener) return;
+    const handleDeviceChange = () => {
+      void scanCaptureDevices({ unlockLabels: false }).then((id) => {
+        if (id) void autoConnectCaptureCard(id);
+      });
+    };
+    mediaDevices.addEventListener('devicechange', handleDeviceChange);
+    return () => {
+      mediaDevices.removeEventListener('devicechange', handleDeviceChange);
+    };
+  }, [scanCaptureDevices, autoConnectCaptureCard]);
+
+  // Ao abrir o app, lista as placas e conecta sozinho se houver uma placa de captura
   const initializedRef = useRef(false);
   const stopPhysicalStreamRef = useRef(stopPhysicalStream);
-  const stopScreenShareRef = useRef(stopScreenShare);
   useEffect(() => {
     stopPhysicalStreamRef.current = stopPhysicalStream;
   }, [stopPhysicalStream]);
-  useEffect(() => {
-    stopScreenShareRef.current = stopScreenShare;
-  }, [stopScreenShare]);
 
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
-    void scanCaptureDevices({ unlockLabels: false });
-  }, [scanCaptureDevices]);
+    void scanCaptureDevices({ unlockLabels: false }).then((id) => {
+      if (id) void autoConnectCaptureCard(id);
+    });
+  }, [scanCaptureDevices, autoConnectCaptureCard]);
 
   useEffect(() => {
     return () => {
       stopPhysicalStreamRef.current();
-      stopScreenShareRef.current(null);
     };
   }, []);
 
-  // Garante retomada do vídeo de compartilhamento/facecam ao voltar para a aba Captura USB
+  // Garante retomada do vídeo da facecam ao voltar para a aba Captura USB
   useEffect(() => {
     if (!isStudioTabActive) return;
-    if (screenShareActiveRef.current && screenVideoRef.current?.srcObject) {
-      if (screenVideoRef.current.paused) {
-        screenVideoRef.current.play().catch(() => undefined);
-      }
-      forceStandbyRedrawRef.current = true;
-    }
     if (facecamActiveRef.current && facecamVideoRef.current?.srcObject) {
       if (facecamVideoRef.current.paused) {
         facecamVideoRef.current.play().catch(() => undefined);
@@ -1915,7 +1566,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     }
   }, [audioQuality.zeroLatencyMode, hasSignal, selectedAudioInputId, startUsbAudioCapture]);
 
-  // Loop de renderização da captura USB + sobreposições opcionais + HDR P3
+  // Loop de renderização da captura USB + legendas da tradução + HDR P3
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1942,110 +1593,44 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
     let rafId = 0;
 
-    const drawFrame = (timeMs: number, fromEncoder = false) => {
-      // Evita dois relógios desenhando fora de fase (causa engasgos na live)
-      if (!fromEncoder && timeMs - encoderDrawMsRef.current < 250) return;
-
-      const hasActiveBroadcastCanvas = Boolean(
-        broadcastCanvasRef.current &&
-          broadcastCtxRef.current &&
-          broadcastVideoTrackRef.current &&
-          broadcastVideoTrackRef.current.readyState === 'live'
-      );
-      const streamingNow = isStreamingLiveRef.current || hasActiveBroadcastCanvas;
-
-      // Quando em segundo plano/aba Streamer durante live, limita ao FPS da live para evitar
-      // desperdício de 144/165Hz num stream de 60fps.
-      if (!fromEncoder && streamingNow && !isStudioTabActiveRef.current) {
-        const minBroadcastGap = Math.max(7, 1000 / Math.max(30, broadcastTargetFpsRef.current) - 1.5);
-        if (timeMs - lastDrawMsRef.current < minBroadcastGap) {
-          return;
-        }
-      }
-
-      const isLiveScreen = Boolean(
-        screenShareActiveRef.current &&
-          screenVideoRef.current &&
-          screenVideoRef.current.readyState >= 2
-      );
+    const drawFrame = (timeMs: number) => {
       const isLiveVideo =
         hasSignalRef.current && videoRef.current && videoRef.current.readyState >= 2;
 
-      if (!isLiveScreen && !isLiveVideo) {
-        if (
-          (!isStudioTabActiveRef.current || document.hidden) &&
-          !isRecordingRef.current &&
-          !streamingNow
-        ) {
+      if (!isLiveVideo) {
+        if ((!isStudioTabActiveRef.current || document.hidden) && !isRecordingRef.current) {
           return;
         }
-        const standbyIntervalMs = draggingIdRef.current || streamingNow ? 33 : 1000;
-        if (!forceStandbyRedrawRef.current && timeMs - lastDrawMsRef.current < standbyIntervalMs) {
+        if (!forceStandbyRedrawRef.current && timeMs - lastDrawMsRef.current < 1000) {
           return;
         }
         forceStandbyRedrawRef.current = false;
       }
       lastDrawMsRef.current = timeMs;
 
-      const activeCanvas =
-        hasActiveBroadcastCanvas && broadcastCanvasRef.current
-          ? broadcastCanvasRef.current
-          : canvas;
-      const activeCtx =
-        hasActiveBroadcastCanvas && broadcastCtxRef.current ? broadcastCtxRef.current : ctx;
-
-      const w = activeCanvas.width;
-      const h = activeCanvas.height;
+      const w = canvas.width;
+      const h = canvas.height;
       const scaleX = w / 1280;
       const scaleY = h / 720;
 
-      activeCtx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-      if (isLiveScreen && screenVideoRef.current) {
-        const sVid = screenVideoRef.current;
-        if (sVid.paused && sVid.srcObject) {
-          sVid.play().catch(() => undefined);
-        }
-        activeCtx.imageSmoothingEnabled = true;
-        activeCtx.imageSmoothingQuality = streamingNow ? 'high' : 'medium';
-        if ('filter' in activeCtx) {
-          activeCtx.filter = 'none';
-        }
-        const srcW = sVid.videoWidth || w;
-        const srcH = sVid.videoHeight || h;
-        const drawRect = computeScreenShareDrawRect(w, h, srcW, srcH);
-        const fillsEntireCanvas =
-          drawRect.dx <= 0 && drawRect.dy <= 0 && drawRect.dw >= w && drawRect.dh >= h;
-        if (!fillsEntireCanvas) {
-          activeCtx.fillStyle = '#06080D';
-          activeCtx.fillRect(0, 0, w, h);
-        }
-        if (sVid.videoWidth > 0 && sVid.videoHeight > 0) {
-          activeCtx.drawImage(sVid, drawRect.dx, drawRect.dy, drawRect.dw, drawRect.dh);
-        }
-        activeCtx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
-      } else if (isLiveVideo && videoRef.current) {
+      if (isLiveVideo && videoRef.current) {
         const vid = videoRef.current;
         const fg = frameGenConfigRef.current;
         const enh = enhancementsRef.current;
-        activeCtx.imageSmoothingEnabled = true;
-        activeCtx.imageSmoothingQuality = streamingNow ? 'high' : 'medium';
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = isRecordingRef.current ? 'high' : 'medium';
 
-        // Durante live em modo baixa latência, ignora apenas o filtro SVG pesado (<feConvolveMatrix>)
-        // mantendo brilho/contraste/saturação acelerados por GPU para cravar 60fps estáveis.
-        const rawFilter = combinedCanvasFilterRef.current;
-        const combinedFilter =
-          streamingNow && enh.lowLatencyMode && rawFilter.includes('url(#capiview-sharpen)')
-            ? rawFilter.replace(/\s*url\(#capiview-sharpen\)/g, '').trim() || 'none'
-            : rawFilter;
+        const combinedFilter = combinedCanvasFilterRef.current;
 
-        activeCtx.save();
+        ctx.save();
         if (enh.mirrorHorizontal) {
-          activeCtx.translate(w, 0);
-          activeCtx.scale(-1, 1);
+          ctx.translate(w, 0);
+          ctx.scale(-1, 1);
         }
-        if ('filter' in activeCtx) {
-          activeCtx.filter = combinedFilter;
+        if ('filter' in ctx) {
+          ctx.filter = combinedFilter;
         }
 
         if (vid.currentTime !== sourceCountLastTimeRef.current) {
@@ -2058,7 +1643,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
         if (fg.enabled) {
           frameGenRendererRef.current.draw(
-            activeCtx,
+            ctx,
             vid,
             cropRect,
             w,
@@ -2068,7 +1653,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             effectiveFpsRef.current
           );
         } else {
-          activeCtx.drawImage(
+          ctx.drawImage(
             vid,
             cropRect.sx,
             cropRect.sy,
@@ -2081,52 +1666,52 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           );
         }
 
-        if ('filter' in activeCtx) {
-          activeCtx.filter = 'none';
+        if ('filter' in ctx) {
+          ctx.filter = 'none';
         }
-        activeCtx.restore();
-        activeCtx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+        ctx.restore();
+        ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
       } else {
-        if ('filter' in activeCtx) {
-          activeCtx.filter = 'none';
+        if ('filter' in ctx) {
+          ctx.filter = 'none';
         }
-        const grad = activeCtx.createLinearGradient(0, 0, w, h);
+        const grad = ctx.createLinearGradient(0, 0, w, h);
         grad.addColorStop(0, '#090D14');
         grad.addColorStop(1, '#06080D');
-        activeCtx.fillStyle = grad;
-        activeCtx.fillRect(0, 0, w, h);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
 
-        activeCtx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+        ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
 
         const lw = 1280;
         const lh = 720;
 
-        activeCtx.strokeStyle = 'rgba(245, 158, 11, 0.035)';
-        activeCtx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.035)';
+        ctx.lineWidth = 1;
         const step = 64;
-        activeCtx.beginPath();
+        ctx.beginPath();
         for (let x = step; x < lw; x += step) {
-          activeCtx.moveTo(x, 0);
-          activeCtx.lineTo(x, lh);
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, lh);
         }
         for (let y = step; y < lh; y += step) {
-          activeCtx.moveTo(0, y);
-          activeCtx.lineTo(lw, y);
+          ctx.moveTo(0, y);
+          ctx.lineTo(lw, y);
         }
-        activeCtx.stroke();
+        ctx.stroke();
 
         // Mascote Capivara CapiView no centro do palco em standby (recorte limpo sem botões inferiores)
         const capyImg = capyLogoImgRef.current;
         if (capyImg && capyImg.complete && capyImg.naturalWidth > 0) {
-          activeCtx.save();
-          activeCtx.globalCompositeOperation = 'lighten';
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighten';
           const sx = Math.round(capyImg.naturalWidth * 0.24);
           const sy = Math.round(capyImg.naturalHeight * 0.06);
           const sw = Math.round(capyImg.naturalWidth * 0.52);
           const sh = Math.round(capyImg.naturalHeight * 0.55);
           const drawH = 152;
           const drawW = Math.round((sw / sh) * drawH);
-          activeCtx.drawImage(
+          ctx.drawImage(
             capyImg,
             sx,
             sy,
@@ -2137,51 +1722,51 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             drawW,
             drawH
           );
-          activeCtx.restore();
+          ctx.restore();
         }
 
         // Logotipo vetorial nítido CAPIVIEW (CAPI branco + VIEW âmbar-dourado)
-        activeCtx.textBaseline = 'middle';
-        activeCtx.font = '800 30px "Plus Jakarta Sans", sans-serif';
-        const capiW = activeCtx.measureText('CAPI').width;
-        const viewW = activeCtx.measureText('VIEW').width;
+        ctx.textBaseline = 'middle';
+        ctx.font = '800 30px "Plus Jakarta Sans", sans-serif';
+        const capiW = ctx.measureText('CAPI').width;
+        const viewW = ctx.measureText('VIEW').width;
         const totalWordW = capiW + viewW;
         const startX = (lw - totalWordW) / 2;
 
-        activeCtx.textAlign = 'left';
-        activeCtx.fillStyle = '#F8FAFC';
-        activeCtx.fillText('CAPI', startX, lh / 2 - 2);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillText('CAPI', startX, lh / 2 - 2);
 
-        const viewGrad = activeCtx.createLinearGradient(startX + capiW, 0, startX + totalWordW, 0);
+        const viewGrad = ctx.createLinearGradient(startX + capiW, 0, startX + totalWordW, 0);
         viewGrad.addColorStop(0, '#FDE047');
         viewGrad.addColorStop(0.55, '#F59E0B');
         viewGrad.addColorStop(1, '#F97316');
-        activeCtx.fillStyle = viewGrad;
-        activeCtx.fillText('VIEW', startX + capiW, lh / 2 - 2);
+        ctx.fillStyle = viewGrad;
+        ctx.fillText('VIEW', startX + capiW, lh / 2 - 2);
 
         // Tagline do emblema: CAPTURE · RECORD · STREAM
-        activeCtx.textAlign = 'center';
-        activeCtx.fillStyle = 'rgba(203, 213, 225, 0.82)';
-        activeCtx.font = '600 11px "Plus Jakarta Sans", sans-serif';
-        activeCtx.fillText('C A P T U R E   •   R E C O R D   •   S T R E A M', lw / 2, lh / 2 + 23);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(203, 213, 225, 0.82)';
+        ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('C A P T U R E   •   R E C O R D   •   S T R E A M', lw / 2, lh / 2 + 23);
 
         // Arco/filete sutil verde-esmeralda para âmbar (assinatura CapiView)
-        const accentGrad = activeCtx.createLinearGradient(lw / 2 - 84, 0, lw / 2 + 84, 0);
+        const accentGrad = ctx.createLinearGradient(lw / 2 - 84, 0, lw / 2 + 84, 0);
         accentGrad.addColorStop(0, 'rgba(34, 197, 94, 0)');
         accentGrad.addColorStop(0.32, '#22C55E');
         accentGrad.addColorStop(0.68, '#FACC15');
         accentGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
-        activeCtx.strokeStyle = accentGrad;
-        activeCtx.lineWidth = 2.5;
-        activeCtx.lineCap = 'round';
-        activeCtx.beginPath();
-        activeCtx.moveTo(lw / 2 - 84, lh / 2 + 40);
-        activeCtx.quadraticCurveTo(lw / 2, lh / 2 + 33, lw / 2 + 84, lh / 2 + 40);
-        activeCtx.stroke();
+        ctx.strokeStyle = accentGrad;
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(lw / 2 - 84, lh / 2 + 40);
+        ctx.quadraticCurveTo(lw / 2, lh / 2 + 33, lw / 2 + 84, lh / 2 + 40);
+        ctx.stroke();
 
-        activeCtx.fillStyle = 'rgba(161, 161, 170, 0.88)';
-        activeCtx.font = '400 14px "DM Sans", sans-serif';
-        activeCtx.fillText(
+        ctx.fillStyle = 'rgba(161, 161, 170, 0.88)';
+        ctx.font = '400 14px "DM Sans", sans-serif';
+        ctx.fillText(
           deviceStatusRef.current ??
             'Conecte a placa de captura via USB/HDMI e clique em "Conectar Placa" acima.',
           lw / 2,
@@ -2194,84 +1779,20 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         const activeFilterLabel =
           FILTER_PRESETS.find((p) => p.id === enhancementsRef.current.filterPreset)?.label ??
           'VANILLA';
-        activeCtx.fillStyle = 'rgba(34, 211, 238, 0.88)';
-        activeCtx.font = '500 12px "JetBrains Mono", monospace';
-        activeCtx.fillText(
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.88)';
+        ctx.font = '500 12px "JetBrains Mono", monospace';
+        ctx.fillText(
           `Filtro: ${activeFilterLabel} · Cor: ${activePresetLabel} · Nitidez ${enhancementsRef.current.sharpness}%`,
           lw / 2,
           lh / 2 + 92
         );
-        activeCtx.textAlign = 'left';
+        ctx.textAlign = 'left';
       }
 
-      if (activeSceneRef.current === 'brb') {
-        activeCtx.save();
-        activeCtx.setTransform(1, 0, 0, 1, 0, 0);
-        activeCtx.filter = 'none';
-        const cw = activeCtx.canvas.width;
-        const ch = activeCtx.canvas.height;
-        const bg = activeCtx.createLinearGradient(0, 0, cw, ch);
-        bg.addColorStop(0, '#0B1220');
-        bg.addColorStop(1, '#05070C');
-        activeCtx.fillStyle = bg;
-        activeCtx.fillRect(0, 0, cw, ch);
-        activeCtx.fillStyle = '#F4F4F5';
-        activeCtx.textAlign = 'center';
-        activeCtx.textBaseline = 'middle';
-        activeCtx.font = `700 ${Math.round(ch * 0.1)}px system-ui, sans-serif`;
-        activeCtx.fillText('Volto já', cw / 2, ch / 2);
-        activeCtx.fillStyle = '#A1A1AA';
-        activeCtx.font = `400 ${Math.round(ch * 0.035)}px system-ui, sans-serif`;
-        activeCtx.fillText('Já já a transmissão continua', cw / 2, ch / 2 + ch * 0.09);
-        activeCtx.restore();
-        activeCtx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
-      }
-
-      if (!overlaysHiddenRef.current) {
-        const visibleOverlays =
-          hasActiveBroadcastCanvas && !includeOverlaysInLiveRef.current ? [] : overlaysRef.current;
-        for (const ov of visibleOverlays) {
-          if (!ov.visible || !ov.text.trim()) continue;
-          const resolved = resolveOverlayTokens(ov.text, telemetryRef.current);
-          const fontStr = `600 ${ov.fontSize}px "${ov.fontFamily}", sans-serif`;
-          activeCtx.font = fontStr;
-          activeCtx.textBaseline = 'top';
-
-          const metrics = activeCtx.measureText(resolved);
-          const padX = 16;
-          const padY = 10;
-          const boxW = metrics.width + padX * 2;
-          const boxH = ov.fontSize + padY * 2;
-
-          const x = (ov.xPercent / 100) * 1280;
-          const y = (ov.yPercent / 100) * 720;
-
-          activeCtx.save();
-          activeCtx.globalAlpha = ov.bgOpacity;
-          activeCtx.fillStyle = ov.bgColor;
-          activeCtx.beginPath();
-          activeCtx.roundRect(x, y, boxW, boxH, 8);
-          activeCtx.fill();
-          activeCtx.restore();
-
-          activeCtx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-          activeCtx.lineWidth = 1;
-          activeCtx.beginPath();
-          activeCtx.roundRect(x, y, boxW, boxH, 8);
-          activeCtx.stroke();
-
-          activeCtx.fillStyle = ov.textColor;
-          activeCtx.fillText(resolved, x + padX, y + padY);
-        }
-      }
-
-      // Tradução do texto do jogo (OCR + tradução offline); só vai para a live se a opção estiver ligada
-      const translationToDraw =
-        hasActiveBroadcastCanvas && !includeTranslationInLiveRef.current
-          ? []
-          : translationBoxesRef.current;
+      // Tradução do texto do jogo      // Tradução do texto do jogo (OCR + tradução offline)
+      const translationToDraw = translationBoxesRef.current;
       if (translationToDraw.length > 0) {
-        drawTranslationBoxes(activeCtx, translationToDraw, translationStyleRef.current);
+        drawTranslationBoxes(ctx, translationToDraw, translationStyleRef.current);
       }
 
       // Picture-in-Picture da Facecam (com cantos arredondados, espelho e borda)
@@ -2323,109 +1844,44 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               offCtx.globalCompositeOperation = 'source-over';
             }
 
-            activeCtx.drawImage(camOff, camRect.x, camRect.y, camRect.width, camRect.height);
+            ctx.drawImage(camOff, camRect.x, camRect.y, camRect.width, camRect.height);
           }
         } else {
-          activeCtx.save();
-          activeCtx.fillStyle = 'rgba(13, 18, 27, 0.92)';
-          activeCtx.beginPath();
-          activeCtx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
-          activeCtx.fill();
-          activeCtx.fillStyle = '#F59E0B';
-          activeCtx.font = '600 13px "Plus Jakarta Sans", sans-serif';
-          activeCtx.textAlign = 'center';
-          activeCtx.textBaseline = 'middle';
-          activeCtx.fillText(
+          ctx.save();
+          ctx.fillStyle = 'rgba(13, 18, 27, 0.92)';
+          ctx.beginPath();
+          ctx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
+          ctx.fill();
+          ctx.fillStyle = '#F59E0B';
+          ctx.font = '600 13px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(
             'FACECAM PiP',
             camRect.x + camRect.width / 2,
             camRect.y + camRect.height / 2 - 9
           );
-          activeCtx.fillStyle = '#94A3B8';
-          activeCtx.font = '500 11px "JetBrains Mono", monospace';
-          activeCtx.fillText(
+          ctx.fillStyle = '#94A3B8';
+          ctx.font = '500 11px "JetBrains Mono", monospace';
+          ctx.fillText(
             'Aguardando câmera',
             camRect.x + camRect.width / 2,
             camRect.y + camRect.height / 2 + 10
           );
-          activeCtx.restore();
+          ctx.restore();
         }
 
-        activeCtx.save();
-        activeCtx.beginPath();
-        activeCtx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
-        activeCtx.strokeStyle = camCfg.borderColor || '#F59E0B';
-        activeCtx.lineWidth = 2.5;
-        activeCtx.stroke();
-        activeCtx.restore();
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
+        ctx.strokeStyle = camCfg.borderColor || '#F59E0B';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.restore();
       }
 
-      const banner = activeBannerAlertRef.current;
-      if (banner && Date.now() < banner.expiresAtMs) {
-        const badgeLabel =
-          banner.type === 'donation'
-            ? 'DOAÇÃO'
-            : banner.type === 'sub'
-            ? 'NOVO SUB'
-            : banner.type === 'chat'
-            ? 'CHAT'
-            : 'FOLLOW';
-        const accentColor =
-          banner.type === 'donation'
-            ? '#10B981'
-            : banner.type === 'sub'
-            ? '#F59E0B'
-            : banner.type === 'chat'
-            ? '#38BDF8'
-            : '#F43F5E';
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-        activeCtx.font = '600 18px "Plus Jakarta Sans", sans-serif';
-        const textWidth = activeCtx.measureText(banner.text).width;
-        const boxW = Math.min(920, textWidth + 168);
-        const boxH = 52;
-        const bx = (1280 - boxW) / 2;
-        const by = 28;
-
-        activeCtx.save();
-        activeCtx.fillStyle = 'rgba(12, 15, 22, 0.92)';
-        activeCtx.beginPath();
-        activeCtx.roundRect(bx, by, boxW, boxH, 12);
-        activeCtx.fill();
-        activeCtx.strokeStyle = accentColor;
-        activeCtx.lineWidth = 2;
-        activeCtx.stroke();
-
-        activeCtx.fillStyle = accentColor;
-        activeCtx.beginPath();
-        activeCtx.roundRect(bx + 12, by + 12, 94, 28, 6);
-        activeCtx.fill();
-
-        activeCtx.fillStyle = '#09090B';
-        activeCtx.font = '700 11px "JetBrains Mono", monospace';
-        activeCtx.textAlign = 'center';
-        activeCtx.textBaseline = 'middle';
-        activeCtx.fillText(badgeLabel, bx + 59, by + 26);
-
-        activeCtx.fillStyle = '#F4F4F5';
-        activeCtx.font = '600 17px "Plus Jakarta Sans", sans-serif';
-        activeCtx.textAlign = 'left';
-        activeCtx.fillText(banner.text, bx + 120, by + 27, boxW - 138);
-        activeCtx.restore();
-      }
-
-      activeCtx.setTransform(1, 0, 0, 1, 0, 0);
-
-      if (hasActiveBroadcastCanvas && broadcastCanvasRef.current) {
-        if (broadcastDrawCountRef) {
-          broadcastDrawCountRef.current += 1;
-        }
-        // Só espelha no canvas de preview se a aba Studio estiver visível na tela (economiza 100% em jogos/aba Streamer)
-        if (isStudioTabActiveRef.current && !document.hidden) {
-          ctx.setTransform(1, 0, 0, 1, 0, 0);
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = 'medium';
-          ctx.drawImage(broadcastCanvasRef.current, 0, 0, canvas.width, canvas.height);
-        }
-      }
     };
 
     drawFrameRef.current = drawFrame;
@@ -2447,14 +1903,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     canvasDims.height,
     hdrEnabled,
     hdrSupport.supported,
-    broadcastDrawCountRef,
   ]);
 
   // Clock Web Worker sem throttling para manter 60 fps constantes mesmo quando o CapiView
-  // fica atrás de um jogo em tela cheia ou na aba Modo Streamer durante live/gravação.
+  // fica atrás de um jogo em tela cheia durante a gravação.
   useEffect(() => {
-    if (!isStreamingLive && !isRecording) return;
-    const targetFps = Math.min(120, Math.max(30, broadcastTargetFpsRef.current || effectiveFpsRef.current || 60));
+    if (!isRecording) return;
+    const targetFps = Math.min(120, Math.max(30, effectiveFpsRef.current || 60));
     const intervalMs = Math.max(8, Math.floor(1000 / targetFps));
     const minGapMs = Math.max(7, 1000 / targetFps - 2);
 
@@ -2507,7 +1962,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         window.clearInterval(fallbackTimer);
       }
     };
-  }, [isStreamingLive, isRecording]);
+  }, [isRecording]);
 
   const recordedUrlRef = useRef<string | null>(null);
 
@@ -2527,7 +1982,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       const videoStream = canvas.captureStream(effectiveFps);
       const combinedTracks = [...videoStream.getVideoTracks()];
       const audioTracks =
-        broadcastDestStreamRef.current?.getAudioTracks() ??
+        recordDestStreamRef.current?.getAudioTracks() ??
         destAudioStreamRef.current?.getAudioTracks() ??
         [];
       if (audioTracks.length > 0) {
@@ -2625,7 +2080,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       const videoStream = canvas.captureStream(Math.min(60, effectiveFps));
       const tracks = [...videoStream.getVideoTracks()];
       const audioTrack =
-        broadcastDestStreamRef.current?.getAudioTracks()[0] ??
+        recordDestStreamRef.current?.getAudioTracks()[0] ??
         destAudioStreamRef.current?.getAudioTracks()[0];
       if (audioTrack) tracks.push(audioTrack);
       const stream = new MediaStream(tracks);
@@ -2802,102 +2257,25 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   useEffect(() => {
     if (!studioActionsRef) return;
     studioActionsRef.current = {
-      toggleCaptureConnection: () => {
-        if (hasSignal) {
-          stopPhysicalStream();
-        } else {
-          void startPhysicalCapture(selectedDeviceId || undefined);
-        }
-      },
+      toggleCaptureConnection,
       takeScreenshot: handleTakeScreenshot,
       saveReplayClip: handleSaveInstantReplay,
       forceReconnect: () => {
         void forceReconnectCapture();
       },
       toggleFullscreen,
-      startScreenShare,
-      stopScreenShare: () => stopScreenShare(),
     };
     return () => {
       studioActionsRef.current = null;
     };
   }, [
     studioActionsRef,
-    hasSignal,
-    stopPhysicalStream,
-    startPhysicalCapture,
-    selectedDeviceId,
+    toggleCaptureConnection,
     handleTakeScreenshot,
     handleSaveInstantReplay,
     forceReconnectCapture,
     toggleFullscreen,
-    startScreenShare,
-    stopScreenShare,
   ]);
-
-  const findOverlayAtPointer = (clientX: number, clientY: number) => {
-    const canvas = canvasRef.current;
-    if (!canvas || overlaysHidden) return null;
-    const rect = canvas.getBoundingClientRect();
-    const { xPercent: xPct, yPercent: yPct } = mapPointerToCanvasPercent(
-      clientX,
-      clientY,
-      rect,
-      canvas.width,
-      canvas.height,
-      fitMode
-    );
-
-    return (
-      overlays.find(
-        (ov) =>
-          ov.visible &&
-          xPct >= ov.xPercent - 2 &&
-          xPct <= ov.xPercent + 35 &&
-          yPct >= ov.yPercent - 2 &&
-          yPct <= ov.yPercent + 10
-      ) ?? null
-    );
-  };
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const hit = findOverlayAtPointer(e.clientX, e.clientY);
-    if (hit) {
-      setDraggingId(hit.id);
-      canvas.setPointerCapture(e.pointerId);
-    }
-  };
-
-  const handleContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const hit = findOverlayAtPointer(e.clientX, e.clientY);
-    if (hit) {
-      e.preventDefault();
-      onHideSingleOverlay(hit.id);
-    }
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!draggingId || !canvasRef.current) return;
-    const canvas = canvasRef.current;
-    const rect = canvas.getBoundingClientRect();
-    const { xPercent: rawX, yPercent: rawY } = mapPointerToCanvasPercent(
-      e.clientX,
-      e.clientY,
-      rect,
-      canvas.width,
-      canvas.height,
-      fitMode
-    );
-    const clamped = clampOverlayPosition(rawX, rawY);
-    onMoveOverlay(draggingId, clamped.xPercent, clamped.yPercent);
-  };
-
-  const handlePointerUp = () => {
-    setDraggingId(null);
-  };
 
   return (
     <section
@@ -2940,13 +2318,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           <button
             type="button"
             data-testid="connect-capture-btn"
-            onClick={() => {
-              if (hasSignal) {
-                stopPhysicalStream();
-              } else {
-                void startPhysicalCapture(selectedDeviceId || undefined);
-              }
-            }}
+            onClick={toggleCaptureConnection}
             disabled={isReconnecting}
             title={
               hasSignal
@@ -2968,29 +2340,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             data-testid="force-reconnect-btn"
             onClick={forceReconnectCapture}
             disabled={isReconnecting}
-            title={`Reinicia o sinal USB/HDMI da placa de captura (${hotkeyBindings.forceReconnect})`}
-            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#090C11] border border-amber-500/30 text-xs font-medium text-amber-200 hover:bg-amber-500/12 hover:border-amber-400/55 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            aria-label={isReconnecting ? 'Reconectando…' : 'Forçar reconexão'}
+            title={`${isReconnecting ? 'Reconectando…' : 'Forçar reconexão'}: reinicia o sinal USB/HDMI da placa de captura (${hotkeyBindings.forceReconnect})`}
+            className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-[#090C11] border border-amber-500/30 text-xs font-medium text-amber-200 hover:bg-amber-500/12 hover:border-amber-400/55 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
           >
             <RotateCcw
               className={`w-3.5 h-3.5 ${isReconnecting ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
-            <span>{isReconnecting ? 'Reconectando...' : 'Forçar Reconexão'}</span>
           </button>
-
-          {screenShareState?.active && (
-            <button
-              type="button"
-              data-testid="studio-stop-screenshare-btn"
-              onClick={() => stopScreenShare()}
-              title={`Compartilhando: ${screenShareState.sourceLabel ?? 'Tela'} — clique para encerrar`}
-              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium bg-emerald-500/15 hover:bg-rose-500/20 border border-emerald-500/40 hover:border-rose-500/45 text-emerald-200 hover:text-rose-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <MonitorUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Parar Tela</span>
-              <X className="w-3 h-3 shrink-0" aria-hidden="true" />
-            </button>
-          )}
 
           {devices.length > 0 && (
             <select
@@ -3251,13 +2609,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         className="fixed top-0 left-0 w-2 h-2 opacity-[0.01] pointer-events-none -z-50"
       />
       <video
-        ref={screenVideoRef}
-        autoPlay
-        muted
-        playsInline
-        className="fixed top-0 left-0 w-2 h-2 opacity-[0.01] pointer-events-none -z-50"
-      />
-      <video
         ref={facecamVideoRef}
         autoPlay
         muted
@@ -3283,16 +2634,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             data-testid="broadcast-preview-canvas"
             width={canvasDims.width}
             height={canvasDims.height}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            onContextMenu={handleContextMenu}
             className={`w-full h-full block ${
-              screenShareState?.active || fitMode === 'contain'
-                ? 'object-contain'
-                : 'object-cover'
-            } ${draggingId ? 'cursor-grabbing' : 'cursor-default'}`}
+              fitMode === 'contain' ? 'object-contain' : 'object-cover'
+            } cursor-default`}
           />
         </div>
 
@@ -3338,7 +2682,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             renderFps: perfMetrics.renderFps,
             targetFps: effectiveFps,
             monitorFps,
-            isCaptureActive: hasSignal || isRecording || isStreamingLive,
+            isCaptureActive: hasSignal || isRecording,
             trusted: perfMetrics.source === 'host',
           });
           const trustedSystem = perfMetrics.source === 'host';
@@ -3380,7 +2724,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                 <span>RAM {trustedSystem ? `${perfMetrics.memoryPercent}%` : '—'}</span>
               </span>
               <span aria-hidden="true" className="text-zinc-600">·</span>
-              {hasSignal || isRecording || isStreamingLive ? (
+              {hasSignal || isRecording ? (
                 <span
                   className="text-zinc-300"
                   title="Taxa em que o app redesenha o preview (limitada pela taxa do monitor). Não é o FPS do jogo."
@@ -3406,27 +2750,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
                   </span>
                 </>
               )}
-              {isStreamingLive && liveStats && (() => {
-                const health = classifyLiveHealth(liveStats, broadcastTargetFpsRef.current || effectiveFps);
-                return (
-                  <>
-                    <span aria-hidden="true" className="text-zinc-600">·</span>
-                    <span title="Quadros enviados pelo encoder da live">live {liveStats.videoFps} fps</span>
-                    <span className="text-zinc-300">{liveStats.sentKbps} kbps</span>
-                    <span className={liveStats.droppedFrames > 0 ? 'text-amber-300' : 'text-zinc-300'}>
-                      desc. {liveStats.droppedFrames}
-                    </span>
-                    <span className={liveStats.backlogSeconds > 1 ? 'text-rose-300' : 'text-zinc-300'}>
-                      fila {liveStats.backlogSeconds.toFixed(1)}s
-                    </span>
-                    {health.message && (
-                      <span className={health.level === 'bad' ? 'text-rose-300' : 'text-amber-300'}>
-                        {health.message}
-                      </span>
-                    )}
-                  </>
-                );
-              })()}
               {load.level !== 'normal' && (
                 <>
                   <span aria-hidden="true" className="text-zinc-600">·</span>
@@ -3488,8 +2811,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         {/* Barra flutuante estilo player + menu de Predefinições em Tela Cheia */}
         {isFullscreen && (
           <FullscreenOsdDock
-            activeScene={activeScene}
-            onSceneChange={onSceneChange}
             visible={showFullscreenHud}
             presetsMenuOpen={fullscreenPresetsOpen}
             onTogglePresetsMenu={() => {
@@ -3516,12 +2837,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             deviceLabel={activeCaptureDeviceLabel}
             resolutionText={`${canvasDims.width}×${canvasDims.height}`}
             effectiveFps={effectiveFps}
-            uptimeSec={telemetry.uptimeSec}
             hasSignal={hasSignal}
             isReconnecting={isReconnecting}
             isRecording={isRecording}
             fitMode={fitMode}
-            overlaysHidden={overlaysHidden}
             hdmiGain={hdmiGain}
             hdmiMuted={hdmiMuted}
             activeFilterPreset={enhancements.filterPreset}
@@ -3546,20 +2865,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               void exitFullscreen();
               onOpenProPresetManager?.();
             }}
-            onToggleCaptureConnection={() => {
-              if (hasSignal) {
-                stopPhysicalStream();
-              } else {
-                void startPhysicalCapture(selectedDeviceId || undefined);
-              }
-            }}
+            onToggleCaptureConnection={toggleCaptureConnection}
             onForceReconnect={() => {
               void forceReconnectCapture();
             }}
             onTakeScreenshot={handleTakeScreenshot}
             onSaveReplayClip={handleSaveInstantReplay}
             onToggleRecording={onToggleRecording}
-            onToggleOverlaysHidden={onToggleOverlaysHidden}
             onChangeFitMode={onChangeFitMode}
             onToggleHdmiMute={onToggleHdmiMute}
             onChangeHdmiGain={onChangeHdmiGain}

@@ -1,16 +1,8 @@
 //! Comandos IPC expostos à interface.
 
 use std::path::Path;
-use tauri::State;
-use tokio::sync::Mutex;
 
 use crate::capture;
-use crate::stream;
-
-#[derive(Default)]
-pub struct StudioState {
-    stream: Mutex<stream::StreamManager>,
-}
 
 #[tauri::command]
 pub async fn list_capture_devices() -> Result<capture::CaptureInventory, String> {
@@ -21,54 +13,6 @@ pub async fn list_capture_devices() -> Result<capture::CaptureInventory, String>
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub async fn start_multistream(
-    state: State<'_, StudioState>,
-    config: stream::BroadcastConfig,
-) -> Result<stream::StreamStatus, String> {
-    state
-        .stream
-        .lock()
-        .await
-        .start(config)
-        .await
-        .map_err(|e| e.to_string())
-}
-
-/// Quais encoders AV1 de hardware este computador (e o FFmpeg instalado) realmente suportam.
-#[tauri::command]
-pub async fn detect_av1_encoders() -> Result<Vec<stream::HardwareEncoder>, String> {
-    stream::detect_av1_encoders(&stream::resolve_ffmpeg_binary())
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn stop_multistream(
-    state: State<'_, StudioState>,
-) -> Result<stream::StreamStatus, String> {
-    state
-        .stream
-        .lock()
-        .await
-        .stop()
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn verify_stream_targets(
-    targets: Vec<stream::VerifyTargetInput>,
-) -> Result<Vec<stream::TargetDiagnostic>, String> {
-    Ok(stream::verify_targets(targets).await)
-}
-
-#[tauri::command]
-pub async fn get_stream_diagnostics_log(state: State<'_, StudioState>) -> Result<String, String> {
-    Ok(state.stream.lock().await.diagnostics_log().await)
-}
-
-/// Abre uma pasta existente no explorador de arquivos do sistema.
 #[tauri::command]
 pub fn open_output_folder(path: String) -> Result<(), String> {
     let folder = Path::new(path.trim());

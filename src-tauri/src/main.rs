@@ -2,14 +2,12 @@
 
 mod capture;
 mod commands;
-mod ffmpeg_component;
 mod media;
 mod metrics;
 mod ocr;
-mod stream;
 
 /// Impede que o WebView2 reduza timers e quadros quando o CapiView fica em segundo plano
-/// atrás de um jogo em tela cheia durante a transmissão.
+/// atrás de um jogo em tela cheia durante a gravação.
 #[cfg(target_os = "windows")]
 fn disable_webview_background_throttling() {
     const FLAGS: &str = "--disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=CalculateNativeWinOcclusion";
@@ -32,21 +30,11 @@ fn main() {
             metrics::prime();
             Ok(())
         })
-        .manage(commands::StudioState::default())
         .invoke_handler(tauri::generate_handler![
             commands::list_capture_devices,
-            commands::start_multistream,
-            commands::stop_multistream,
-            commands::verify_stream_targets,
-            commands::get_stream_diagnostics_log,
             commands::open_output_folder,
             commands::open_release_page,
             metrics::get_system_metrics,
-            ffmpeg_component::ffmpeg_status,
-            ffmpeg_component::install_ffmpeg,
-            ffmpeg_component::ffmpeg_install_progress,
-            ffmpeg_component::remove_ffmpeg_component,
-            commands::detect_av1_encoders,
             media::get_media_dir,
             media::list_media,
             media::rename_media,

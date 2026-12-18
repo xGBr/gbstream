@@ -136,7 +136,6 @@ test('sanitizeTranslationConfig corrige valores inválidos', () => {
   assert.equal(cfg.region, 'bottom');
   assert.equal(cfg.intervalMs, 500);
   assert.equal(cfg.glossary, '');
-  assert.equal(sanitizeTranslationConfig(null).includeInLive, false);
 });
 
 test('glossário aceita regras separadas por ";" na mesma linha ou em linhas', () => {

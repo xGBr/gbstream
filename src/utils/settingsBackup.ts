@@ -2,20 +2,14 @@ import type {
   AudioLimiterConfig,
   AudioQualityConfig,
   CaptureProfile,
-  ChatAlertConfig,
   ConsoleGameProfile,
-  DonationGoalConfig,
   FacecamConfig,
   FrameGenConfig,
   HotkeyBindings,
   ImageAdjustmentConfig,
   MicInputConfig,
   RecordingConfig,
-  StreamBroadcastConfig,
-  StreamerAlertEvent,
-  StreamPlatformConfig,
   StudioEnhancementsConfig,
-  TextOverlay,
   VideoCropConfig,
   VideoFitMode,
 } from '../types/studio';
@@ -23,47 +17,30 @@ import {
   DEFAULT_AUDIO_LIMITER_CONFIG,
   DEFAULT_AUDIO_QUALITY_CONFIG,
   DEFAULT_CAPTURE_PROFILE,
-  DEFAULT_CHAT_ALERT_CONFIG,
   DEFAULT_CONSOLE_PROFILES,
-  DEFAULT_DONATION_GOAL,
   DEFAULT_FACECAM_CONFIG,
   DEFAULT_FRAME_GEN_CONFIG,
   DEFAULT_HOTKEY_BINDINGS,
   DEFAULT_IMAGE_CONFIG,
   DEFAULT_MIC_CONFIG,
-  DEFAULT_OVERLAYS,
   DEFAULT_RECORDING_CONFIG,
-  DEFAULT_STREAMER_ALERTS,
-  DEFAULT_STREAM_BROADCAST_CONFIG,
-  DEFAULT_STREAM_PLATFORMS,
   DEFAULT_STUDIO_ENHANCEMENTS,
   DEFAULT_VIDEO_CROP_CONFIG,
 } from './defaultState';
 
 export const CAPIVIEW_BACKUP_SCHEMA = 'capiview.settings.backup';
-export const CAPIVIEW_BACKUP_VERSION = 1;
+/** v2: sem transmissão/sobreposições. Backups v1 continuam abrindo (essas seções são ignoradas). */
+export const CAPIVIEW_BACKUP_VERSION = 2;
 
-export type BackupCategoryId = 'overlays' | 'streaming' | 'audio' | 'studio';
+export type BackupCategoryId = 'recording' | 'audio' | 'studio';
 
 export const ALL_BACKUP_CATEGORIES: BackupCategoryId[] = [
-  'overlays',
-  'streaming',
+  'recording',
   'audio',
   'studio',
 ];
 
-export interface OverlaysBackupSection {
-  overlays: TextOverlay[];
-  overlaysHidden: boolean;
-  donationGoal: DonationGoalConfig;
-  chatAlertConfig: ChatAlertConfig;
-  streamerAlerts: StreamerAlertEvent[];
-  facecamConfig: FacecamConfig;
-}
-
-export interface StreamingBackupSection {
-  streamPlatforms: StreamPlatformConfig[];
-  streamBroadcastConfig: StreamBroadcastConfig;
+export interface RecordingBackupSection {
   recordingConfig: RecordingConfig;
 }
 
@@ -89,14 +66,14 @@ export interface StudioBackupSection {
   consoleProfiles: ConsoleGameProfile[];
   activeConsoleProfileId: string | null;
   cropConfig: VideoCropConfig;
+  facecamConfig: FacecamConfig;
   hotkeyBindings: HotkeyBindings;
   telemetrySidebarOpen: boolean;
   perfOverlayVisible: boolean;
 }
 
 export interface CapiViewSettingsSnapshot {
-  overlays?: OverlaysBackupSection;
-  streaming?: StreamingBackupSection;
+  recording?: RecordingBackupSection;
   audio?: AudioBackupSection;
   studio?: StudioBackupSection;
 }
@@ -106,7 +83,6 @@ export interface CapiViewBackupFile {
   version: number;
   app: 'CapiView';
   exportedAt: string;
-  includesSecrets: boolean;
   categories: BackupCategoryId[];
   settings: CapiViewSettingsSnapshot;
 }
@@ -114,11 +90,7 @@ export interface CapiViewBackupFile {
 export interface ParsedBackupSummary {
   exportedAt: string;
   version: number;
-  includesSecrets: boolean;
   availableCategories: BackupCategoryId[];
-  overlayCount: number;
-  configuredPlatformCount: number;
-  enabledPlatformCount: number;
   hasCustomAudio: boolean;
   consoleProfileCount: number;
 }
@@ -147,10 +119,8 @@ export function buildBackupFileName(date: Date = new Date()): string {
 export function createSettingsBackupFile(params: {
   snapshot: Required<CapiViewSettingsSnapshot>;
   categories?: BackupCategoryId[];
-  includeSecrets?: boolean;
   exportedAt?: string;
 }): CapiViewBackupFile {
-  const includeSecrets = params.includeSecrets ?? true;
   const selected = (params.categories && params.categories.length > 0
     ? params.categories
     : ALL_BACKUP_CATEGORIES
@@ -158,31 +128,9 @@ export function createSettingsBackupFile(params: {
 
   const settings: CapiViewSettingsSnapshot = {};
 
-  if (selected.includes('overlays')) {
-    settings.overlays = {
-      overlays: params.snapshot.overlays.overlays.map((item) => ({ ...item })),
-      overlaysHidden: Boolean(params.snapshot.overlays.overlaysHidden),
-      donationGoal: { ...params.snapshot.overlays.donationGoal },
-      chatAlertConfig: { ...params.snapshot.overlays.chatAlertConfig },
-      streamerAlerts: params.snapshot.overlays.streamerAlerts.map((item) => ({ ...item })),
-      facecamConfig: { ...params.snapshot.overlays.facecamConfig },
-    };
-  }
-
-  if (selected.includes('streaming')) {
-    settings.streaming = {
-      streamPlatforms: params.snapshot.streaming.streamPlatforms.map((platform) =>
-        includeSecrets
-          ? { ...platform }
-          : {
-              ...platform,
-              streamKey: '',
-              accessToken: '',
-              clientId: '',
-            }
-      ),
-      streamBroadcastConfig: { ...params.snapshot.streaming.streamBroadcastConfig },
-      recordingConfig: { ...params.snapshot.streaming.recordingConfig },
+  if (selected.includes('recording')) {
+    settings.recording = {
+      recordingConfig: { ...params.snapshot.recording.recordingConfig },
     };
   }
 
@@ -209,6 +157,7 @@ export function createSettingsBackupFile(params: {
         cropConfig: { ...p.cropConfig },
       })),
       cropConfig: { ...params.snapshot.studio.cropConfig },
+      facecamConfig: { ...params.snapshot.studio.facecamConfig },
       hotkeyBindings: { ...params.snapshot.studio.hotkeyBindings },
     };
   }
@@ -218,65 +167,14 @@ export function createSettingsBackupFile(params: {
     version: CAPIVIEW_BACKUP_VERSION,
     app: 'CapiView',
     exportedAt: params.exportedAt ?? new Date().toISOString(),
-    includesSecrets: includeSecrets && selected.includes('streaming'),
     categories: selected,
     settings,
   };
 }
 
-function sanitizeOverlaysSection(raw: unknown): OverlaysBackupSection | undefined {
+function sanitizeRecordingSection(raw: unknown): RecordingBackupSection | undefined {
   if (!isPlainObject(raw)) return undefined;
-  const rawOverlays = Array.isArray(raw.overlays)
-    ? raw.overlays
-        .filter((item): item is Record<string, unknown> => isPlainObject(item))
-        .map((item, idx) => ({
-          ...DEFAULT_OVERLAYS[0],
-          ...item,
-          id: typeof item.id === 'string' && item.id.trim() ? item.id : `ov-imported-${idx + 1}`,
-          label: typeof item.label === 'string' ? item.label : `Camada ${idx + 1}`,
-          text: typeof item.text === 'string' ? item.text : '',
-          visible: typeof item.visible === 'boolean' ? item.visible : true,
-        }))
-    : DEFAULT_OVERLAYS;
-
-  const rawAlerts = Array.isArray(raw.streamerAlerts)
-    ? raw.streamerAlerts.filter((item): item is StreamerAlertEvent => isPlainObject(item))
-    : DEFAULT_STREAMER_ALERTS;
-
   return {
-    overlays: rawOverlays,
-    overlaysHidden: typeof raw.overlaysHidden === 'boolean' ? raw.overlaysHidden : true,
-    donationGoal: isPlainObject(raw.donationGoal)
-      ? { ...DEFAULT_DONATION_GOAL, ...(raw.donationGoal as Partial<DonationGoalConfig>) }
-      : { ...DEFAULT_DONATION_GOAL },
-    chatAlertConfig: isPlainObject(raw.chatAlertConfig)
-      ? { ...DEFAULT_CHAT_ALERT_CONFIG, ...(raw.chatAlertConfig as Partial<ChatAlertConfig>) }
-      : { ...DEFAULT_CHAT_ALERT_CONFIG },
-    streamerAlerts: rawAlerts,
-    facecamConfig: isPlainObject(raw.facecamConfig)
-      ? { ...DEFAULT_FACECAM_CONFIG, ...(raw.facecamConfig as Partial<FacecamConfig>) }
-      : { ...DEFAULT_FACECAM_CONFIG },
-  };
-}
-
-function sanitizeStreamingSection(raw: unknown): StreamingBackupSection | undefined {
-  if (!isPlainObject(raw)) return undefined;
-  const rawPlatforms = Array.isArray(raw.streamPlatforms) ? raw.streamPlatforms : [];
-  const mergedPlatforms = DEFAULT_STREAM_PLATFORMS.map((def) => {
-    const match = rawPlatforms.find(
-      (item): item is Partial<StreamPlatformConfig> => isPlainObject(item) && item.id === def.id
-    );
-    return match ? { ...def, ...match, id: def.id } : { ...def };
-  });
-
-  return {
-    streamPlatforms: mergedPlatforms,
-    streamBroadcastConfig: isPlainObject(raw.streamBroadcastConfig)
-      ? {
-          ...DEFAULT_STREAM_BROADCAST_CONFIG,
-          ...(raw.streamBroadcastConfig as Partial<StreamBroadcastConfig>),
-        }
-      : { ...DEFAULT_STREAM_BROADCAST_CONFIG },
     recordingConfig: isPlainObject(raw.recordingConfig)
       ? { ...DEFAULT_RECORDING_CONFIG, ...(raw.recordingConfig as Partial<RecordingConfig>) }
       : { ...DEFAULT_RECORDING_CONFIG },
@@ -319,6 +217,17 @@ function sanitizeAudioSection(raw: unknown): AudioBackupSection | undefined {
   };
 }
 
+/** Junta os atalhos salvos aos padrões, ignorando ações que não existem mais (transmissão, cenas, sobreposições). */
+export function sanitizeHotkeyBindings(raw: unknown): HotkeyBindings {
+  const merged: HotkeyBindings = { ...DEFAULT_HOTKEY_BINDINGS };
+  if (!isPlainObject(raw)) return merged;
+  for (const id of Object.keys(DEFAULT_HOTKEY_BINDINGS) as Array<keyof HotkeyBindings>) {
+    const value = raw[id];
+    if (typeof value === 'string') merged[id] = value;
+  }
+  return merged;
+}
+
 function sanitizeStudioSection(raw: unknown): StudioBackupSection | undefined {
   if (!isPlainObject(raw)) return undefined;
   const rawConsoleProfiles = Array.isArray(raw.consoleProfiles)
@@ -352,9 +261,10 @@ function sanitizeStudioSection(raw: unknown): StudioBackupSection | undefined {
     cropConfig: isPlainObject(raw.cropConfig)
       ? { ...DEFAULT_VIDEO_CROP_CONFIG, ...(raw.cropConfig as Partial<VideoCropConfig>) }
       : { ...DEFAULT_VIDEO_CROP_CONFIG },
-    hotkeyBindings: isPlainObject(raw.hotkeyBindings)
-      ? { ...DEFAULT_HOTKEY_BINDINGS, ...(raw.hotkeyBindings as Partial<HotkeyBindings>) }
-      : { ...DEFAULT_HOTKEY_BINDINGS },
+    facecamConfig: isPlainObject(raw.facecamConfig)
+      ? { ...DEFAULT_FACECAM_CONFIG, ...(raw.facecamConfig as Partial<FacecamConfig>) }
+      : { ...DEFAULT_FACECAM_CONFIG },
+    hotkeyBindings: sanitizeHotkeyBindings(raw.hotkeyBindings),
     telemetrySidebarOpen:
       typeof raw.telemetrySidebarOpen === 'boolean' ? raw.telemetrySidebarOpen : true,
     perfOverlayVisible:
@@ -397,14 +307,22 @@ export function parseSettingsBackup(rawText: string): ParseBackupResult {
   }
 
   const rawSettings = parsed.settings;
-  const overlays = sanitizeOverlaysSection(rawSettings.overlays);
-  const streaming = sanitizeStreamingSection(rawSettings.streaming);
+  // Backups antigos (v1) guardavam a gravação na seção "streaming" e a facecam em "overlays":
+  // aproveitamos só essas duas partes; plataformas, chaves e sobreposições são descartadas.
+  const legacyStreaming = isPlainObject(rawSettings.streaming) ? rawSettings.streaming : null;
+  const legacyOverlays = isPlainObject(rawSettings.overlays) ? rawSettings.overlays : null;
+  const recording = sanitizeRecordingSection(rawSettings.recording ?? legacyStreaming);
   const audio = sanitizeAudioSection(rawSettings.audio);
-  const studio = sanitizeStudioSection(rawSettings.studio);
+  const rawStudio = isPlainObject(rawSettings.studio)
+    ? {
+        ...(legacyOverlays?.facecamConfig ? { facecamConfig: legacyOverlays.facecamConfig } : {}),
+        ...rawSettings.studio,
+      }
+    : rawSettings.studio;
+  const studio = sanitizeStudioSection(rawStudio);
 
   const availableCategories: BackupCategoryId[] = [];
-  if (overlays) availableCategories.push('overlays');
-  if (streaming) availableCategories.push('streaming');
+  if (recording) availableCategories.push('recording');
   if (audio) availableCategories.push('audio');
   if (studio) availableCategories.push('studio');
 
@@ -414,13 +332,6 @@ export function parseSettingsBackup(rawText: string): ParseBackupResult {
       error: 'O arquivo de backup não contém nenhuma seção de configurações válida.',
     };
   }
-
-  const configuredPlatformCount = streaming
-    ? streaming.streamPlatforms.filter((p) => p.streamKey.trim().length > 0).length
-    : 0;
-  const enabledPlatformCount = streaming
-    ? streaming.streamPlatforms.filter((p) => p.enabled).length
-    : 0;
 
   const exportedAt =
     typeof parsed.exportedAt === 'string' && parsed.exportedAt.trim()
@@ -432,11 +343,9 @@ export function parseSettingsBackup(rawText: string): ParseBackupResult {
     version,
     app: 'CapiView',
     exportedAt,
-    includesSecrets: Boolean(parsed.includesSecrets) || configuredPlatformCount > 0,
     categories: availableCategories,
     settings: {
-      ...(overlays ? { overlays } : {}),
-      ...(streaming ? { streaming } : {}),
+      ...(recording ? { recording } : {}),
       ...(audio ? { audio } : {}),
       ...(studio ? { studio } : {}),
     },
@@ -448,11 +357,7 @@ export function parseSettingsBackup(rawText: string): ParseBackupResult {
     summary: {
       exportedAt,
       version,
-      includesSecrets: backup.includesSecrets,
       availableCategories,
-      overlayCount: overlays?.overlays.length ?? 0,
-      configuredPlatformCount,
-      enabledPlatformCount,
       hasCustomAudio: Boolean(audio),
       consoleProfileCount: studio?.consoleProfiles.length ?? 0,
     },
