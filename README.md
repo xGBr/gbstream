@@ -89,7 +89,7 @@ Para evitar nomes que prometem mais do que entregam:
 | **Cores amplas (HDR)** | Coloca o preview no espaço de cor Display-P3 quando o monitor reporta HDR. | **Não grava HDR**: a gravação é SDR (H.264 8 bits). A tela avisa isso. |
 | **Latência zero** | Pula o atraso de sincronia, o limitador e os filtros de voz do navegador na captura. | O app não exibe milissegundos estimados; o atraso real depende do driver da placa e do navegador e não é medido. |
 | **CPU/RAM no overlay** | No app instalado, lê CPU e RAM reais do sistema por um comando nativo (no Windows, a CPU vem de `GetSystemTimes`). | Se a leitura nativa falhar, o overlay mostra "—" em vez de inventar um número, e a estimativa do navegador nunca dispara o alerta "Sobrecarregado". A CPU aparece só na segunda leitura (cerca de 2 s depois de abrir). |
-| **FPS no overlay** | "fonte N fps" é a taxa de quadros novos que chega da placa; "tela N fps" é a taxa em que o app redesenha o preview (limitada pelo monitor). | Sem sinal o app mostra "sem sinal", e não um FPS. |
+| **FPS no overlay** | "fonte N fps" é a taxa de quadros novos que chega da placa (contada com `requestVideoFrameCallback`, não pelo relógio do vídeo, que no WebView2 acompanha o monitor); "tela N fps" é a taxa em que o app redesenha o preview (limitada pelo monitor). | Sem sinal o app mostra "sem sinal", e não um FPS. |
 | **Tradução de jogos** | OCR do Windows + tradução offline inglês→português, caixa sobreposta e glossário. | Beta, sem validação com a placa e jogos reais ainda. Depende da qualidade do OCR; só inglês. |
 
 ---

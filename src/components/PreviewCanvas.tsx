@@ -2,6 +2,7 @@ import { drawTranslationBoxes } from '../utils/translationRenderer';
 import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle, type TranslationBox } from '../utils/gameTranslation';
 import type { TranslationFrameGrabber } from '../hooks/useGameTranslation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { readSourceFrames } from '../utils/sourceFrames';
 import { FrameGenRenderer } from '../utils/frameGenRenderer';
 import { canSaveToDisk, describeSavedFolder, saveMediaBlob } from '../utils/mediaSave';
 import {
@@ -1633,9 +1634,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           ctx.filter = combinedFilter;
         }
 
-        if (vid.currentTime !== sourceCountLastTimeRef.current) {
-          sourceCountLastTimeRef.current = vid.currentTime;
-          sourceCountRef.current += 1;
+        const sourceReading = readSourceFrames(vid, sourceCountLastTimeRef.current);
+        if (sourceReading.frames > 0) {
+          sourceCountLastTimeRef.current = sourceReading.id;
+          sourceCountRef.current += sourceReading.frames;
         }
         const srcW = vid.videoWidth || w;
         const srcH = vid.videoHeight || h;
