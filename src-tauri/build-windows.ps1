@@ -61,10 +61,6 @@ try {
         exit 1
     }
 
-    if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
-        Write-Warning "FFmpeg nao encontrado no PATH. O instalador sera gerado, mas para streaming/gravacao instale: winget install Gyan.FFmpeg"
-    }
-
     Write-Host "1/3 Instalando dependencias frontend..." -ForegroundColor Yellow
     npm install
     if ($LASTEXITCODE -ne 0) {
