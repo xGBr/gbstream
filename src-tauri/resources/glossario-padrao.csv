@@ -1,0 +1,1309 @@
+New Game;Novo Jogo
+New Game Plus;Novo Jogo+
+New Game+;Novo Jogo+
+Continue;Continuar
+Load Game;Carregar Jogo
+Load Save;Carregar Salvamento
+Save Game;Salvar Jogo
+Save Data;Dados Salvos
+Auto-Save;Salvamento Automático
+Autosave;Salvamento Automático
+Quick Save;Salvamento Rápido
+Quick Load;Carregamento Rápido
+Save Slot;Espaço de Salvamento
+Overwrite Save;Sobrescrever Salvamento
+Delete Save;Excluir Salvamento
+Main Menu;Menu Principal
+Title Screen;Tela Inicial
+Return to Title;Voltar à Tela Inicial
+Return to Title Screen;Voltar à Tela Inicial
+Exit to Title;Sair para a Tela Inicial
+Exit Game;Sair do Jogo
+Quit Game;Sair do Jogo
+Quit to Desktop;Sair para a Área de Trabalho
+Press Any Button;Pressione Qualquer Botão
+Press Start;Pressione Start
+Pause;Pausar
+Paused;Pausado
+Resume;Retomar
+Resume Game;Retomar Jogo
+Restart;Reiniciar
+Restart Checkpoint;Reiniciar do Ponto de Controle
+Retry;Tentar Novamente
+Settings;Configurações
+Options;Opções
+System;Sistema
+Controls;Controles
+Controller;Controle
+Button Mapping;Mapeamento de Botões
+Key Bindings;Atalhos de Teclado
+Control Scheme;Esquema de Controles
+Camera;Câmera
+Camera Sensitivity;Sensibilidade da Câmera
+Invert X-Axis;Inverter Eixo X
+Invert Y-Axis;Inverter Eixo Y
+Aim Assist;Assistência de Mira
+Auto-Aim;Mira Automática
+Gyro Controls;Controles de Giroscópio
+Motion Controls;Controles de Movimento
+Vibration;Vibração
+Rumble;Vibração
+HD Rumble;Vibração HD
+Audio;Áudio
+Sound;Som
+Master Volume;Volume Geral
+Music Volume;Volume da Música
+BGM Volume;Volume da Música de Fundo
+SFX Volume;Volume dos Efeitos Sonoros
+Voice Volume;Volume das Vozes
+Sound Effects;Efeitos Sonoros
+Subtitles;Legendas
+Subtitle Size;Tamanho das Legendas
+Closed Captions;Legendas Descritivas
+Language;Idioma
+Voice Language;Idioma das Vozes
+Text Language;Idioma do Texto
+Display;Tela
+Graphics;Gráficos
+Video;Vídeo
+Brightness;Brilho
+Gamma;Gama
+Contrast;Contraste
+HDR;HDR
+Resolution;Resolução
+Frame Rate;Taxa de Quadros
+Performance Mode;Modo Desempenho
+Quality Mode;Modo Qualidade
+HUD;Interface
+Mini-Map;Minimapa
+Minimap;Minimapa
+World Map;Mapa-Múndi
+Map;Mapa
+Accessibility;Acessibilidade
+Colorblind Mode;Modo Daltonismo
+Difficulty;Dificuldade
+Story Mode;Modo História
+Easy Mode;Modo Fácil
+Normal Mode;Modo Normal
+Hard Mode;Modo Difícil
+Very Hard;Muito Difícil
+Nightmare Mode;Modo Pesadelo
+Expert Mode;Modo Especialista
+Master Mode;Modo Mestre
+Classic Mode;Modo Clássico
+Casual Mode;Modo Casual
+Confirm;Confirmar
+Cancel;Cancelar
+Back;Voltar
+Next;Próximo
+Previous;Anterior
+Skip;Pular
+Skip Cutscene;Pular Cena
+Auto-Advance;Avanço Automático
+Message Log;Histórico de Mensagens
+Dialogue History;Histórico de Diálogos
+Cutscene;Cena
+Loading...;Carregando...
+Now Loading;Carregando
+Saving...;Salvando...
+Do not turn off the power;Não desligue o console
+Apply;Aplicar
+Save Changes;Salvar Alterações
+Reset to Default;Restaurar Padrões
+Default;Padrão
+On;Ligado
+Off;Desligado
+Enabled;Ativado
+Disabled;Desativado
+Yes;Sim
+No;Não
+Sort;Ordenar
+Filter;Filtrar
+Search;Buscar
+Compare;Comparar
+Details;Detalhes
+Info;Informações
+Help;Ajuda
+Tutorial;Tutorial
+Tips;Dicas
+Hints;Pistas
+Credits;Créditos
+Extras;Extras
+Gallery;Galeria
+Sound Test;Teste de Som
+Jukebox;Jukebox
+Photo Mode;Modo Foto
+Single Player;Um Jogador
+Multiplayer;Multijogador
+Co-op;Cooperativo
+Local Co-op;Cooperativo Local
+Online Co-op;Cooperativo Online
+Local Wireless;Comunicação Local
+Online Play;Jogo Online
+Split-Screen;Tela Dividida
+Matchmaking;Busca de Partida
+Lobby;Sala de Espera
+Room;Sala
+Host;Anfitrião
+Join Game;Entrar na Partida
+Invite Friend;Convidar Amigo
+Friends List;Lista de Amigos
+Leaderboard;Placar de Líderes
+Rankings;Classificação
+Achievements;Conquistas
+Trophies;Troféus
+Medals;Medalhas
+DLC;Conteúdo Adicional (DLC)
+Expansion Pass;Passe de Expansão
+Season Pass;Passe de Temporada
+Patch Notes;Notas da Atualização
+Nintendo Switch;Nintendo Switch
+Nintendo Switch 2;Nintendo Switch 2
+Joy-Con;Joy-Con
+Joy-Con 2;Joy-Con 2
+Pro Controller;Controle Pro
+Handheld Mode;Modo Portátil
+Tabletop Mode;Modo Semiportátil
+TV Mode;Modo TV
+Docked Mode;Modo TV
+Mouse Mode;Modo Mouse
+GameChat;GameChat
+GameShare;GameShare
+C Button;Botão C
+Home Menu;Menu HOME
+Quick Settings;Configurações Rápidas
+Sleep Mode;Modo Descanso
+Airplane Mode;Modo Avião
+Capture Button;Botão de Captura
+Album;Álbum
+Nintendo eShop;Nintendo eShop
+Nintendo Switch Online;Nintendo Switch Online
+Save Data Cloud;Dados Salvos na Nuvem
+Virtual Game Card;Cartão de Jogo Virtual
+amiibo;amiibo
+Mii;Mii
+Inventory;Inventário
+Bag;Bolsa
+Pouch;Bolsa
+Backpack;Mochila
+Storage;Armazenamento
+Stash;Estoque
+Item Box;Caixa de Itens
+Equipment;Equipamento
+Gear;Equipamento
+Loadout;Conjunto de Equipamentos
+Outfit;Traje
+Costume;Fantasia
+Wardrobe;Guarda-Roupa
+Equip;Equipar
+Unequip;Desequipar
+Use;Usar
+Drop;Largar
+Discard;Descartar
+Examine;Examinar
+Inspect;Inspecionar
+Interact;Interagir
+Talk;Falar
+Speak;Conversar
+Open;Abrir
+Close;Fechar
+Unlock;Destrancar
+Lock;Trancar
+Pick Up;Pegar
+Take;Pegar
+Take All;Pegar Tudo
+Loot;Saque
+Loot Box;Caixa de Saque
+Drop Rate;Taxa de Obtenção
+Rare Drop;Item Raro
+Treasure;Tesouro
+Treasure Chest;Baú do Tesouro
+Chest;Baú
+Key Item;Item-Chave
+Important Item;Item Importante
+Valuables;Objetos de Valor
+Consumable;Consumível
+Consumables;Consumíveis
+Material;Material
+Materials;Materiais
+Ingredient;Ingrediente
+Ingredients;Ingredientes
+Junk;Sucata
+Mark as Junk;Marcar como Sucata
+Sell Junk;Vender Sucata
+Shop;Loja
+Store;Loja
+Merchant;Mercador
+Vendor;Vendedor
+Blacksmith;Ferreiro
+Apothecary;Boticário
+Buy;Comprar
+Sell;Vender
+Trade;Trocar
+Barter;Permutar
+Out of Stock;Fora de Estoque
+Sold Out;Esgotado
+Not Enough Money;Dinheiro Insuficiente
+Insufficient Funds;Fundos Insuficientes
+Crafting;Fabricação
+Craft;Fabricar
+Recipe;Receita
+Blueprint;Projeto
+Schematic;Esquema
+Upgrade;Melhorar
+Enhance;Aprimorar
+Reinforce;Reforçar
+Forge;Forjar
+Reforge;Reforjar
+Smelt;Fundir
+Enchant;Encantar
+Infuse;Infundir
+Synthesize;Sintetizar
+Alchemy;Alquimia
+Cooking;Culinária
+Cook;Cozinhar
+Dismantle;Desmontar
+Salvage;Reciclar
+Repair;Consertar
+Durability;Durabilidade
+Broken;Quebrado
+Weight;Peso
+Overencumbered;Sobrecarregado
+Capacity;Capacidade
+Stack;Pilha
+Rarity;Raridade
+Common;Comum
+Uncommon;Incomum
+Rare;Raro
+Epic;Épico
+Legendary;Lendário
+Mythic;Mítico
+Unique;Único
+Iconic;Icônico
+Weapon;Arma
+Weapons;Armas
+Primary Weapon;Arma Principal
+Secondary Weapon;Arma Secundária
+Sidearm;Arma Auxiliar
+Melee Weapon;Arma Corpo a Corpo
+Ranged Weapon;Arma de Longo Alcance
+Two-Handed;De Duas Mãos
+One-Handed;De Uma Mão
+Dual Wield;Empunhadura Dupla
+Sword;Espada
+Broadsword;Espada Larga
+Longsword;Espada Longa
+Shortsword;Espada Curta
+Greatsword;Espada Grande
+Claymore;Espada Montante
+Katana;Katana
+Dagger;Adaga
+Knife;Faca
+Axe;Machado
+Battleaxe;Machado de Batalha
+Greataxe;Machado Grande
+Spear;Lança
+Lance;Lança de Cavalaria
+Halberd;Alabarda
+Polearm;Arma de Haste
+Hammer;Martelo
+Warhammer;Martelo de Guerra
+Mace;Maça
+Flail;Mangual
+Club;Clava
+Staff;Cajado
+Wand;Varinha
+Rod;Bastão
+Scepter;Cetro
+Grimoire;Grimório
+Tome;Tomo
+Bow;Arco
+Longbow;Arco Longo
+Crossbow;Besta
+Arrow;Flecha
+Quiver;Aljava
+Bolt;Virote
+Scythe;Foice
+Whip;Chicote
+Claws;Garras
+Gauntlets;Manoplas
+Knuckles;Soqueiras
+Boomerang;Bumerangue
+Slingshot;Estilingue
+Gun;Arma de Fogo
+Pistol;Pistola
+Revolver;Revólver
+Rifle;Rifle
+Assault Rifle;Rifle de Assalto
+Sniper Rifle;Rifle de Precisão
+Shotgun;Escopeta
+Submachine Gun;Submetralhadora
+Ammo;Munição
+Ammunition;Munição
+Magazine;Carregador
+Grenade;Granada
+Bomb;Bomba
+Smoke Bomb;Bomba de Fumaça
+Flashbang;Granada de Luz
+Armor;Armadura
+Shield;Escudo
+Buckler;Broquel
+Helmet;Elmo
+Helm;Elmo
+Headgear;Equipamento de Cabeça
+Hood;Capuz
+Crown;Coroa
+Chestplate;Peitoral
+Cuirass;Couraça
+Tunic;Túnica
+Robe;Manto
+Cloak;Capa
+Cape;Capa
+Gloves;Luvas
+Bracers;Braçadeiras
+Leggings;Perneiras
+Greaves;Grevas
+Boots;Botas
+Accessory;Acessório
+Accessories;Acessórios
+Ring;Anel
+Amulet;Amuleto
+Necklace;Colar
+Pendant;Pingente
+Charm;Berloque
+Talisman;Talismã
+Relic;Relíquia
+Artifact;Artefato
+Earring;Brinco
+Belt;Cinto
+Potion;Poção
+Health Potion;Poção de Vida
+Healing Potion;Poção de Cura
+Mana Potion;Poção de Mana
+Hi-Potion;Superpoção
+Mega-Potion;Megapoção
+Elixir;Elixir
+Ether;Éter
+Antidote;Antídoto
+Panacea;Panaceia
+Herb;Erva
+Medkit;Kit Médico
+Bandage;Bandagem
+Torch;Tocha
+Lantern;Lanterna
+Compass;Bússola
+Grappling Hook;Gancho
+Hookshot;Hookshot
+Lockpick;Gazua
+Master Key;Chave Mestra
+Skeleton Key;Chave Mestra
+Boss Key;Chave do Chefe
+Small Key;Chave Pequena
+Status;Status
+Stats;Atributos
+Attributes;Atributos
+Level;Nível
+Level Up;Subiu de Nível
+Max Level;Nível Máximo
+Experience;Experiência
+Experience Points;Pontos de Experiência
+EXP;EXP
+XP;XP
+HP;PV
+Hit Points;Pontos de Vida
+Health;Vida
+Health Bar;Barra de Vida
+Max HP;PV Máximo
+MP;PM
+Magic Points;Pontos de Magia
+Mana;Mana
+SP;PE
+Stamina;Vigor
+Stamina Bar;Barra de Vigor
+Energy;Energia
+AP;PA
+Action Points;Pontos de Ação
+Attack;Ataque
+Attack Power;Poder de Ataque
+Defense;Defesa
+Physical Attack;Ataque Físico
+Physical Defense;Defesa Física
+Magic Attack;Ataque Mágico
+Magic Defense;Defesa Mágica
+Special Attack;Ataque Especial
+Special Defense;Defesa Especial
+Strength;Força
+Dexterity;Destreza
+Agility;Agilidade
+Speed;Velocidade
+Vitality;Vitalidade
+Endurance;Resistência
+Constitution;Constituição
+Intelligence;Inteligência
+Wisdom;Sabedoria
+Mind;Mente
+Spirit;Espírito
+Faith;Fé
+Arcane;Arcano
+Luck;Sorte
+Charisma;Carisma
+Accuracy;Precisão
+Evasion;Evasão
+Crit Rate;Taxa Crítica
+Critical Rate;Taxa Crítica
+Critical Hit;Acerto Crítico
+Critical Damage;Dano Crítico
+Armor Penetration;Penetração de Armadura
+Life Steal;Roubo de Vida
+Skill;Habilidade
+Skills;Habilidades
+Ability;Habilidade
+Abilities;Habilidades
+Skill Tree;Árvore de Habilidades
+Skill Points;Pontos de Habilidade
+Talent;Talento
+Perk;Vantagem
+Passive Skill;Habilidade Passiva
+Active Skill;Habilidade Ativa
+Trait;Característica
+Class;Classe
+Job;Classe
+Subclass;Subclasse
+Spell;Feitiço
+Magic;Magia
+Sorcery;Feitiçaria
+Incantation;Encantamento
+Miracle;Milagre
+Summon;Invocação
+Weak;Fraco
+Weakness;Fraqueza
+Weak Point;Ponto Fraco
+Resist;Resiste
+Resistance;Resistência
+Immune;Imune
+Immunity;Imunidade
+Null;Nulo
+Absorb;Absorve
+Reflect;Reflete
+Drain;Drena
+Miss;Errou
+Evade;Esquivou
+Dodge;Esquivar
+Dodge Roll;Rolamento de Esquiva
+Perfect Dodge;Esquiva Perfeita
+Block;Bloquear
+Guard;Defesa
+Perfect Guard;Defesa Perfeita
+Parry;Aparar
+Deflect;Desviar
+Counter;Contra-ataque
+Counterattack;Contra-ataque
+Riposte;Estocada Crítica
+Backstab;Ataque pelas Costas
+Sneak Attack;Ataque Furtivo
+Ambush;Emboscada
+First Strike;Primeiro Ataque
+Preemptive Strike;Ataque Preventivo
+Flank;Flanquear
+Stagger;Atordoamento
+Staggered;Atordoado
+Pressured;Pressionado
+Guard Break;Quebra de Defesa
+Shield Break;Quebra de Escudo
+Knockback;Empurrão
+Knockdown;Derrubar
+Launch;Lançar ao Ar
+Juggle;Combo Aéreo
+Combo;Combo
+Chain;Corrente
+Finisher;Finalizador
+Ultimate;Supremo
+Special Move;Golpe Especial
+Charged Attack;Ataque Carregado
+Heavy Attack;Ataque Pesado
+Light Attack;Ataque Leve
+Quick Attack;Ataque Rápido
+Plunging Attack;Ataque em Queda
+Aerial Attack;Ataque Aéreo
+Dash;Avanço Rápido
+Sprint;Correr
+Jump;Pular
+Double Jump;Pulo Duplo
+Wall Jump;Pulo na Parede
+Glide;Planar
+Crouch;Agachar
+Sneak;Furtividade
+Stealth;Furtividade
+Lock-On;Travar Mira
+Target;Alvo
+Aim;Mirar
+Shoot;Atirar
+Fire;Disparar
+Reload;Recarregar
+Cooldown;Tempo de Recarga
+Cast Time;Tempo de Conjuração
+Gauge;Medidor
+Meter;Barra
+Area of Effect;Área de Efeito
+AoE;Área de Efeito
+Damage over Time;Dano Contínuo
+DoT;Dano Contínuo
+DPS;Dano por Segundo
+Tank;Tanque
+Healer;Curandeiro
+Support;Suporte
+Aggro;Atenção do Inimigo
+Threat;Ameaça
+Taunt;Provocar
+Buff;Efeito Positivo
+Debuff;Efeito Negativo
+Status Effect;Efeito de Status
+Ailment;Condição Negativa
+Poison;Veneno
+Poisoned;Envenenado
+Venom;Peçonha
+Burn;Queimadura
+Burned;Queimado
+Freeze;Congelamento
+Frozen;Congelado
+Frostbite;Congelamento
+Paralyze;Paralisar
+Paralysis;Paralisia
+Paralyzed;Paralisado
+Stun;Atordoar
+Stunned;Atordoado
+Sleep;Sono
+Asleep;Adormecido
+Confuse;Confundir
+Confusion;Confusão
+Confused;Confuso
+Blind;Cegueira
+Blinded;Cego
+Silence;Silêncio
+Silenced;Silenciado
+Curse;Maldição
+Cursed;Amaldiçoado
+Petrify;Petrificar
+Petrified;Petrificado
+Bleed;Sangramento
+Bleeding;Sangrando
+Charmed;Encantado
+Berserk;Fúria
+Rage;Raiva
+Fear;Medo
+Panic;Pânico
+Slow;Lentidão
+Haste;Aceleração
+Regen;Regeneração
+Regeneration;Regeneração
+Barrier;Barreira
+Invincible;Invencível
+Invulnerable;Invulnerável
+Cure;Curar
+Heal;Curar
+Revive;Reviver
+Resurrect;Ressuscitar
+KO;Nocauteado
+Knocked Out;Nocauteado
+Fainted;Desmaiado
+Dead;Morto
+Boss;Chefe
+Mini-Boss;Minichefe
+Final Boss;Chefe Final
+Secret Boss;Chefe Secreto
+Raid Boss;Chefe de Raide
+Enemy;Inimigo
+Foe;Inimigo
+Monster;Monstro
+Mob;Inimigo Comum
+Minion;Lacaio
+Ally;Aliado
+Party;Grupo
+Party Member;Membro do Grupo
+Companion;Companheiro
+NPC;NPC
+Respawn;Renascer
+Checkpoint;Ponto de Controle
+Game Over;Fim de Jogo
+You Died;Você Morreu
+Victory;Vitória
+Defeat;Derrota
+Draw;Empate
+Clear;Concluído
+Stage Clear;Fase Concluída
+Course Clear;Percurso Concluído
+Mission Complete;Missão Concluída
+Mission Failed;Missão Fracassada
+Rank;Classificação
+Score;Pontuação
+High Score;Recorde
+Time Attack;Contra o Tempo
+Speedrun;Speedrun
+Permadeath;Morte Permanente
+Grind;Treinar / Acumular
+Farm;Coletar Recursos
+Quest;Missão
+Quests;Missões
+Main Quest;Missão Principal
+Story Quest;Missão da História
+Side Quest;Missão Secundária
+Sub-Quest;Missão Secundária
+Quest Log;Registro de Missões
+Mission;Missão
+Mission Log;Registro de Missões
+Objective;Objetivo
+Current Objective;Objetivo Atual
+Goal;Meta
+Bounty;Recompensa
+Contract;Contrato
+Request;Pedido
+Errand;Tarefa
+Reward;Recompensa
+Clue;Pista
+Rumor;Rumor
+Lore;História do Mundo
+Codex;Códice
+Bestiary;Bestiário
+Compendium;Compêndio
+Encyclopedia;Enciclopédia
+Journal;Diário
+Diary;Diário
+Archive;Arquivo
+Collectible;Colecionável
+Collectibles;Colecionáveis
+Secret;Segredo
+Fast Travel;Viagem Rápida
+Waypoint;Marcador
+Marker;Marcador
+Warp;Teletransporte
+Teleport;Teletransportar
+Portal;Portal
+Rift;Fenda
+Dungeon;Masmorra
+Shrine;Santuário
+Temple;Templo
+Tower;Torre
+Castle;Castelo
+Fortress;Fortaleza
+Citadel;Cidadela
+Ruins;Ruínas
+Cavern;Caverna
+Cave;Caverna
+Labyrinth;Labirinto
+Forest;Floresta
+Woods;Bosque
+Jungle;Selva
+Swamp;Pântano
+Marsh;Brejo
+Desert;Deserto
+Tundra;Tundra
+Glacier;Geleira
+Volcano;Vulcão
+Mountain;Montanha
+Peak;Pico
+Valley;Vale
+Plains;Planícies
+Meadow;Prado
+Coast;Costa
+Beach;Praia
+Island;Ilha
+Archipelago;Arquipélago
+Village;Vila
+Town;Cidade
+City;Cidade
+Capital;Capital
+Outpost;Posto Avançado
+Camp;Acampamento
+Base Camp;Acampamento Base
+Inn;Estalagem
+Tavern;Taverna
+Guild;Guilda
+Stable;Estábulo
+Port;Porto
+Harbor;Porto
+Airship;Dirigível
+Mount;Montaria
+Switch;Interruptor
+Lever;Alavanca
+Pressure Plate;Placa de Pressão
+Puzzle;Quebra-Cabeça
+Riddle;Enigma
+Trap;Armadilha
+Pitfall;Armadilha de Buraco
+Seal;Selo
+Beacon;Farol
+Overworld;Superfície
+Underworld;Submundo
+Mario;Mario
+Luigi;Luigi
+Peach;Peach
+Princess Peach;Princesa Peach
+Daisy;Daisy
+Princess Daisy;Princesa Daisy
+Rosalina;Rosalina
+Pauline;Pauline
+Bowser;Bowser
+Bowser Jr.;Bowser Jr.
+Koopalings;Koopalings
+Kamek;Kamek
+Yoshi;Yoshi
+Toad;Toad
+Toadette;Toadette
+Captain Toad;Capitão Toad
+Wario;Wario
+Waluigi;Waluigi
+Donkey Kong;Donkey Kong
+Diddy Kong;Diddy Kong
+Dixie Kong;Dixie Kong
+Cranky Kong;Cranky Kong
+Funky Kong;Funky Kong
+King K. Rool;Rei K. Rool
+Birdo;Birdo
+Nabbit;Coelharápio
+Cappy;Cappy
+Luma;Luma
+Goomba;Goomba
+Koopa Troopa;Koopa Troopa
+Paratroopa;Paratroopa
+Boo;Boo
+King Boo;Rei Boo
+Shy Guy;Shy Guy
+Piranha Plant;Planta Piranha
+Chain Chomp;Chomp Corrente
+Bullet Bill;Bill Bala
+Banzai Bill;Bill Banzai
+Bob-omb;Bob-omba
+Lakitu;Lakitu
+Thwomp;Thwomp
+Dry Bones;Caveirinha
+Hammer Bro;Irmão Martelo
+Magikoopa;Magikoopa
+Cheep Cheep;Cheep Cheep
+Blooper;Blooper
+Wiggler;Wiggler
+Monty Mole;Toupeira Monty
+Mushroom Kingdom;Reino Cogumelo
+Super Mushroom;Supercogumelo
+1-Up Mushroom;Cogumelo 1-UP
+Mini Mushroom;Minicogumelo
+Mega Mushroom;Megacogumelo
+Fire Flower;Flor de Fogo
+Ice Flower;Flor de Gelo
+Bubble Flower;Flor Bolha
+Super Star;Superestrela
+Super Leaf;Superfolha
+Tanooki Suit;Traje Tanooki
+Super Bell;Supersino
+Elephant Fruit;Fruta Elefante
+Drill Mushroom;Cogumelo Broca
+Wonder Flower;Flor Fenomenal
+Wonder Seed;Semente Fenomenal
+Power Star;Estrela do Poder
+Power Moon;Lua do Poder
+Shine Sprite;Sol Brilhante
+Star Coin;Moeda Estrela
+Red Coin;Moeda Vermelha
+Blue Coin;Moeda Azul
+Purple Coin;Moeda Roxa
+Coin;Moeda
+Warp Pipe;Cano de Transporte
+Question Block;Bloco Interrogação
+Brick Block;Bloco de Tijolo
+POW Block;Bloco POW
+Goal Pole;Bandeira Final
+Flagpole;Mastro da Bandeira
+Green Shell;Casco Verde
+Red Shell;Casco Vermelho
+Blue Shell;Casco Azul
+Spiny Shell;Casco com Espinhos
+Banana Peel;Casca de Banana
+Golden Mushroom;Cogumelo Dourado
+Lightning;Raio
+Super Horn;Superbuzina
+Crazy Eight;Oito Louco
+Rainbow Road;Estrada Arco-Íris
+Mushroom Cup;Copa Cogumelo
+Flower Cup;Copa Flor
+Star Cup;Copa Estrela
+Special Cup;Copa Especial
+Shell Cup;Copa Casco
+Banana Cup;Copa Banana
+Leaf Cup;Copa Folha
+Lightning Cup;Copa Raio
+Grand Prix;Grande Prêmio
+Time Trials;Contra o Tempo
+VS Race;Corrida VS
+Battle Mode;Modo Batalha
+Knockout Tour;Turnê Eliminatória
+Free Roam;Exploração Livre
+Drift;Derrapagem
+Mini-Turbo;Miniturbo
+Super Mini-Turbo;Super Miniturbo
+Ultra Mini-Turbo;Ultra Miniturbo
+Trick;Manobra
+Boost Pad;Painel de Impulso
+Smart Steering;Direção Inteligente
+Auto-Accelerate;Aceleração Automática
+Lap;Volta
+Final Lap;Última Volta
+Minigame;Minijogo
+Superstar;Superestrela
+Dice Block;Bloco de Dados
+Golden Pipe;Cano Dourado
+Warp Block;Bloco de Teleporte
+Boo Bell;Sino do Boo
+Chance Time;Hora da Sorte
+Bonus Star;Estrela Bônus
+Jamboree Buddy;Parceiro Jamboree
+Banana Bunch;Cacho de Bananas
+Golden Banana;Banana Dourada
+KONG Letters;Letras KONG
+Barrel Cannon;Barril Canhão
+Link;Link
+Zelda;Zelda
+Princess Zelda;Princesa Zelda
+Ganondorf;Ganondorf
+Ganon;Ganon
+Calamity Ganon;Ganon, a Calamidade
+Demon King;Rei Demônio
+Impa;Impa
+Purah;Purah
+Robbie;Robbie
+Sidon;Sidon
+Tulin;Tulin
+Yunobo;Yunobo
+Riju;Riju
+Mineru;Mineru
+Rauru;Rauru
+Sonia;Sonia
+Mipha;Mipha
+Daruk;Daruk
+Revali;Revali
+Urbosa;Urbosa
+Tingle;Tingle
+Beedle;Beedle
+Hestu;Hestu
+Great Deku Tree;Grande Árvore Deku
+Master Sword;Espada Mestra
+Hylian Shield;Escudo Hyliano
+Triforce;Triforce
+Triforce of Courage;Triforce da Coragem
+Triforce of Wisdom;Triforce da Sabedoria
+Triforce of Power;Triforce do Poder
+Heart Container;Recipiente de Coração
+Heart Piece;Pedaço de Coração
+Piece of Heart;Pedaço de Coração
+Stamina Vessel;Recipiente de Vigor
+Spirit Orb;Orbe Espiritual
+Light of Blessing;Luz da Bênção
+Korok;Korok
+Korok Seed;Semente de Korok
+Rupee;Rupia
+Rupees;Rupias
+Green Rupee;Rupia Verde
+Blue Rupee;Rupia Azul
+Red Rupee;Rupia Vermelha
+Purple Rupee;Rupia Roxa
+Silver Rupee;Rupia Prateada
+Gold Rupee;Rupia Dourada
+Sheikah;Sheikah
+Sheikah Slate;Tablete Sheikah
+Purah Pad;Tablete de Purah
+Ultrahand;Ultramão
+Fuse;Fusão
+Ascend;Ascensão
+Recall;Retrocesso
+Autobuild;Construção Automática
+Paraglider;Parapente
+Zonai;Zonai
+Zonai Device;Dispositivo Zonai
+Zonaite;Zonaito
+Energy Cell;Célula de Energia
+Gloom;Miasma
+Malice;Malícia
+Blood Moon;Lua Sangrenta
+Guardian;Guardião
+Lynel;Lynel
+Bokoblin;Bokoblin
+Moblin;Moblin
+Lizalfos;Lizalfos
+Hinox;Hinox
+Stone Talus;Talus de Pedra
+Molduga;Molduga
+Gleeok;Gleeok
+Frox;Frox
+Flux Construct;Construto de Fluxo
+Gibdo;Gibdo
+ChuChu;ChuChu
+Keese;Keese
+Octorok;Octorok
+Wizzrobe;Wizzrobe
+Yiga Clan;Clã Yiga
+Hyrule;Hyrule
+Hyrule Castle;Castelo de Hyrule
+Kakariko Village;Vila Kakariko
+Hateno Village;Vila Hateno
+Zora's Domain;Domínio dos Zora
+Goron City;Cidade Goron
+Gerudo Town;Cidade Gerudo
+Rito Village;Vila Rito
+Lost Woods;Bosque Perdido
+Death Mountain;Montanha da Morte
+Great Plateau;Grande Platô
+Great Sky Island;Grande Ilha Celeste
+The Depths;As Profundezas
+Sky Islands;Ilhas Celestes
+Lookout Landing;Forte de Vigia
+Ancient Arrow;Flecha Ancestral
+Bomb Flower;Flor-Bomba
+Brightbloom Seed;Semente Luminescente
+Fairy;Fada
+Great Fairy;Grande Fada
+Monster Extract;Extrato de Monstro
+Star Fragment;Fragmento de Estrela
+Sage's Will;Vontade do Sábio
+Secret Stone;Pedra Secreta
+Imprisoning War;Guerra do Aprisionamento
+Divine Beast;Besta Divina
+Shrine Quest;Missão de Santuário
+Side Adventure;Aventura Secundária
+Echoes;Ecos
+Tri Rod;Cajado de Tri
+Still World;Mundo Imóvel
+Pokémon;Pokémon
+Pokédex;Pokédex
+Poké Ball;Poké Bola
+Great Ball;Grande Bola
+Ultra Ball;Ultra Bola
+Master Ball;Bola Mestra
+Premier Ball;Bola Premier
+Dusk Ball;Bola Sombria
+Quick Ball;Bola Rápida
+Timer Ball;Bola Cronômetro
+Luxury Ball;Bola de Luxo
+Heal Ball;Bola de Cura
+Nest Ball;Bola Ninho
+Net Ball;Bola Rede
+Dive Ball;Bola Mergulho
+Repeat Ball;Bola Repetição
+Beast Ball;Bola Fera
+Apricorn;Bolota
+Super Potion;Super Poção
+Hyper Potion;Hiper Poção
+Max Potion;Poção Máxima
+Full Restore;Restauração Completa
+Full Heal;Cura Total
+Max Revive;Reviver Máximo
+Paralyze Heal;Cura Paralisia
+Burn Heal;Cura Queimadura
+Ice Heal;Cura Congelamento
+Awakening;Despertar
+Max Ether;Éter Máximo
+Max Elixir;Elixir Máximo
+Rare Candy;Doce Raro
+Exp. Candy;Doce de EXP
+Exp. Share;Compartilhar EXP
+Technical Machine;Máquina Técnica (TM)
+Hidden Machine;Máquina Oculta (HM)
+Held Item;Item Segurado
+Berry;Fruta
+Oran Berry;Fruta Oran
+Sitrus Berry;Fruta Sitrus
+Lum Berry;Fruta Lum
+Evolution Stone;Pedra de Evolução
+Fire Stone;Pedra do Fogo
+Water Stone;Pedra da Água
+Thunder Stone;Pedra do Trovão
+Leaf Stone;Pedra da Folha
+Moon Stone;Pedra da Lua
+Sun Stone;Pedra do Sol
+Shiny Stone;Pedra Brilhante
+Dusk Stone;Pedra do Crepúsculo
+Dawn Stone;Pedra da Alvorada
+Ice Stone;Pedra do Gelo
+Mega Evolution;Megaevolução
+Mega Stone;Megapedra
+Key Stone;Pedra-Chave
+Z-Move;Movimento Z
+Dynamax;Dynamax
+Gigantamax;Gigantamax
+Terastallize;Terastalizar
+Tera Type;Tipo Tera
+Tera Raid;Raide Tera
+Shiny Pokémon;Pokémon Brilhante
+Alpha Pokémon;Pokémon Alfa
+Paradox Pokémon;Pokémon Paradoxo
+Legendary Pokémon;Pokémon Lendário
+Mythical Pokémon;Pokémon Mítico
+Starter Pokémon;Pokémon Inicial
+Regional Form;Forma Regional
+Gym;Ginásio
+Gym Leader;Líder de Ginásio
+Gym Badge;Insígnia de Ginásio
+Elite Four;Elite dos Quatro
+Champion;Campeão
+Pokémon League;Liga Pokémon
+Pokémon Center;Centro Pokémon
+Poké Mart;Loja Pokémon
+Wild Pokémon;Pokémon Selvagem
+Trainer;Treinador
+Trainer Battle;Batalha de Treinador
+Double Battle;Batalha em Dupla
+Catch;Capturar
+Capture;Capturar
+Flee;Fugir
+PC Box;Caixa do PC
+Day Care;Creche Pokémon
+Egg;Ovo
+Hatch;Chocar
+Breeding;Criação
+Nature;Natureza
+Hidden Ability;Habilidade Oculta
+Moveset;Conjunto de Golpes
+Power Points;Pontos de Poder (PP)
+Super Effective;Super Efetivo
+Not Very Effective;Pouco Efetivo
+No Effect;Sem Efeito
+Badly Poisoned;Gravemente Envenenado
+Flinched;Recuou
+Infatuated;Apaixonado
+Normal-type;Tipo Normal
+Fire-type;Tipo Fogo
+Water-type;Tipo Água
+Grass-type;Tipo Planta
+Electric-type;Tipo Elétrico
+Ice-type;Tipo Gelo
+Fighting-type;Tipo Lutador
+Poison-type;Tipo Venenoso
+Ground-type;Tipo Terrestre
+Flying-type;Tipo Voador
+Psychic-type;Tipo Psíquico
+Bug-type;Tipo Inseto
+Rock-type;Tipo Pedra
+Ghost-type;Tipo Fantasma
+Dragon-type;Tipo Dragão
+Dark-type;Tipo Sombrio
+Steel-type;Tipo Aço
+Fairy-type;Tipo Fada
+Lumiose City;Cidade de Lumiose
+Blade;Blade
+Driver;Driver
+Talent Art;Arte de Talento
+Battle Art;Arte de Batalha
+Chain Attack;Ataque em Cadeia
+Break;Quebra
+Topple;Queda
+Smash;Esmagamento
+Burst;Explosão
+Daze;Atordoamento
+Ouroboros;Ouroboros
+Interlink;Interligação
+Skell;Skell
+Overdrive;Sobrecarga
+FrontierNav;FrontierNav
+New Los Angeles;Nova Los Angeles
+Affinity;Afinidade
+Affinity Chart;Mapa de Afinidade
+Heart-to-Heart;Conversa Sincera
+Collectopedia;Coletopédia
+Core Crystal;Cristal Núcleo
+Nopon;Nopon
+Monado;Monado
+Aegis;Aegis
+Auto-Attack;Ataque Automático
+Art Cancel;Cancelamento de Arte
+Soul Voice;Voz da Alma
+Field Skill;Habilidade de Campo
+Hero Quest;Missão de Herói
+Ascension Quest;Missão de Ascensão
+Emblem Ring;Anel de Emblema
+Engage;Fusão
+Support Conversation;Conversa de Apoio
+Support Rank;Nível de Apoio
+Class Change;Mudança de Classe
+Master Seal;Selo Mestre
+Second Seal;Segundo Selo
+Weapon Triangle;Triângulo de Armas
+Divine Pulse;Pulso Divino
+Dragon's Time Crystal;Cristal Temporal do Dragão
+Gambit;Gambito
+Battalion;Batalhão
+Combat Art;Arte de Combate
+Crest;Brasão
+Somniel;Somniel
+Pegasus Knight;Cavaleiro Pégaso
+Wyvern Rider;Cavaleiro Wyvern
+Paladin;Paladino
+Mage;Mago
+Sage;Sábio
+Cleric;Clérigo
+Bishop;Bispo
+Archer;Arqueiro
+Sniper;Atirador de Elite
+Thief;Ladrão
+Assassin;Assassino
+Dancer;Dançarino
+Myrmidon;Mirmidão
+Swordmaster;Mestre da Espada
+Mercenary;Mercenário
+Hero;Herói
+Fighter;Lutador
+Warrior;Guerreiro
+Knight;Cavaleiro
+General;General
+Cavalier;Cavaleiro Montado
+Great Knight;Grande Cavaleiro
+Samus;Samus
+Samus Aran;Samus Aran
+Chozo;Chozo
+Metroid;Metroid
+Morph Ball;Morfosfera
+Varia Suit;Traje Varia
+Gravity Suit;Traje Gravitacional
+Power Suit;Traje de Energia
+Charge Beam;Raio Carregado
+Ice Beam;Raio de Gelo
+Wave Beam;Raio de Onda
+Plasma Beam;Raio de Plasma
+Grapple Beam;Raio Gancho
+Missile;Míssil
+Super Missile;Super Míssil
+Power Bomb;Bomba de Energia
+Energy Tank;Tanque de Energia
+Missile Tank;Tanque de Mísseis
+Screw Attack;Ataque Parafuso
+Space Jump;Pulo Espacial
+Speed Booster;Acelerador
+Shinespark;Impulso Relâmpago
+Scan Visor;Visor de Escaneamento
+Thermal Visor;Visor Térmico
+X-Ray Visor;Visor de Raio-X
+Save Station;Estação de Salvamento
+Map Station;Estação de Mapa
+Recharge Station;Estação de Recarga
+Space Pirates;Piratas Espaciais
+Ridley;Ridley
+Mother Brain;Mother Brain
+Kraid;Kraid
+Phazon;Phazon
+Bells;Sinos
+Nook Miles;Milhas Nook
+Tom Nook;Tom Nook
+Isabelle;Isabelle
+Timmy and Tommy;Timmy e Tommy
+Blathers;Sócrates
+Brewster;Fígaro
+K.K. Slider;Totakeke
+Resident Services;Serviços para Residentes
+Nook's Cranny;Loja do Nook
+Able Sisters;Irmãs Able
+Museum;Museu
+Dodo Airlines;Dodo Airlines
+DIY Recipe;Receita Faça Você Mesmo
+Workbench;Bancada de Trabalho
+Turnip;Nabo
+Villager;Morador
+Terraforming;Terraformação
+Fossil;Fóssil
+Sea Creature;Criatura Marinha
+Gyroid;Giroide
+Net;Rede
+Fishing Rod;Vara de Pescar
+Shovel;Pá
+Watering Can;Regador
+Vaulting Pole;Vara de Salto
+Ladder;Escada
+Wet Suit;Roupa de Mergulho
+Inkling;Inkling
+Octoling;Octoling
+Turf War;Guerra Territorial
+Anarchy Battle;Batalha Anárquica
+Salmon Run;Salmon Run
+Splatfest;Splatfest
+Splatted;Liquidado
+Super Jump;Supersalto
+Sub Weapon;Arma Secundária
+Special Weapon;Arma Especial
+Main Weapon;Arma Principal
+Ink Tank;Tanque de Tinta
+Golden Egg;Ovo Dourado
+Power Egg;Ovo de Energia
+Booyah;Mandou Bem
+This Way;Por Aqui
+Kirby;Kirby
+Copy Ability;Habilidade de Cópia
+Inhale;Inalar
+Warp Star;Estrela de Transporte
+Waddle Dee;Waddle Dee
+King Dedede;Rei Dedede
+Meta Knight;Meta Knight
+Maxim Tomato;Tomate Maxim
+Pikmin;Pikmin
+Red Pikmin;Pikmin Vermelho
+Yellow Pikmin;Pikmin Amarelo
+Blue Pikmin;Pikmin Azul
+Purple Pikmin;Pikmin Roxo
+White Pikmin;Pikmin Branco
+Rock Pikmin;Pikmin Pedra
+Winged Pikmin;Pikmin Alado
+Ice Pikmin;Pikmin de Gelo
+Glow Pikmin;Pikmin Brilhante
+Onion;Cebola
+Nectar;Néctar
+Ultra-Spicy Spray;Spray Ultrapicante
+Dandori;Dandori
+Olimar;Olimar
+Oatchi;Oatchi
+Final Smash;Smash Final
+Smash Ball;Bola Smash
+Assist Trophy;Troféu Assistente
+Stock;Vidas
+Stage Hazard;Perigo de Cenário
+Battlefield;Campo de Batalha
+Final Destination;Destino Final
+Recovery;Recuperação
+Meteor Smash;Golpe Meteoro
+Grab;Agarrar
+Throw;Arremessar
+Tilt Attack;Ataque Direcional
+Smash Attack;Ataque Smash
+Neutral Special;Especial Neutro
+Side Special;Especial Lateral
+Up Special;Especial para Cima
+Down Special;Especial para Baixo
+Cyberware;Cibernética
+Quickhack;Hack Rápido
+Netrunner;Trilha-Rede
+Ripperdoc;Medicânico
+Street Cred;Credibilidade
+Fixer;Fixer
+Gig;Serviço
+Braindance;Neurodança
+Breach Protocol;Protocolo de Invasão
+Overclock;Overclock
+Sandevistan;Sandevistan
+Mantis Blades;Lâminas Louva-a-Deus
+Gorilla Arms;Braços de Gorila
+Monowire;Monocabo
+Smart Weapon;Arma Inteligente
+Power Weapon;Arma de Potência
+Tech Weapon;Arma Tecnológica
+Crafting Spec;Especificação de Criação
+Wanted Level;Nível de Procurado
+Cloud;Cloud
+Tifa;Tifa
+Aerith;Aerith
+Barret;Barret
+Sephiroth;Sephiroth
+Yuffie;Yuffie
+Red XIII;Red XIII
+Materia;Matéria
+Mako;Mako
+Shinra;Shinra
+Midgar;Midgar
+Limit Break;Limite
+ATB Gauge;Barra de ATB
+Phoenix Down;Pena de Fênix
+Gil;Gil
+Chocobo;Chocobo
+Moogle;Moogle

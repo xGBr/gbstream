@@ -85,6 +85,33 @@ describe('conexão da placa', () => {
     await context.close();
   });
 
+  test('o glossário padrão aparece só como ícone ⓘ com o caminho do arquivo', async () => {
+    const { page, context, errors } = await openApp(browser, preview.url);
+    await page.waitForSelector('[data-testid="studio-telemetry-sidebar"]', { timeout: 15000 }).catch(async () => {
+      await page.click('[data-testid="toggle-telemetry-sidebar-btn"]');
+    });
+    await page.click('[data-testid="inspector-tab-translate"]');
+    const info = page.locator('[data-testid="translation-glossary-builtin-info"]');
+    await info.waitFor({ state: 'visible', timeout: 10000 });
+    // a caixa de digitação continua vazia: as regras do padrão não aparecem nela
+    assert.equal(await page.inputValue('[data-testid="translation-glossary"]'), '');
+    assert.match(await page.locator('[data-testid="translation-glossary-count"]').textContent(), /0 regras \+ 1\.\d{3} padrão/);
+    // passar o mouse mostra onde está o arquivo
+    const tip = page.locator('#translation-glossary-builtin-tip');
+    assert.equal(await tip.isVisible(), false);
+    await info.hover();
+    await tip.waitFor({ state: 'visible', timeout: 3000 });
+    assert.match(await page.locator('[data-testid="translation-glossary-builtin-path"]').textContent(), /CapiView\\resources\\glossario-padrao\.csv$/);
+    assert.match(await tip.textContent(), /regras/);
+    // o botão abre a pasta pelo comando do app
+    await page.click('[data-testid="translation-glossary-builtin-open"]');
+    const calls = await page.evaluate(() => window.__calls);
+    const open = calls.find((c) => c.cmd === 'open_output_folder');
+    assert.match(open.args.path, /CapiView\\resources$/);
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+
   test('o botão de forçar reconexão só tem ícone e continua acessível', async () => {
     const { page, context } = await openApp(browser, preview.url);
     const button = page.locator('[data-testid="force-reconnect-btn"]');

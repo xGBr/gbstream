@@ -1,6 +1,6 @@
 //! Comandos IPC expostos à interface.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::capture;
 
@@ -32,6 +32,61 @@ pub fn open_output_folder(path: String) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+// ---- Glossário padrão de tradução (arquivo que acompanha a instalação) ----
+
+const BUILTIN_GLOSSARY_RESOURCE: &str = "resources/glossario-padrao.csv";
+const BUILTIN_GLOSSARY_MAX_BYTES: u64 = 2 * 1024 * 1024;
+
+#[derive(serde::Serialize)]
+pub struct BuiltinGlossary {
+    /// Conteúdo do arquivo (UTF-8, sem BOM).
+    pub text: String,
+    /// Caminho completo do arquivo, para o usuário encontrar e editar.
+    pub path: String,
+    /// Pasta que contém o arquivo.
+    pub folder: String,
+}
+
+/// Remove o prefixo `\\?\` que o Windows coloca em caminhos absolutos e que o usuário não reconhece.
+fn display_path(path: &Path) -> String {
+    let text = path.to_string_lossy().to_string();
+    text.strip_prefix(r"\\?\")
+        .map(str::to_string)
+        .unwrap_or(text)
+}
+
+fn read_glossary_file(path: &Path) -> Result<String, String> {
+    let meta =
+        std::fs::metadata(path).map_err(|e| format!("Glossário padrão não encontrado: {e}"))?;
+    if meta.len() > BUILTIN_GLOSSARY_MAX_BYTES {
+        return Err("O arquivo do glossário padrão é grande demais (máximo 2 MB).".to_string());
+    }
+    let bytes =
+        std::fs::read(path).map_err(|e| format!("Não foi possível ler o glossário padrão: {e}"))?;
+    let text = String::from_utf8_lossy(&bytes);
+    Ok(text.trim_start_matches('\u{feff}').to_string())
+}
+
+/// Lê o glossário padrão instalado junto com o app e diz onde ele está.
+#[tauri::command]
+pub fn get_builtin_glossary(app: tauri::AppHandle) -> Result<BuiltinGlossary, String> {
+    use tauri::Manager;
+    let path: PathBuf = app
+        .path()
+        .resolve(
+            BUILTIN_GLOSSARY_RESOURCE,
+            tauri::path::BaseDirectory::Resource,
+        )
+        .map_err(|e| e.to_string())?;
+    let text = read_glossary_file(&path)?;
+    let folder = path.parent().map(display_path).unwrap_or_default();
+    Ok(BuiltinGlossary {
+        text,
+        path: display_path(&path),
+        folder,
+    })
 }
 
 const RELEASES_URL_PREFIX: &str = "https://github.com/xGBr/gbstream/releases";
@@ -67,11 +122,17 @@ mod release_url_tests {
 
     #[test]
     fn accepts_only_own_repository_releases() {
-        assert!(is_release_url("https://github.com/xGBr/gbstream/releases/latest"));
-        assert!(is_release_url("https://github.com/xGBr/gbstream/releases/tag/v0.1.0-build.5"));
+        assert!(is_release_url(
+            "https://github.com/xGBr/gbstream/releases/latest"
+        ));
+        assert!(is_release_url(
+            "https://github.com/xGBr/gbstream/releases/tag/v0.1.0-build.5"
+        ));
         assert!(!is_release_url("https://evil.example/releases"));
         assert!(!is_release_url("https://github.com/other/repo/releases"));
-        assert!(!is_release_url("https://github.com/xGBr/gbstream/releases x"));
+        assert!(!is_release_url(
+            "https://github.com/xGBr/gbstream/releases x"
+        ));
     }
 }
 
@@ -118,4 +179,32 @@ pub async fn install_app_update(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn get_app_version(app: tauri::AppHandle) -> String {
     app.package_info().version.to_string()
+}
+
+#[cfg(test)]
+mod glossary_tests {
+    use super::{display_path, read_glossary_file};
+    use std::path::Path;
+
+    #[test]
+    fn glossario_remove_bom_e_prefixo_do_windows() {
+        let dir = std::env::temp_dir().join(format!("capiview-glossario-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("g.csv");
+        std::fs::write(&file, "\u{feff}Super Mushroom;Supercogumelo\n").unwrap();
+        assert_eq!(
+            read_glossary_file(&file).unwrap(),
+            "Super Mushroom;Supercogumelo\n"
+        );
+        assert!(read_glossary_file(&dir.join("nao-existe.csv")).is_err());
+        assert_eq!(
+            display_path(Path::new(r"\\?\C:\App\g.csv")),
+            r"C:\App\g.csv"
+        );
+        assert_eq!(
+            display_path(Path::new("/usr/lib/capiview/g.csv")),
+            "/usr/lib/capiview/g.csv"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

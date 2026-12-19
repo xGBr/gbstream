@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { Download, Languages, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { Download, Info, Languages, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { useBuiltinGlossary } from '../hooks/useBuiltinGlossary';
+import { copyTextToClipboard } from '../utils/diagnostics';
 import type { TranslationStatus } from '../hooks/useGameTranslation';
 import {
   DEFAULT_SUBTITLE_STYLE,
@@ -173,6 +175,24 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [glossaryFeedback, setGlossaryFeedback] = useState<string | null>(null);
+  const builtinGlossary = useBuiltinGlossary();
+  const builtinCount = builtinGlossary?.entries.length ?? 0;
+
+  const handleCopyGlossaryPath = async () => {
+    if (!builtinGlossary) return;
+    const ok = await copyTextToClipboard(builtinGlossary.path);
+    setGlossaryFeedback(ok ? 'Caminho do arquivo copiado.' : 'Não consegui copiar o caminho.');
+  };
+
+  const handleOpenGlossaryFolder = () => {
+    if (!builtinGlossary) return;
+    const invoke = (window as unknown as {
+      __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: unknown) => Promise<unknown> };
+    }).__TAURI_INTERNALS__?.invoke;
+    void invoke?.('open_output_folder', { path: builtinGlossary.folder }).catch(() =>
+      setGlossaryFeedback('Não consegui abrir a pasta. Copie o caminho e abra pelo Explorador.')
+    );
+  };
   const glossaryCount = parseGlossaryEntries(config.glossary).length;
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -433,10 +453,77 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
         </div>
       </div>
 
-      <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-1.5">
-        <label htmlFor="translation-glossary" className="text-xs font-medium text-zinc-100">
-          Glossário do jogo
-        </label>
+      <div className="relative rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-1.5">
+        <div className="flex items-center gap-1.5">
+          <label htmlFor="translation-glossary" className="text-xs font-medium text-zinc-100">
+            Glossário do jogo
+          </label>
+          {builtinGlossary && (
+            <span className="group inline-flex" data-testid="translation-glossary-builtin-info">
+              <button
+                type="button"
+                aria-label="Sobre o glossário padrão que já vem com o app"
+                aria-describedby="translation-glossary-builtin-tip"
+                className="p-0.5 rounded text-sky-300 hover:text-sky-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400 cursor-help"
+              >
+                <Info className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <span
+                id="translation-glossary-builtin-tip"
+                role="tooltip"
+                className="hidden group-hover:block group-focus-within:block absolute inset-x-1 bottom-[calc(100%-2rem)] z-40"
+              >
+                <span className="block rounded-lg bg-zinc-950 border border-white/[0.12] shadow-xl p-3 space-y-2 text-[11px] leading-relaxed text-zinc-300 font-normal">
+                  <span className="block">
+                    O app já traz um glossário padrão com{' '}
+                    <strong className="text-zinc-100">{builtinCount.toLocaleString('pt-BR')} regras</strong>{' '}
+                    (menus, itens e nomes de jogos da Nintendo e de outros). Ele não aparece na caixa
+                    abaixo, mas está sempre valendo.
+                  </span>
+                  <span className="block">
+                    O que você digitar aqui <strong className="text-zinc-100">soma-se</strong> a ele e,
+                    se repetir um termo, o seu vence.
+                  </span>
+                  <span className="block">
+                    Para editar o arquivo padrão, ele está em:
+                    <span
+                      data-testid="translation-glossary-builtin-path"
+                      className="mt-1 block rounded bg-black/50 border border-white/[0.08] px-2 py-1 font-mono text-[10px] text-sky-200 break-all select-all"
+                    >
+                      {builtinGlossary.path}
+                    </span>
+                  </span>
+                  <span className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleOpenGlossaryFolder}
+                      data-testid="translation-glossary-builtin-open"
+                      className="px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
+                    >
+                      Abrir pasta
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyGlossaryPath}
+                      data-testid="translation-glossary-builtin-copy"
+                      className="px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
+                    >
+                      Copiar caminho
+                    </button>
+                  </span>
+                  <span className="block text-zinc-400">
+                    Reinicie o CapiView depois de editar o arquivo. Atualizar o app restaura o arquivo
+                    original, então guarde suas regras pessoais na caixa abaixo.
+                  </span>
+                  <span className="block text-zinc-400">
+                    Termos de uma palavra só ("Use", "Take") valem quando aparecem sozinhos na tela,
+                    para não estragar frases de diálogo.
+                  </span>
+                </span>
+              </span>
+            </span>
+          )}
+        </div>
         <p className="text-[11px] text-zinc-400 leading-relaxed">
           Formato <span className="text-zinc-200">original = tradução</span>, uma regra por linha ou
           várias separadas por <span className="text-zinc-200">;</span>. Serve para nomes de itens,
@@ -488,7 +575,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
             <span>Limpar</span>
           </button>
           <span className="ml-auto text-[11px] text-zinc-500" data-testid="translation-glossary-count">
-            {glossaryCount} regra{glossaryCount === 1 ? '' : 's'}
+            {glossaryCount} regra{glossaryCount === 1 ? '' : 's'}{builtinCount > 0 ? ` + ${builtinCount.toLocaleString('pt-BR')} padrão` : ''}
           </span>
         </div>
         {glossaryFeedback && (
