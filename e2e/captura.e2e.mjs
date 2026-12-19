@@ -101,4 +101,18 @@ describe('capturas salvas em disco (Tauri simulado)', () => {
     assert.ok(bytes > 3000, `a gravação deveria ter dados, veio ${bytes} bytes`);
     await context.close();
   });
+
+  test('todas as abas do inspetor lateral abrem sem erro', async () => {
+    const { page, context, errors } = await openApp(browser, preview.url);
+    await page.waitForSelector('[data-testid="studio-telemetry-sidebar"]', { timeout: 15000 }).catch(async () => {
+      await page.click('[data-testid="toggle-telemetry-sidebar-btn"]');
+      await page.waitForSelector('[data-testid="studio-telemetry-sidebar"]', { timeout: 5000 });
+    });
+    for (const tab of ['quality', 'framegen', 'color', 'audio', 'display']) {
+      await page.click(`[data-testid="inspector-tab-${tab}"]`);
+      await page.waitForSelector(`[data-testid="inspector-panel-${tab}"]`, { timeout: 5000 });
+    }
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
 });
