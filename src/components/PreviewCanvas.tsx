@@ -4,7 +4,9 @@ import type { TranslationFrameGrabber } from '../hooks/useGameTranslation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readSourceFrames } from '../utils/sourceFrames';
 import { buildDiagnosticReport, copyTextToClipboard } from '../utils/diagnostics';
+import { playShutterSound } from '../utils/shutter';
 import {
+  DEFAULT_SIGNAL_TIMING,
   INITIAL_SIGNAL_HEALTH,
   meanLuma,
   nextSignalHealth,
@@ -274,7 +276,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       setMeasuredSourceFps(fps);
       sourceCountRef.current = 0;
       last = now;
-      healthState = nextSignalHealth(healthState, { fps, luma: fps > 0 ? sampleLuma() : null });
+      // Janela minimizada ou em segundo plano: o navegador segura os quadros e isso não é perda de sinal
+      if (document.hidden) return;
+      const timing = {
+        ...DEFAULT_SIGNAL_TIMING,
+        ...((window as unknown as { __capiviewSignalTiming?: Partial<typeof DEFAULT_SIGNAL_TIMING> })
+          .__capiviewSignalTiming ?? {}),
+      };
+      healthState = nextSignalHealth(healthState, { fps, luma: fps > 0 ? sampleLuma() : null }, timing);
       setSignalHealth(healthState.health);
     }, 1000);
     return () => window.clearInterval(id);
@@ -455,6 +464,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     const selected = devices.find((d) => d.deviceId === selectedDeviceId);
     return selected?.label || devices[0]?.label || 'Placa de Captura USB';
   }, [devices, selectedDeviceId]);
+
+  const [shutterFlashKey, setShutterFlashKey] = useState(0);
 
   const showToast = useCallback((msg: string) => {
     setStageToast(msg);
@@ -2137,6 +2148,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const handleTakeScreenshot = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    // Aviso imediato de que o print foi tirado: borda iluminada + som de câmera
+    setShutterFlashKey((k) => k + 1);
+    playShutterSound();
     try {
       const dataUrl = canvas.toDataURL('image/png');
       const now = new Date();
@@ -2489,9 +2503,19 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             <span>
               {signalHealth === 'frozen'
                 ? 'A placa não está enviando imagem nova. Verifique o cabo USB/HDMI ou use Forçar reconexão.'
-                : 'Imagem preta há alguns segundos. O console pode estar desligado ou sem sinal HDMI.'}
+                : 'A imagem está totalmente preta há bastante tempo. Pode ser só uma tela de carregamento; se não for, confira se o console está ligado e o cabo HDMI.'}
             </span>
           </div>
+        )}
+
+        {/* Efeito de print: a key reinicia a animação a cada print */}
+        {shutterFlashKey > 0 && (
+          <div
+            key={shutterFlashKey}
+            aria-hidden="true"
+            data-testid="screenshot-flash"
+            className="capiview-shutter-flash pointer-events-none absolute inset-0 z-40"
+          />
         )}
 
         {/* Toast discreto de ação (Screenshot / Clipe Replay) */}

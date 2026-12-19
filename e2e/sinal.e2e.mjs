@@ -24,11 +24,23 @@ after(async () => {
 
 describe('aviso de sinal sem imagem', () => {
   test('imagem preta por alguns segundos mostra o aviso', async () => {
-    const { page, context } = await openApp(blackBrowser, preview.url);
+    const { page, context } = await openApp(blackBrowser, preview.url, {
+      // limites curtos só para o teste não demorar 45 s
+      init: () => { window.__capiviewSignalTiming = { blackAfterSeconds: 4, frozenAfterSeconds: 3 }; },
+    });
     const notice = page.locator('[data-testid="signal-health-notice"]');
     await notice.waitFor({ state: 'visible', timeout: 25000 });
     assert.equal(await notice.getAttribute('data-health'), 'black');
     assert.match(await notice.textContent(), /preta/i);
+    assert.match(await notice.textContent(), /carregamento/i);
+    await context.close();
+  });
+
+  test('com os limites de verdade, 10 s de preto (tela de carregamento) não avisa', async () => {
+    const { page, context } = await openApp(blackBrowser, preview.url);
+    await page.waitForFunction(() => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''), null, { timeout: 15000 });
+    await page.waitForTimeout(10000);
+    assert.equal(await page.locator('[data-testid="signal-health-notice"]').count(), 0);
     await context.close();
   });
 

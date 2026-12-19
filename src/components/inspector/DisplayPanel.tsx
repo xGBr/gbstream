@@ -1,4 +1,5 @@
 import React from 'react';
+import { ShutterSoundToggle } from './ShutterSoundToggle';
 import {
   Activity,
   AlertTriangle,
@@ -301,6 +302,8 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
           </div>
         )}
       </div>
+
+      <ShutterSoundToggle />
 
       {/* Atalhos Globais de Teclado (Hotkeys) */}
       <div
