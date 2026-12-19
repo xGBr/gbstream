@@ -205,6 +205,10 @@ export function looksTranslatable(text: string): boolean {
 export interface GlossaryEntry {
   source: string;
   target: string;
+  /** Veio do glossário padrão do app (não do que o usuário digitou). */
+  builtin?: boolean;
+  /** Só vale quando o texto inteiro da caixa é o termo (menus); nunca dentro de frases. */
+  exactOnly?: boolean;
 }
 
 export const GLOSSARY_MAX_CHARS = 200_000;
@@ -235,15 +239,36 @@ export function parseGlossaryEntries(raw: string): GlossaryEntry[] {
   return [...byKey.values()];
 }
 
+/**
+ * Prepara as regras do glossário padrão: termos de uma palavra só valem sozinhos na tela
+ * ("Use", "Take"), porque dentro de uma frase estragariam o diálogo. Termos de mais de uma
+ * palavra e nomes que não mudam na tradução ("Bowser") continuam valendo também em frases.
+ */
+export function markBuiltinGlossary(entries: GlossaryEntry[]): GlossaryEntry[] {
+  return entries.map((entry) => {
+    const oneWord = !/\s/.test(entry.source.trim());
+    const sameName = entry.source.trim().toLowerCase() === entry.target.trim().toLowerCase();
+    return { ...entry, builtin: true, exactOnly: oneWord && !sameName };
+  });
+}
+
 let lastParsedRaw: string | null = null;
+let lastParsedBuiltin: GlossaryEntry[] | null = null;
 let lastParsed: GlossaryEntry[] = [];
 
-/** Regras ordenadas para uso na tradução (termos maiores primeiro). Guarda o último resultado. */
-export function parseGlossary(raw: string): GlossaryEntry[] {
-  if (raw === lastParsedRaw) return lastParsed;
+/**
+ * Regras ordenadas para uso na tradução (termos maiores primeiro): glossário padrão somado ao
+ * que o usuário digitou. Se o mesmo termo existe nos dois, vale o do usuário.
+ */
+export function parseGlossary(raw: string, builtin: GlossaryEntry[] = []): GlossaryEntry[] {
+  if (raw === lastParsedRaw && builtin === lastParsedBuiltin) return lastParsed;
+  const byKey = new Map<string, GlossaryEntry>();
+  for (const entry of builtin) byKey.set(entry.source.toLowerCase(), entry);
+  for (const entry of parseGlossaryEntries(raw)) byKey.set(entry.source.toLowerCase(), entry);
   // Termos maiores primeiro, para "Super Mushroom" ganhar de "Mushroom"
-  lastParsed = parseGlossaryEntries(raw).sort((a, b) => b.source.length - a.source.length);
+  lastParsed = [...byKey.values()].sort((a, b) => b.source.length - a.source.length);
   lastParsedRaw = raw;
+  lastParsedBuiltin = builtin;
   return lastParsed;
 }
 
@@ -364,13 +389,24 @@ function normalizeKey(text: string): string {
   return text.toLowerCase().replace(/\s+/g, ' ').replace(/[.!?…]+$/, '').trim();
 }
 
+const exactIndexCache = new WeakMap<GlossaryEntry[], Map<string, string>>();
+
 /** Se o texto inteiro é um termo do glossário, devolve a tradução direta. */
 export function glossaryExactMatch(text: string, glossary: GlossaryEntry[]): string | null {
-  const key = normalizeKey(text);
-  for (const entry of glossary) {
-    if (normalizeKey(entry.source) === key) return entry.target;
+  let index = exactIndexCache.get(glossary);
+  if (!index) {
+    index = new Map();
+    for (const entry of glossary) {
+      const key = normalizeKey(entry.source);
+      if (!index.has(key)) index.set(key, entry.target);
+    }
+    exactIndexCache.set(glossary, index);
   }
-  return null;
+  return index.get(normalizeKey(text)) ?? null;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /** Troca termos do glossário por marcadores neutros antes de traduzir. */
@@ -382,10 +418,13 @@ export function protectGlossaryTerms(
   let out = text;
   const lowered = out.toLowerCase();
   glossary.forEach((entry) => {
+    if (entry.exactOnly) return;
     // Evita montar uma regex para cada regra de um glossário grande
-    if (!lowered.includes(entry.source.toLowerCase())) return;
-    const re = new RegExp(`\\b${entry.source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
+    if (entry.builtin ? !out.includes(entry.source) : !lowered.includes(entry.source.toLowerCase())) return;
+    // O padrão do app respeita maiúsculas ("Pick Up" do menu não pega "pick up" de um diálogo)
+    const re = new RegExp(`\\b${escapeRegExp(entry.source)}\\b`, entry.builtin ? 'g' : 'gi');
     if (re.test(out)) {
+      re.lastIndex = 0;
       const token = `Zq${used.length}x`;
       out = out.replace(re, token);
       used.push(entry);

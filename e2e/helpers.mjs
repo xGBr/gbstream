@@ -1,6 +1,6 @@
 // Utilitários dos testes de navegador (câmera falsa gerada em código + app compilado).
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -100,7 +100,7 @@ export function tempDir() {
 export async function openApp(browser, url, { label = 'Game Capture HD60 S+', tauri = true, init } = {}) {
   const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
   await context.addInitScript(
-    ({ label, tauri }) => {
+    ({ label, tauri, glossaryText }) => {
       window.__deviceLabel = label;
       window.__calls = [];
       const original = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices);
@@ -123,6 +123,13 @@ export async function openApp(browser, url, { label = 'Game Capture HD60 S+', ta
             window.__calls.push({ cmd, args: size === undefined ? args : undefined, size });
             if (cmd === 'get_app_version') return Promise.resolve('0.1.99');
             if (cmd === 'list_media') return Promise.resolve([]);
+            if (cmd === 'get_builtin_glossary') {
+              return Promise.resolve({
+                text: glossaryText,
+                path: 'C:\\Users\\Teste\\AppData\\Local\\CapiView\\resources\\glossario-padrao.csv',
+                folder: 'C:\\Users\\Teste\\AppData\\Local\\CapiView\\resources',
+              });
+            }
             if (cmd === 'save_media_begin') {
               return Promise.resolve({ token: 1, path: dir + '\\' + args.fileName, fileName: args.fileName });
             }
@@ -131,7 +138,7 @@ export async function openApp(browser, url, { label = 'Game Capture HD60 S+', ta
         };
       }
     },
-    { label, tauri }
+    { label, tauri, glossaryText: readFileSync(join(process.cwd(), 'src-tauri/resources/glossario-padrao.csv'), 'utf8') }
   );
   if (init) await context.addInitScript(init);
   const page = await context.newPage();

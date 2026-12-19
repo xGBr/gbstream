@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { loadBuiltinGlossary } from '../utils/builtinGlossary';
 import {
   TranslationCache,
+  type GlossaryEntry,
   computeFrameSignature,
   glossaryExactMatch,
   groupOcrLines,
@@ -89,6 +91,7 @@ export function useGameTranslation(
     }
     let cancelled = false;
     let timer: number | undefined;
+    let builtinGlossary: GlossaryEntry[] = [];
     setStatus({ kind: 'starting' });
 
     const run = async () => {
@@ -109,6 +112,8 @@ export function useGameTranslation(
           return;
         }
         if (!translatorRef.current) translatorRef.current = await createEnPtTranslator();
+        builtinGlossary = (await loadBuiltinGlossary())?.entries ?? [];
+        if (cancelled) return;
       } catch (e) {
         if (!cancelled) setStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
         return;
@@ -152,7 +157,7 @@ export function useGameTranslation(
               const ocrMs = performance.now() - t0;
               if (cancelled) return;
 
-              const glossary = parseGlossary(cfg.glossary);
+              const glossary = parseGlossary(cfg.glossary, builtinGlossary);
               const blocks = groupOcrLines(result.lines).filter((b) => looksTranslatable(b.text));
               const t1 = performance.now();
               const boxes: TranslationBox[] = [];
