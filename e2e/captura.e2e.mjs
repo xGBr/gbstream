@@ -112,6 +112,29 @@ describe('conexão da placa', () => {
     await context.close();
   });
 
+  test('as 6 abas do inspetor ficam todas visíveis dentro do painel, sem rolagem horizontal', async () => {
+    const { page, context } = await openApp(browser, preview.url);
+    for (const size of [{ width: 1280, height: 720 }, { width: 1600, height: 900 }, { width: 1920, height: 1080 }]) {
+      await page.setViewportSize(size);
+      await page.waitForSelector('[data-testid="studio-telemetry-sidebar"]', { timeout: 15000 }).catch(async () => {
+        await page.click('[data-testid="toggle-telemetry-sidebar-btn"]');
+        await page.waitForSelector('[data-testid="studio-telemetry-sidebar"]', { timeout: 5000 });
+      });
+      const side = await page.locator('[data-testid="studio-telemetry-sidebar"]').boundingBox();
+      for (const tab of ['quality', 'framegen', 'color', 'audio', 'display', 'translate']) {
+        const box = await page.locator(`[data-testid="inspector-tab-${tab}"]`).boundingBox();
+        assert.ok(box, `aba ${tab} deveria existir (${size.width}px)`);
+        assert.ok(box.x >= side.x - 1 && box.x + box.width <= side.x + side.width + 1, `aba ${tab} cortada em ${size.width}px`);
+        const text = (await page.locator(`[data-testid="inspector-tab-${tab}"]`).textContent()).trim();
+        const clipped = await page.locator(`[data-testid="inspector-tab-${tab}"]`).evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+        assert.equal(clipped, false, `texto da aba "${text}" cortado em ${size.width}px`);
+      }
+      const overflowX = await page.locator('[role="tablist"][aria-label="Seções do painel do Studio"]').evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+      assert.equal(overflowX, false);
+    }
+    await context.close();
+  });
+
   test('o botão de forçar reconexão só tem ícone e continua acessível', async () => {
     const { page, context } = await openApp(browser, preview.url);
     const button = page.locator('[data-testid="force-reconnect-btn"]');
