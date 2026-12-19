@@ -55,6 +55,36 @@ describe('conexão da placa', () => {
     await context.close();
   });
 
+  test('depois de desconectar à mão, tirar e plugar a placa reconecta sozinho', async () => {
+    const { page, context } = await openApp(browser, preview.url);
+    const btn = page.locator('[data-testid="connect-capture-btn"]');
+    await page.waitForFunction(() => /Desconectar/.test(document.querySelector('[data-testid="connect-capture-btn"]')?.textContent ?? ''), null, { timeout: 15000 });
+    await btn.click();
+    await page.waitForFunction(() => /Conectar/.test(document.querySelector('[data-testid="connect-capture-btn"]')?.textContent ?? ''));
+    await page.evaluate(() => { window.__hideCaptureCard = true; navigator.mediaDevices.dispatchEvent(new Event('devicechange')); });
+    await page.waitForTimeout(800);
+    assert.match(await btn.textContent(), /Conectar/);
+    await page.evaluate(() => { window.__hideCaptureCard = false; navigator.mediaDevices.dispatchEvent(new Event('devicechange')); });
+    await page.waitForFunction(() => /Desconectar/.test(document.querySelector('[data-testid="connect-capture-btn"]')?.textContent ?? ''), null, { timeout: 10000 });
+    await context.close();
+  });
+
+  test('Copiar diagnóstico põe versão, placa e FPS medido na área de transferência', async () => {
+    const { page, context } = await openApp(browser, preview.url);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.waitForFunction(() => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''), null, { timeout: 15000 });
+    await page.waitForTimeout(2500); // dá tempo da primeira medição de FPS (1 por segundo)
+    await page.click('[data-testid="copy-diagnostics-btn"]');
+    await page.waitForSelector('[data-testid="studio-stage-toast"]', { timeout: 5000 });
+    const text = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(text, /Diagnóstico CapiView/);
+    assert.match(text, /Versão do app: 0\.1\.99/);
+    assert.match(text, /Placa: Game Capture HD60 S\+/);
+    assert.match(text, /640×360/);
+    assert.match(text, /FPS medido de verdade: (2\d|3\d)/);
+    await context.close();
+  });
+
   test('o botão de forçar reconexão só tem ícone e continua acessível', async () => {
     const { page, context } = await openApp(browser, preview.url);
     const button = page.locator('[data-testid="force-reconnect-btn"]');

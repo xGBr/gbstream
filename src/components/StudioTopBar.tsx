@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Camera,
+  ClipboardList,
   Download,
   Expand,
   History,
@@ -68,6 +69,7 @@ export interface StudioTopBarProps {
   telemetrySidebarOpen: boolean | undefined;
   toggleCaptureConnection: () => void;
   toggleFullscreen: () => void;
+  onCopyDiagnostics: () => void;
 }
 
 /** Barra superior do Studio: conexão da placa, sinal, filtros, captura e atalhos. */
@@ -104,6 +106,7 @@ export const StudioTopBar: React.FC<StudioTopBarProps> = ({
   telemetrySidebarOpen,
   toggleCaptureConnection,
   toggleFullscreen,
+  onCopyDiagnostics,
 }) => {
   return (
     <div className="h-11 bg-[#0B0F17] border-b border-white/[0.08] px-3 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
@@ -179,6 +182,17 @@ export const StudioTopBar: React.FC<StudioTopBarProps> = ({
           className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          data-testid="copy-diagnostics-btn"
+          onClick={onCopyDiagnostics}
+          aria-label="Copiar diagnóstico"
+          title="Copiar diagnóstico (versão, placa, sinal e FPS) para colar no suporte"
+          className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
+        >
+          <ClipboardList className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
 
         <span

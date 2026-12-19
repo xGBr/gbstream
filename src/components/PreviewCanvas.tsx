@@ -3,6 +3,14 @@ import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle, type TranslationBox } from 
 import type { TranslationFrameGrabber } from '../hooks/useGameTranslation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readSourceFrames } from '../utils/sourceFrames';
+import { buildDiagnosticReport, copyTextToClipboard } from '../utils/diagnostics';
+import {
+  INITIAL_SIGNAL_HEALTH,
+  meanLuma,
+  nextSignalHealth,
+  type SignalHealth,
+  type SignalHealthState,
+} from '../utils/signalHealth';
 import { FrameGenRenderer } from '../utils/frameGenRenderer';
 import { canSaveToDisk, describeSavedFolder, saveMediaBlob } from '../utils/mediaSave';
 import {
@@ -235,19 +243,39 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   const [hasSignal, setHasSignal] = useState(false);
   const [measuredSourceFps, setMeasuredSourceFps] = useState(0);
+  const [signalHealth, setSignalHealth] = useState<SignalHealth>('ok');
   useEffect(() => {
     if (!hasSignal) {
       sourceCountRef.current = 0;
       setMeasuredSourceFps(0);
+      setSignalHealth('ok');
       return;
     }
     let last = performance.now();
     sourceCountRef.current = 0;
+    let healthState: SignalHealthState = INITIAL_SIGNAL_HEALTH;
+    const probe = document.createElement('canvas');
+    probe.width = 32;
+    probe.height = 18;
+    const probeCtx = probe.getContext('2d', { willReadFrequently: true });
+    const sampleLuma = (): number | null => {
+      const video = videoRef.current;
+      if (!probeCtx || !video || video.videoWidth === 0) return null;
+      try {
+        probeCtx.drawImage(video, 0, 0, probe.width, probe.height);
+        return meanLuma(probeCtx.getImageData(0, 0, probe.width, probe.height).data);
+      } catch {
+        return null;
+      }
+    };
     const id = window.setInterval(() => {
       const now = performance.now();
-      setMeasuredSourceFps(Math.round((sourceCountRef.current * 1000) / Math.max(1, now - last)));
+      const fps = Math.round((sourceCountRef.current * 1000) / Math.max(1, now - last));
+      setMeasuredSourceFps(fps);
       sourceCountRef.current = 0;
       last = now;
+      healthState = nextSignalHealth(healthState, { fps, luma: fps > 0 ? sampleLuma() : null });
+      setSignalHealth(healthState.health);
     }, 1000);
     return () => window.clearInterval(id);
   }, [hasSignal]);
@@ -1488,6 +1516,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     if (!mediaDevices?.addEventListener) return;
     const handleDeviceChange = () => {
       void scanCaptureDevices({ unlockLabels: false }).then((id) => {
+        // Placa removida: rearma a conexão automática para a próxima vez que for plugada,
+        // mesmo que o usuário tenha desconectado à mão antes.
+        if (!devicesRef.current.some((d) => isCaptureVideoDevice(d.label))) {
+          autoConnectAllowedRef.current = true;
+        }
         if (id) void autoConnectCaptureCard(id);
       });
     };
@@ -2265,6 +2298,54 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     toggleFullscreen,
   ]);
 
+  const handleCopyDiagnostics = useCallback(async () => {
+    let appVersion: string | null = null;
+    try {
+      const tauri = (window as unknown as {
+        __TAURI_INTERNALS__?: { invoke?: (cmd: string) => Promise<unknown> };
+      }).__TAURI_INTERNALS__;
+      const v = await tauri?.invoke?.('get_app_version');
+      if (typeof v === 'string') appVersion = v;
+    } catch {
+      appVersion = null;
+    }
+    const device = devices.find((d) => d.deviceId === selectedDeviceId);
+    const report = buildDiagnosticReport({
+      appVersion,
+      deviceLabel: device?.label ?? null,
+      deviceCount: devices.length,
+      signalWidth: signalInfo?.width ?? null,
+      signalHeight: signalInfo?.height ?? null,
+      signalFps: signalInfo?.fps ? Math.round(signalInfo.fps) : null,
+      measuredFps: measuredSourceFps,
+      targetFps: effectiveFps,
+      monitorFps,
+      canvasWidth: canvasDims.width,
+      canvasHeight: canvasDims.height,
+      health: signalHealth,
+      connected: hasSignal,
+      frameGenEnabled: frameGenConfig.enabled,
+      recording: isRecording,
+      userAgent: navigator.userAgent,
+      generatedAt: new Date(),
+    });
+    const ok = await copyTextToClipboard(report);
+    showToast(ok ? 'Diagnóstico copiado. Cole na conversa de suporte.' : 'Não consegui copiar o diagnóstico.');
+  }, [
+    devices,
+    selectedDeviceId,
+    signalInfo,
+    measuredSourceFps,
+    effectiveFps,
+    monitorFps,
+    canvasDims,
+    signalHealth,
+    hasSignal,
+    frameGenConfig.enabled,
+    isRecording,
+    showToast,
+  ]);
+
   return (
     <section
       aria-label="Monitor da Placa de Captura"
@@ -2332,6 +2413,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         telemetrySidebarOpen={telemetrySidebarOpen}
         toggleCaptureConnection={toggleCaptureConnection}
         toggleFullscreen={toggleFullscreen}
+        onCopyDiagnostics={handleCopyDiagnostics}
       />
       {/* Vídeo mudo dentro da viewport (opacidade mínima 0.01 evita pausa/throttling do decodificador no Chromium) */}
       <video
@@ -2393,6 +2475,23 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             data-testid="recording-pulse-border"
             className="pointer-events-none absolute inset-0 z-10 border-2 border-rose-500 shadow-[inset_0_0_24px_rgba(244,63,94,0.42)] animate-pulse"
           />
+        )}
+
+        {/* Aviso discreto quando a placa está conectada mas sem imagem útil */}
+        {hasSignal && signalHealth !== 'ok' && (
+          <div
+            role="status"
+            data-testid="signal-health-notice"
+            data-health={signalHealth}
+            className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-950/90 border border-amber-500/40 text-xs text-amber-200 shadow-lg"
+          >
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+            <span>
+              {signalHealth === 'frozen'
+                ? 'A placa não está enviando imagem nova. Verifique o cabo USB/HDMI ou use Forçar reconexão.'
+                : 'Imagem preta há alguns segundos. O console pode estar desligado ou sem sinal HDMI.'}
+            </span>
+          </div>
         )}
 
         {/* Toast discreto de ação (Screenshot / Clipe Replay) */}
