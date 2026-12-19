@@ -134,28 +134,6 @@ mod release_url_tests {
             "https://github.com/xGBr/gbstream/releases x"
         ));
     }
-
-    #[test]
-    fn glossario_remove_bom_e_prefixo_do_windows() {
-        let dir = std::env::temp_dir().join(format!("capiview-glossario-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("g.csv");
-        std::fs::write(&file, "\u{feff}Super Mushroom;Supercogumelo\n").unwrap();
-        assert_eq!(
-            read_glossary_file(&file).unwrap(),
-            "Super Mushroom;Supercogumelo\n"
-        );
-        assert!(read_glossary_file(&dir.join("nao-existe.csv")).is_err());
-        assert_eq!(
-            display_path(Path::new(r"\\?\C:\App\g.csv")),
-            r"C:\App\g.csv"
-        );
-        assert_eq!(
-            display_path(Path::new("/usr/lib/capiview/g.csv")),
-            "/usr/lib/capiview/g.csv"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }
 
 /// Dados de uma atualização disponível para instalar dentro do próprio app.
@@ -201,4 +179,32 @@ pub async fn install_app_update(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn get_app_version(app: tauri::AppHandle) -> String {
     app.package_info().version.to_string()
+}
+
+#[cfg(test)]
+mod glossary_tests {
+    use super::{display_path, read_glossary_file};
+    use std::path::Path;
+
+    #[test]
+    fn glossario_remove_bom_e_prefixo_do_windows() {
+        let dir = std::env::temp_dir().join(format!("capiview-glossario-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("g.csv");
+        std::fs::write(&file, "\u{feff}Super Mushroom;Supercogumelo\n").unwrap();
+        assert_eq!(
+            read_glossary_file(&file).unwrap(),
+            "Super Mushroom;Supercogumelo\n"
+        );
+        assert!(read_glossary_file(&dir.join("nao-existe.csv")).is_err());
+        assert_eq!(
+            display_path(Path::new(r"\\?\C:\App\g.csv")),
+            r"C:\App\g.csv"
+        );
+        assert_eq!(
+            display_path(Path::new("/usr/lib/capiview/g.csv")),
+            "/usr/lib/capiview/g.csv"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
