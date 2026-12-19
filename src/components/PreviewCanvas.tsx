@@ -144,6 +144,9 @@ interface PreviewCanvasProps {
 
 type DeviceOption = CaptureDeviceOption;
 
+/** Tempo com o mouse parado, em tela cheia, até o ponteiro sumir. */
+const FULLSCREEN_CURSOR_IDLE_MS = 2500;
+
 export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   translationBoxes,
   translationStyle,
@@ -358,6 +361,42 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showFullscreenHud, setShowFullscreenHud] = useState(true);
+  // Em tela cheia o ponteiro some depois de um tempo parado e volta assim que o mouse se mexe
+  const [cursorHidden, setCursorHidden] = useState(false);
+  const cursorTimerRef = useRef<number | null>(null);
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const scheduleCursorHide = useCallback(() => {
+    if (cursorTimerRef.current) window.clearTimeout(cursorTimerRef.current);
+    cursorTimerRef.current = window.setTimeout(() => setCursorHidden(true), FULLSCREEN_CURSOR_IDLE_MS);
+  }, []);
+  const handleStagePointerMove = useCallback(
+    (event: React.MouseEvent) => {
+      // O navegador dispara "mousemove" falsos quando a tela muda sob um mouse parado: só vale se moveu de verdade
+      const last = lastPointerRef.current;
+      lastPointerRef.current = { x: event.clientX, y: event.clientY };
+      if (last && Math.abs(last.x - event.clientX) < 2 && Math.abs(last.y - event.clientY) < 2) return;
+      setCursorHidden(false);
+      scheduleCursorHide();
+    },
+    [scheduleCursorHide]
+  );
+  const handleStagePointerDown = useCallback(() => {
+    setCursorHidden(false);
+    scheduleCursorHide();
+  }, [scheduleCursorHide]);
+  useEffect(() => {
+    if (!isFullscreen) {
+      if (cursorTimerRef.current) window.clearTimeout(cursorTimerRef.current);
+      cursorTimerRef.current = null;
+      lastPointerRef.current = null;
+      setCursorHidden(false);
+      return;
+    }
+    scheduleCursorHide();
+    return () => {
+      if (cursorTimerRef.current) window.clearTimeout(cursorTimerRef.current);
+    };
+  }, [isFullscreen, scheduleCursorHide]);
   const [nativeDisplay, setNativeDisplay] = useState(() =>
     detectNativeDisplayResolution(
       typeof window !== 'undefined' ? window.screen.width : 1920,
@@ -2449,11 +2488,22 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       {/* Palco de vídeo edge-to-edge */}
       <div
         ref={stageContainerRef}
-        onMouseMove={isFullscreen ? wakeFullscreenHud : undefined}
+        onMouseMove={
+          isFullscreen
+            ? (event) => {
+                wakeFullscreenHud();
+                handleStagePointerMove(event);
+              }
+            : undefined
+        }
+        onMouseDown={isFullscreen ? handleStagePointerDown : undefined}
         onDoubleClick={toggleFullscreen}
+        data-cursor-hidden={isFullscreen && cursorHidden ? 'true' : undefined}
         className={
           isFullscreen
-            ? 'fixed inset-0 z-50 bg-black flex items-center justify-center overflow-hidden'
+            ? `fixed inset-0 z-50 bg-black flex items-center justify-center overflow-hidden${
+                cursorHidden ? ' capiview-cursor-hidden' : ''
+              }`
             : 'relative w-full flex-1 min-h-[380px] flex items-center justify-center overflow-hidden bg-black'
         }
       >

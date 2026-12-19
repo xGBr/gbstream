@@ -50,6 +50,12 @@
   background: rgba(245, 158, 11, 0.35);
 }
 
+/* Tela cheia com o mouse parado: some o ponteiro, inclusive sobre botões (que têm cursor próprio) */
+.capiview-cursor-hidden,
+.capiview-cursor-hidden * {
+  cursor: none !important;
+}
+
 /* Efeito de print: borda iluminada que acende e apaga, com um clarão leve no meio */
 @keyframes capiview-shutter-flash {
   0% {

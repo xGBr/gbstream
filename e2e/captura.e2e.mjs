@@ -171,6 +171,38 @@ describe('conexão da placa', () => {
     await context.close();
   });
 
+  test('em tela cheia o ponteiro some com o mouse parado e volta ao mexer; em janela não some', async () => {
+    const { page, context } = await openApp(browser, preview.url);
+    await page.waitForFunction(() => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''), null, { timeout: 15000 });
+    // em janela o ponteiro nunca é escondido
+    await page.mouse.move(400, 400);
+    await page.waitForTimeout(3500);
+    assert.equal(await page.locator('[data-cursor-hidden="true"]').count(), 0);
+
+    await page.click('[data-testid="studio-fullscreen-btn"]');
+    const hidden = page.locator('[data-cursor-hidden="true"]');
+    await hidden.waitFor({ state: 'attached', timeout: 8000 });
+    assert.equal(await hidden.evaluate((el) => getComputedStyle(el).cursor), 'none');
+    // inclusive sobre botões, que têm cursor próprio
+    const dockButtonCursor = await page.evaluate(() => {
+      const btn = document.querySelector('[data-cursor-hidden="true"] button');
+      return btn ? getComputedStyle(btn).cursor : 'none';
+    });
+    assert.equal(dockButtonCursor, 'none');
+
+    // mexer o mouse traz o ponteiro de volta
+    await page.mouse.move(300, 300);
+    await page.mouse.move(520, 420, { steps: 5 });
+    await page.waitForFunction(() => document.querySelector('[data-cursor-hidden="true"]') === null, null, { timeout: 2000 });
+    // parado de novo, some outra vez
+    await hidden.waitFor({ state: 'attached', timeout: 8000 });
+
+    // sair da tela cheia devolve o ponteiro
+    await page.evaluate(() => document.exitFullscreen());
+    await page.waitForFunction(() => document.querySelector('[data-cursor-hidden="true"]') === null, null, { timeout: 3000 });
+    await context.close();
+  });
+
   test('o botão de forçar reconexão só tem ícone e continua acessível', async () => {
     const { page, context } = await openApp(browser, preview.url);
     const button = page.locator('[data-testid="force-reconnect-btn"]');
