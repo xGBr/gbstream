@@ -117,8 +117,8 @@ Os testes automáticos usam uma câmera simulada. Para conferir com a placa de v
 1. **Conexão:** com o console ligado e o HDMI na placa, abra o CapiView. A placa deve conectar sozinha e o vídeo aparecer.
 2. **Sinal:** na barra do topo, confira o tamanho e o FPS. Um console em 1080p60 deve mostrar `1920×1080` e uns `60fps`. Se aparecer o FPS do monitor (por exemplo, 165), é um erro.
 3. **Reconexão:** clique em Desconectar, depois em Conectar. Em seguida tire e recoloque o cabo USB: a placa deve voltar sozinha.
-4. **Aviso de sem imagem:** desligue o console. Em alguns segundos deve aparecer o aviso de imagem preta ou de placa sem imagem nova.
-5. **Capturas:** tire um print e grave 10 segundos. Os arquivos devem aparecer na Galeria e na pasta `Vídeos\CapiView`. Feche e abra o app: a Galeria deve continuar com eles.
+4. **Aviso de sem imagem:** puxe o cabo USB da placa ou desligue o console. Se a placa parar de enviar imagem, o aviso aparece em uns 6 segundos. Se a imagem ficar totalmente preta, só avisa depois de 45 segundos, para não confundir com telas de carregamento. Uma tela de carregamento comum ou uma cena escura não deve avisar.
+5. **Capturas:** tire um print (a imagem deve piscar com uma borda iluminada e tocar um som de câmera, que dá para desligar na aba Tela) e grave 10 segundos. Os arquivos devem aparecer na Galeria e na pasta `Vídeos\CapiView`. Feche e abra o app: a Galeria deve continuar com eles.
 6. **Som:** escolha a saída de áudio e confira se o jogo toca sem eco ou corte.
 7. **Tradução:** em um jogo com texto em inglês, ligue a tradução e veja se a caixa fica parada com a tela parada.
 8. **Se algo falhar:** clique em **Copiar diagnóstico** (ícone de prancheta na barra do topo) e cole o texto na conversa de suporte, junto com o que você viu.

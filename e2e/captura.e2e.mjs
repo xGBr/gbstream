@@ -135,6 +135,42 @@ describe('conexão da placa', () => {
     await context.close();
   });
 
+  test('tirar um print acende a borda e toca o som de câmera; dá para desligar o som', async () => {
+    const { page, context } = await openApp(browser, preview.url, {
+      init: () => {
+        window.__shutterNodes = 0;
+        const proto = window.AudioContext?.prototype;
+        if (proto) {
+          const original = proto.createBufferSource;
+          proto.createBufferSource = function (...args) {
+            window.__shutterNodes += 1;
+            return original.apply(this, args);
+          };
+        }
+      },
+    });
+    await page.waitForFunction(() => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''), null, { timeout: 15000 });
+    assert.equal(await page.locator('[data-testid="screenshot-flash"]').count(), 0);
+    await page.click('[data-testid="studio-screenshot-btn"]');
+    const flash = page.locator('[data-testid="screenshot-flash"]');
+    await flash.waitFor({ state: 'attached', timeout: 2000 });
+    await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('[data-testid="screenshot-flash"]')).opacity) > 0.2, null, { timeout: 2000 });
+    assert.ok((await page.evaluate(() => window.__shutterNodes)) >= 2, 'o som deveria tocar clique e claque');
+    await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('[data-testid="screenshot-flash"]')).opacity) < 0.01, null, { timeout: 3000 });
+
+    // desliga o som na aba Tela: o efeito visual continua, o som não toca mais
+    await page.waitForSelector('[data-testid="studio-telemetry-sidebar"]', { timeout: 15000 }).catch(async () => {
+      await page.click('[data-testid="toggle-telemetry-sidebar-btn"]');
+    });
+    await page.click('[data-testid="inspector-tab-display"]');
+    await page.locator('[data-testid="shutter-sound-toggle"]').click();
+    const before = await page.evaluate(() => window.__shutterNodes);
+    await page.click('[data-testid="studio-screenshot-btn"]');
+    await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('[data-testid="screenshot-flash"]')).opacity) > 0.2, null, { timeout: 2000 });
+    assert.equal(await page.evaluate(() => window.__shutterNodes), before);
+    await context.close();
+  });
+
   test('o botão de forçar reconexão só tem ícone e continua acessível', async () => {
     const { page, context } = await openApp(browser, preview.url);
     const button = page.locator('[data-testid="force-reconnect-btn"]');
