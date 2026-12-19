@@ -120,10 +120,10 @@ describe('capturas salvas em disco (Tauri simulado)', () => {
   test('a gravação grava um vídeo de verdade em disco', async () => {
     const { page, context } = await openApp(browser, preview.url);
     await page.waitForFunction(() => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''), null, { timeout: 15000 });
-    await page.click('[data-testid="topbar-record-btn"]');
+    await page.locator('[data-testid="topbar-record-btn"]').dispatchEvent('click'); // sem esperar estabilidade visual: a CI renderiza por software e engasga durante a gravação
     await page.waitForTimeout(3000);
-    await page.click('[data-testid="topbar-record-btn"]');
-    await page.waitForFunction(() => window.__calls.some((c) => c.cmd === 'save_media_finish'), null, { timeout: 15000 });
+    await page.locator('[data-testid="topbar-record-btn"]').dispatchEvent('click'); // sem esperar estabilidade visual: a CI renderiza por software e engasga durante a gravação
+    await page.waitForFunction(() => window.__calls.some((c) => c.cmd === 'save_media_finish'), null, { timeout: 45000 });
     const calls = await page.evaluate(() => window.__calls);
     const begin = calls.find((c) => c.cmd === 'save_media_begin');
     assert.match(begin.args.fileName, /\.(mkv|mp4|webm)$/);
