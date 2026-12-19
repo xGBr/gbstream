@@ -96,7 +96,7 @@ Para evitar nomes que prometem mais do que entregam:
 
 ## Capturas de Tela
 
-> As capturas abaixo são do app durante o desenvolvimento e podem mostrar detalhes que mudaram (por exemplo, a tela de áudio foi simplificada).
+> A imagem do Estúdio abaixo usa uma câmera de teste (barras de cor) em um computador sem GPU, por isso o aviso de FPS limitado. A da Galeria é do app durante o desenvolvimento e pode ter detalhes que mudaram.
 
 ### Estúdio de Captura e painel Frame Gen
 <p align="center">
@@ -107,6 +107,21 @@ Para evitar nomes que prometem mais do que entregam:
 <p align="center">
   <img src="docs/images/gallery-view.png" alt="Galeria do CapiView" width="100%" />
 </p>
+
+---
+
+## Testando com a sua placa de captura
+
+Os testes automáticos usam uma câmera simulada. Para conferir com a placa de verdade (por exemplo, a Elgato HD60 S+), siga este roteiro de uns 10 minutos:
+
+1. **Conexão:** com o console ligado e o HDMI na placa, abra o CapiView. A placa deve conectar sozinha e o vídeo aparecer.
+2. **Sinal:** na barra do topo, confira o tamanho e o FPS. Um console em 1080p60 deve mostrar `1920×1080` e uns `60fps`. Se aparecer o FPS do monitor (por exemplo, 165), é um erro.
+3. **Reconexão:** clique em Desconectar, depois em Conectar. Em seguida tire e recoloque o cabo USB: a placa deve voltar sozinha.
+4. **Aviso de sem imagem:** desligue o console. Em alguns segundos deve aparecer o aviso de imagem preta ou de placa sem imagem nova.
+5. **Capturas:** tire um print e grave 10 segundos. Os arquivos devem aparecer na Galeria e na pasta `Vídeos\CapiView`. Feche e abra o app: a Galeria deve continuar com eles.
+6. **Som:** escolha a saída de áudio e confira se o jogo toca sem eco ou corte.
+7. **Tradução:** em um jogo com texto em inglês, ligue a tradução e veja se a caixa fica parada com a tela parada.
+8. **Se algo falhar:** clique em **Copiar diagnóstico** (ícone de prancheta na barra do topo) e cole o texto na conversa de suporte, junto com o que você viu.
 
 ---
 
@@ -166,6 +181,7 @@ npm run dev        # Servidor Express + Vite na porta 3000
 npm run build      # Bundle de produção em /dist
 npm run lint       # Checagem de tipos (tsc --noEmit)
 npm test           # Testes unitários (node:test via tsx)
+npm run test:e2e    # Testes de navegador com câmera simulada (rode `npm run build` antes; `npx playwright install chromium` na primeira vez)
 npm run preview    # Pré-visualiza o build
 ```
 
