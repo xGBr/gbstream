@@ -2,7 +2,10 @@ import { drawTranslationBoxes } from '../utils/translationRenderer';
 import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle, type TranslationBox } from '../utils/gameTranslation';
 import type { TranslationFrameGrabber } from '../hooks/useGameTranslation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { readSourceFrames } from '../utils/sourceFrames';
+import { hasVideoFrameCounter, readSourceFrames } from '../utils/sourceFrames';
+import { canSkipPreviewDraw } from '../utils/previewDraw';
+import { drawStandbyScreen } from '../utils/standbyScreen';
+import { drawFacecamPip } from '../utils/facecamPip';
 import { buildDiagnosticReport, copyTextToClipboard } from '../utils/diagnostics';
 import { playShutterSound } from '../utils/shutter';
 import {
@@ -18,12 +21,11 @@ import { canSaveToDisk, describeSavedFolder, saveMediaBlob } from '../utils/medi
 import {
   AlertTriangle,
   Check,
-  Cpu,
-  HardDrive,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { FullscreenOsdDock } from './FullscreenOsdDock';
+import { StudioPerfOverlay } from './StudioPerfOverlay';
 import { StudioTopBar, type CaptureDeviceOption } from './StudioTopBar';
 import type {
   AudioHardwareCapabilities,
@@ -57,10 +59,8 @@ import {
   buildCanvasFilterString,
   buildImageFilterPipeline,
   buildRecordingFileName,
-  classifyPerformanceLoad,
   computeAudioMeterLevel,
   computeCroppedSourceRect,
-  computeFacecamRect,
   computeMasterMixLevel,
   detectNativeDisplayResolution,
   evaluateAudioCapturePlan,
@@ -69,7 +69,6 @@ import {
   formatCaptureDeviceLabel,
   isCaptureVideoDevice,
   formatChannelLayoutLabel,
-  formatMemoryGb,
   getRequestedChannelCount,
   normalizeAudioCapabilities,
   idealCaptureSize,
@@ -209,6 +208,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   micConfigRef.current = micConfig;
   const drawFrameRef = useRef<((timeMs: number) => void) | null>(null);
   const lastDrawMsRef = useRef<number>(0);
+  /** Marcado a cada render do React: a interface mudou e o canvas precisa ser redesenhado. */
+  const drawDirtyRef = useRef<boolean>(true);
+  useEffect(() => {
+    drawDirtyRef.current = true;
+  });
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const facecamVideoRef = useRef<HTMLVideoElement | null>(null);
   const facecamStreamRef = useRef<MediaStream | null>(null);
@@ -1675,7 +1679,27 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           return;
         }
         forceStandbyRedrawRef.current = false;
+      } else if (videoRef.current) {
+        // Só o preview: sem quadro novo da fonte e sem mudança de interface, redesenhar produz
+        // exatamente a mesma imagem. Gravação, replay, Frame Gen e facecam seguem sem pular.
+        const vid = videoRef.current;
+        const reading = readSourceFrames(vid, sourceCountLastTimeRef.current);
+        if (
+          canSkipPreviewDraw({
+            isRecording: isRecordingRef.current,
+            replayEnabled: enhancementsRef.current.instantReplayEnabled,
+            frameGenEnabled: frameGenConfigRef.current.enabled,
+            facecamEnabled: facecamConfigRef.current.enabled,
+            hasFrameCounter: hasVideoFrameCounter(vid),
+            newSourceFrames: reading.frames,
+            dirty: drawDirtyRef.current,
+            msSinceLastDraw: timeMs - lastDrawMsRef.current,
+          })
+        ) {
+          return;
+        }
       }
+      drawDirtyRef.current = false;
       lastDrawMsRef.current = timeMs;
 
       const w = canvas.width;
@@ -1743,121 +1767,17 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         ctx.restore();
         ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
       } else {
-        if ('filter' in ctx) {
-          ctx.filter = 'none';
-        }
-        const grad = ctx.createLinearGradient(0, 0, w, h);
-        grad.addColorStop(0, '#090D14');
-        grad.addColorStop(1, '#06080D');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, w, h);
-
-        ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
-
-        const lw = 1280;
-        const lh = 720;
-
-        ctx.strokeStyle = 'rgba(245, 158, 11, 0.035)';
-        ctx.lineWidth = 1;
-        const step = 64;
-        ctx.beginPath();
-        for (let x = step; x < lw; x += step) {
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, lh);
-        }
-        for (let y = step; y < lh; y += step) {
-          ctx.moveTo(0, y);
-          ctx.lineTo(lw, y);
-        }
-        ctx.stroke();
-
-        // Mascote Capivara CapiView no centro do palco em standby (recorte limpo sem botões inferiores)
-        const capyImg = capyLogoImgRef.current;
-        if (capyImg && capyImg.complete && capyImg.naturalWidth > 0) {
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighten';
-          const sx = Math.round(capyImg.naturalWidth * 0.24);
-          const sy = Math.round(capyImg.naturalHeight * 0.06);
-          const sw = Math.round(capyImg.naturalWidth * 0.52);
-          const sh = Math.round(capyImg.naturalHeight * 0.55);
-          const drawH = 152;
-          const drawW = Math.round((sw / sh) * drawH);
-          ctx.drawImage(
-            capyImg,
-            sx,
-            sy,
-            sw,
-            sh,
-            (lw - drawW) / 2,
-            lh / 2 - 178,
-            drawW,
-            drawH
-          );
-          ctx.restore();
-        }
-
-        // Logotipo vetorial nítido CAPIVIEW (CAPI branco + VIEW âmbar-dourado)
-        ctx.textBaseline = 'middle';
-        ctx.font = '800 30px "Plus Jakarta Sans", sans-serif';
-        const capiW = ctx.measureText('CAPI').width;
-        const viewW = ctx.measureText('VIEW').width;
-        const totalWordW = capiW + viewW;
-        const startX = (lw - totalWordW) / 2;
-
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#F8FAFC';
-        ctx.fillText('CAPI', startX, lh / 2 - 2);
-
-        const viewGrad = ctx.createLinearGradient(startX + capiW, 0, startX + totalWordW, 0);
-        viewGrad.addColorStop(0, '#FDE047');
-        viewGrad.addColorStop(0.55, '#F59E0B');
-        viewGrad.addColorStop(1, '#F97316');
-        ctx.fillStyle = viewGrad;
-        ctx.fillText('VIEW', startX + capiW, lh / 2 - 2);
-
-        // Tagline do emblema: CAPTURE · RECORD · STREAM
-        ctx.textAlign = 'center';
-        ctx.fillStyle = 'rgba(203, 213, 225, 0.82)';
-        ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
-        ctx.fillText('C A P T U R E   •   R E C O R D   •   S T R E A M', lw / 2, lh / 2 + 23);
-
-        // Arco/filete sutil verde-esmeralda para âmbar (assinatura CapiView)
-        const accentGrad = ctx.createLinearGradient(lw / 2 - 84, 0, lw / 2 + 84, 0);
-        accentGrad.addColorStop(0, 'rgba(34, 197, 94, 0)');
-        accentGrad.addColorStop(0.32, '#22C55E');
-        accentGrad.addColorStop(0.68, '#FACC15');
-        accentGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
-        ctx.strokeStyle = accentGrad;
-        ctx.lineWidth = 2.5;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(lw / 2 - 84, lh / 2 + 40);
-        ctx.quadraticCurveTo(lw / 2, lh / 2 + 33, lw / 2 + 84, lh / 2 + 40);
-        ctx.stroke();
-
-        ctx.fillStyle = 'rgba(161, 161, 170, 0.88)';
-        ctx.font = '400 14px "DM Sans", sans-serif';
-        ctx.fillText(
-          deviceStatusRef.current ??
-            'Conecte a placa de captura via USB/HDMI e clique em "Conectar Placa" acima.',
-          lw / 2,
-          lh / 2 + 64
-        );
-
-        const activePresetLabel =
-          IMAGE_PRESET_OPTIONS.find((p) => p.id === imageConfigRef.current.preset)?.label ??
-          'Personalizado';
-        const activeFilterLabel =
-          FILTER_PRESETS.find((p) => p.id === enhancementsRef.current.filterPreset)?.label ??
-          'VANILLA';
-        ctx.fillStyle = 'rgba(34, 211, 238, 0.88)';
-        ctx.font = '500 12px "JetBrains Mono", monospace';
-        ctx.fillText(
-          `Filtro: ${activeFilterLabel} · Cor: ${activePresetLabel} · Nitidez ${enhancementsRef.current.sharpness}%`,
-          lw / 2,
-          lh / 2 + 92
-        );
-        ctx.textAlign = 'left';
+        drawStandbyScreen(ctx, w, h, scaleX, scaleY, {
+          logo: capyLogoImgRef.current,
+          statusText: deviceStatusRef.current,
+          presetLabel:
+            IMAGE_PRESET_OPTIONS.find((p) => p.id === imageConfigRef.current.preset)?.label ??
+            'Personalizado',
+          filterLabel:
+            FILTER_PRESETS.find((p) => p.id === enhancementsRef.current.filterPreset)?.label ??
+            'VANILLA',
+          sharpness: enhancementsRef.current.sharpness,
+        });
       }
 
       // Tradução do texto do jogo      // Tradução do texto do jogo (OCR + tradução offline)
@@ -1873,82 +1793,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         const hasLiveCam = Boolean(
           facecamActiveRef.current && camVid && camVid.readyState >= 2
         );
-        const camRect = computeFacecamRect(
-          1280,
-          720,
-          hasLiveCam && camVid ? camVid.videoWidth || 1280 : 1280,
-          hasLiveCam && camVid ? camVid.videoHeight || 720 : 720,
-          camCfg
-        );
-
-        if (hasLiveCam && camVid) {
-          if (!facecamCanvasRef.current) {
-            facecamCanvasRef.current = document.createElement('canvas');
-          }
-          const camOff = facecamCanvasRef.current;
-          const offW = Math.max(2, Math.round(camRect.width * scaleX));
-          const offH = Math.max(2, Math.round(camRect.height * scaleY));
-          if (camOff.width !== offW || camOff.height !== offH) {
-            camOff.width = offW;
-            camOff.height = offH;
-          }
-          const offCtx = camOff.getContext('2d');
-          if (offCtx) {
-            offCtx.setTransform(1, 0, 0, 1, 0, 0);
-            offCtx.globalCompositeOperation = 'source-over';
-            offCtx.clearRect(0, 0, offW, offH);
-            offCtx.save();
-            if (camCfg.mirror) {
-              offCtx.translate(offW, 0);
-              offCtx.scale(-1, 1);
-            }
-            offCtx.drawImage(camVid, 0, 0, offW, offH);
-            offCtx.restore();
-
-            if (camRect.radius > 0) {
-              const scaledRadius = camRect.radius * Math.min(scaleX, scaleY);
-              offCtx.globalCompositeOperation = 'destination-in';
-              offCtx.fillStyle = '#000000';
-              offCtx.beginPath();
-              offCtx.roundRect(0, 0, offW, offH, scaledRadius);
-              offCtx.fill();
-              offCtx.globalCompositeOperation = 'source-over';
-            }
-
-            ctx.drawImage(camOff, camRect.x, camRect.y, camRect.width, camRect.height);
-          }
-        } else {
-          ctx.save();
-          ctx.fillStyle = 'rgba(13, 18, 27, 0.92)';
-          ctx.beginPath();
-          ctx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
-          ctx.fill();
-          ctx.fillStyle = '#F59E0B';
-          ctx.font = '600 13px "Plus Jakarta Sans", sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(
-            'FACECAM PiP',
-            camRect.x + camRect.width / 2,
-            camRect.y + camRect.height / 2 - 9
-          );
-          ctx.fillStyle = '#94A3B8';
-          ctx.font = '500 11px "JetBrains Mono", monospace';
-          ctx.fillText(
-            'Aguardando câmera',
-            camRect.x + camRect.width / 2,
-            camRect.y + camRect.height / 2 + 10
-          );
-          ctx.restore();
-        }
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
-        ctx.strokeStyle = camCfg.borderColor || '#F59E0B';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-        ctx.restore();
+        drawFacecamPip(ctx, scaleX, scaleY, camCfg, camVid, hasLiveCam, facecamCanvasRef);
       }
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2580,94 +2425,19 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           </div>
         )}
 
-        {/* Overlay de Performance (CPU / Memória / FPS / Frame Gen) em tempo real sobre o vídeo */}
-        {perfOverlayVisible && perfMetrics && (() => {
-          const load = classifyPerformanceLoad({
-            cpuPercent: perfMetrics.cpuPercent,
-            memoryPercent: perfMetrics.memoryPercent,
-            renderFps: perfMetrics.renderFps,
-            targetFps: effectiveFps,
-            monitorFps,
-            isCaptureActive: hasSignal || isRecording,
-            trusted: perfMetrics.source === 'host',
-          });
-          const trustedSystem = perfMetrics.source === 'host';
-          const frameTone =
-            load.level === 'overloaded'
-              ? 'bg-rose-950/85 border-rose-500/70 text-rose-100 shadow-lg animate-pulse'
-              : load.level === 'elevated'
-              ? 'bg-amber-950/80 border-amber-400/60 text-amber-100 shadow-md'
-              : 'bg-zinc-950/75 border-white/15 text-zinc-100';
-
-          return (
-            <div
-              data-testid="canvas-perf-overlay"
-              aria-label="Overlay de monitoramento de performance"
-              className={`pointer-events-none absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2 px-2.5 py-1 rounded-md backdrop-blur-md border text-[11px] font-mono tabular-nums transition-colors ${frameTone}`}
-            >
-              <span className="inline-flex items-center gap-1">
-                <Cpu className="w-3 h-3 text-emerald-400" aria-hidden="true" />
-                <span
-                  title={
-                    trustedSystem
-                      ? 'Uso de CPU do computador (média da última leitura)'
-                      : 'Leitura do sistema indisponível'
-                  }
-                >
-                  CPU {trustedSystem ? `${perfMetrics.cpuPercent}%` : '—'}
-                </span>
-              </span>
-              <span aria-hidden="true" className="text-zinc-600">·</span>
-              <span
-                className="inline-flex items-center gap-1"
-                title={
-                  perfMetrics.memoryTotalMb > 0
-                    ? `${formatMemoryGb(perfMetrics.memoryUsedMb)} / ${formatMemoryGb(perfMetrics.memoryTotalMb)}`
-                    : undefined
-                }
-              >
-                <HardDrive className="w-3 h-3 text-sky-400" aria-hidden="true" />
-                <span>RAM {trustedSystem ? `${perfMetrics.memoryPercent}%` : '—'}</span>
-              </span>
-              <span aria-hidden="true" className="text-zinc-600">·</span>
-              {hasSignal || isRecording ? (
-                <span
-                  className="text-zinc-300"
-                  title="Taxa em que o app redesenha o preview (limitada pela taxa do monitor). Não é o FPS do jogo."
-                >
-                  tela {perfMetrics.renderFps} fps
-                </span>
-              ) : (
-                <span className="text-zinc-500">sem sinal</span>
-              )}
-              {frameGenConfig.enabled && (
-                <>
-                  <span aria-hidden="true" className="text-zinc-600">·</span>
-                  <span className="text-emerald-300">
-                    FG {frameGenPlan.effectiveMultiplier}X ({frameGenPlan.outputFps}fps)
-                  </span>
-                </>
-              )}
-              {measuredSourceFps > 0 && (
-                <>
-                  <span aria-hidden="true" className="text-zinc-600">·</span>
-                  <span title="Quadros novos por segundo recebidos da placa de captura">
-                    fonte {measuredSourceFps} fps
-                  </span>
-                </>
-              )}
-              {load.level !== 'normal' && (
-                <>
-                  <span aria-hidden="true" className="text-zinc-600">·</span>
-                  <span className="inline-flex items-center gap-1 font-semibold uppercase tracking-wide">
-                    <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-                    <span>{load.label}</span>
-                  </span>
-                </>
-              )}
-            </div>
-          );
-        })()}
+        {perfOverlayVisible && perfMetrics && (
+          <StudioPerfOverlay
+            perfMetrics={perfMetrics}
+            effectiveFps={effectiveFps}
+            monitorFps={monitorFps}
+            hasSignal={hasSignal}
+            isRecording={isRecording}
+            frameGenEnabled={frameGenConfig.enabled}
+            frameGenMultiplier={frameGenPlan.effectiveMultiplier}
+            frameGenOutputFps={frameGenPlan.outputFps}
+            measuredSourceFps={measuredSourceFps}
+          />
+        )}
 
         {/* Cenas: Jogo / Só conversa / Volto já (atalhos Alt+1/2/3) */}
         {/* Controle discreto de volume no canto inferior direito (modo janela) */}

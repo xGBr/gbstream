@@ -34,6 +34,32 @@ pub fn open_output_folder(path: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+// ---- Janela principal: nasce escondida e só aparece com a interface pronta ----
+
+/// Mostra a janela principal (a interface chama isso depois do primeiro desenho).
+#[tauri::command]
+pub fn show_main_window(app: tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Plano B: se a interface não avisar em alguns segundos (erro ao carregar), mostra a janela
+/// mesmo assim para o app nunca ficar invisível.
+pub fn show_main_window_after(app: tauri::AppHandle, seconds: u64) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(seconds));
+        use tauri::Manager;
+        if let Some(window) = app.get_webview_window("main") {
+            if !window.is_visible().unwrap_or(true) {
+                let _ = window.show();
+            }
+        }
+    });
+}
+
 // ---- Glossário padrão de tradução (arquivo que acompanha a instalação) ----
 
 const BUILTIN_GLOSSARY_RESOURCE: &str = "resources/glossario-padrao.csv";

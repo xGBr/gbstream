@@ -16,15 +16,65 @@
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
-      rel="stylesheet"
-    />
+    <!-- Cor de fundo e abertura inline: nada de tela branca enquanto o app carrega -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #070a0f;
+        color-scheme: dark;
+      }
+      #capiview-splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        background: #070a0f;
+        color: #f4f4f5;
+        font-family: system-ui, sans-serif;
+      }
+      #capiview-splash strong {
+        font-size: 28px;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+      }
+      #capiview-splash strong span {
+        color: #f59e0b;
+      }
+      #capiview-splash i {
+        width: 120px;
+        height: 3px;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.1);
+        overflow: hidden;
+        position: relative;
+      }
+      #capiview-splash i::after {
+        content: '';
+        position: absolute;
+        inset: 0 auto 0 -40%;
+        width: 40%;
+        border-radius: 3px;
+        background: linear-gradient(90deg, #34d399, #f59e0b, #f97316);
+        animation: capiview-splash-run 1.1s ease-in-out infinite;
+      }
+      @keyframes capiview-splash-run {
+        to {
+          inset-inline-start: 100%;
+        }
+      }
+    </style>
   </head>
   <body class="bg-[#070A0F] text-zinc-100 antialiased selection:bg-amber-400/30 selection:text-white">
-    <div id="root"></div>
+    <div id="root">
+      <div id="capiview-splash" role="status" aria-label="Abrindo o CapiView">
+        <strong>CAPI<span>VIEW</span></strong>
+        <i></i>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
