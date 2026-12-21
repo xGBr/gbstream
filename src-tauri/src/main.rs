@@ -26,8 +26,9 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .setup(|_app| {
+        .setup(|app| {
             metrics::prime();
+            commands::show_main_window_after(app.handle().clone(), 5);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -45,6 +46,7 @@ fn main() {
             ocr::ocr_recognize,
             commands::get_app_version,
             commands::get_builtin_glossary,
+            commands::show_main_window,
             commands::check_app_update,
             commands::install_app_update,
         ])

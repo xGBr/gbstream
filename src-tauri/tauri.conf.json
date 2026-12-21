@@ -19,6 +19,8 @@
         "minHeight": 680,
         "maximized": true,
         "resizable": true,
+        "visible": false,
+        "backgroundColor": "#070A0F",
         "theme": "Dark"
       }
     ],
