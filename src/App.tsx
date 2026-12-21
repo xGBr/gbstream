@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { checkForUpdate, RELEASES_PAGE, type UpdateInfo } from './utils/updateCheck';
 import { PreviewCanvas } from './components/PreviewCanvas';
 import { StudioInspectorSidebar } from './components/StudioInspectorSidebar';
@@ -13,7 +13,6 @@ import {
   fileToAssetUrl,
   listMediaFiles,
   renameMediaFile,
-  resolveMediaDir,
   saveMediaBlob,
 } from './utils/mediaSave';
 import {

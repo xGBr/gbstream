@@ -148,19 +148,6 @@ export interface CaptureProfile {
   audioDelayMs: number;
 }
 
-export interface CaptureTelemetry {
-  uptimeSec: number;
-  fps: number;
-  bitrateKbps: number;
-  cpuPercent?: number;
-  memoryPercent?: number;
-  goalSummary?: string;
-  goalPercent?: string;
-  goalCurrentBrl?: string;
-  goalTargetBrl?: string;
-  latestAlertText?: string;
-}
-
 export type SystemLoadLevel = 'normal' | 'elevated' | 'overloaded';
 
 export interface SystemPerformanceMetrics {

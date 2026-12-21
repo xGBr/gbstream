@@ -2439,7 +2439,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           />
         )}
 
-        {/* Cenas: Jogo / Só conversa / Volto já (atalhos Alt+1/2/3) */}
         {/* Controle discreto de volume no canto inferior direito (modo janela) */}
         {!isFullscreen && (
           <div

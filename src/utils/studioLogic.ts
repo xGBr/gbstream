@@ -6,7 +6,6 @@ import type {
   FilterPresetId,
   FilterPresetOption,
   FacecamConfig,
-  FacecamCorner,
   FrameGenConfig,
   HotkeyActionId,
   HotkeyBindings,
@@ -1219,37 +1218,6 @@ export function evaluateZeroLatencyPlan(params: {
     targetCaptureLatencySec: 0.004,
     bypassedStages,
   };
-}
-
-export interface FacecamCornerPreset {
-  corner: FacecamCorner;
-  label: string;
-  shortLabel: string;
-}
-
-export const FACECAM_CORNER_PRESETS: FacecamCornerPreset[] = [
-  { corner: 'top-left', label: 'Superior Esquerdo', shortLabel: 'Sup. Esq.' },
-  { corner: 'top-right', label: 'Superior Direito', shortLabel: 'Sup. Dir.' },
-  { corner: 'bottom-left', label: 'Inferior Esquerdo', shortLabel: 'Inf. Esq.' },
-  { corner: 'bottom-right', label: 'Inferior Direito', shortLabel: 'Inf. Dir.' },
-];
-
-export function getFacecamCornerLabel(corner: FacecamCorner): string {
-  return (
-    FACECAM_CORNER_PRESETS.find((item) => item.corner === corner)?.label ??
-    'Inferior Direito'
-  );
-}
-
-export function cycleFacecamCorner(current: FacecamCorner): FacecamCorner {
-  const order: FacecamCorner[] = [
-    'top-left',
-    'top-right',
-    'bottom-right',
-    'bottom-left',
-  ];
-  const idx = order.indexOf(current);
-  return order[(idx + 1) % order.length];
 }
 
 /** Converte configurações de Studio salvas por versões antigas (campo `dlssPreset`). */
