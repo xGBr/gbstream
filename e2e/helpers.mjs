@@ -97,7 +97,7 @@ export function tempDir() {
  * Abre uma página do app. `label` é o nome que o Windows daria à câmera falsa; `tauri` liga um
  * Tauri simulado que registra as chamadas em `window.__calls` (para ver o que seria salvo em disco).
  */
-export async function openApp(browser, url, { label = 'Game Capture HD60 S+', tauri = true, init } = {}) {
+export async function openApp(browser, url, { label = 'Game Capture HD60 S+', tauri = true, init, initArg } = {}) {
   const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
   await context.addInitScript(
     ({ label, tauri, glossaryText }) => {
@@ -142,7 +142,7 @@ export async function openApp(browser, url, { label = 'Game Capture HD60 S+', ta
     },
     { label, tauri, glossaryText: readFileSync(join(process.cwd(), 'src-tauri/resources/glossario-padrao.csv'), 'utf8') }
   );
-  if (init) await context.addInitScript(init);
+  if (init) await context.addInitScript(init, initArg);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));

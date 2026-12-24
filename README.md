@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/capiview-hero.png" alt="CapiView — Capture · Record" width="460" />
+<img src="docs/images/capiview-hero.png" alt="CapiView — Capture · Record" width="420" />
 
 # CapiView
 
@@ -26,7 +26,7 @@
 
 O **CapiView** é um estúdio para placas de captura USB/HDMI (Elgato, AverMedia, placas UVC e câmeras USB). Serve para quem quer **ver o console com baixa latência**, **gravar e salvar clipes** e rever tudo numa galeria, sem manter vários programas abertos. Quando a placa é identificada, o app **conecta sozinho** e mostra o vídeo.
 
-O app desktop é feito com **Tauri 2** (Rust + WebView). O vídeo é capturado e composto no front-end (React + Canvas) e gravado pelo próprio navegador embutido (MediaRecorder). Não há transmissão ao vivo nem FFmpeg: o app ficou menor e mais leve.
+O app desktop é feito com **Tauri 2** (Rust + WebView). O vídeo é capturado e composto no front-end (React + Canvas) e gravado pelo próprio navegador embutido (MediaRecorder). Não há transmissão ao vivo nem FFmpeg: o app ficou menor e mais leve. As fontes vão dentro do app (abre offline), a janela só aparece depois da primeira imagem pronta (sem flash branco na abertura) e o preview só redesenha quando a placa entrega um quadro novo.
 
 ---
 
@@ -41,7 +41,7 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 | **Linux x64** | `.deb`, `.rpm` e `.AppImage` |
 | **Linux ARM64** | `.deb`, `.rpm` e `.AppImage` |
 
-- **Atualização automática:** o app instalado pelo `.exe` (Windows) ou pelo `.AppImage` (Linux) verifica sozinho se há versão nova, confere a assinatura e instala com o botão **Atualizar agora**. Ele não atualiza durante uma gravação e nunca reinicia sem você clicar. A versão instalada aparece discretamente ao lado do logo (ex.: `v0.1.42`); clicar nela mostra se está atualizado, o horário da última verificação e, se a verificação falhar, o motivo provável, com o botão **Verificar agora**. O app verifica ao abrir e a cada 6 horas, e avisa uma vez "atualizado: v antiga → v nova" depois de uma atualização. Os pacotes `.msi`, `.deb` e `.rpm` não se atualizam sozinhos: o app só avisa e abre a página de download. A primeira versão com esse recurso precisa ser instalada à mão; as seguintes se atualizam.
+- **Atualização automática:** o app instalado pelo `.exe` (Windows) ou pelo `.AppImage` (Linux) verifica sozinho se há versão nova, confere a assinatura e instala com o botão **Atualizar agora**. Ele não atualiza durante uma gravação e nunca reinicia sem você clicar. A versão instalada aparece discretamente ao lado do logo (ex.: `v0.1.42`); clicar nela mostra se está atualizado, o horário da última verificação e, se a verificação falhar, o motivo provável, com o botão **Verificar agora**. O app verifica ao abrir e a cada 6 horas, e avisa uma vez "atualizado: v antiga → v nova" depois de uma atualização. Se a instalação falhar, o aviso mostra o motivo provável (sem internet, assinatura inválida…) e o botão **Tentar de novo**. Os pacotes `.msi`, `.deb` e `.rpm` não se atualizam sozinhos: o app só avisa e abre a página de download. A primeira versão com esse recurso precisa ser instalada à mão; as seguintes se atualizam.
 
 ---
 
@@ -49,6 +49,8 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 
 ### Vídeo e captura
 - **Captura plug-and-play:** detecção do nome real da placa, formato UVC (`NV12`, `YUY2`, `MJPEG`) e botão **Forçar Reconexão**. Na opção **Automática**, o tamanho e a taxa de quadros são os do próprio sinal da placa (lidos dela e mostrados na barra do topo); o seletor de resolução (`4K`, `1440p`, `1080p`, `720p`) define o tamanho de saída do preview, dos prints e da gravação. O áudio da placa entra sempre sem processamento do navegador (sem eco, ruído ou ganho automático).
+- **Avisos na tela:** ao tirar um print a imagem pisca com uma borda iluminada e toca um som de câmera (dá para desligar na aba *Tela*); se a placa parar de enviar imagem (6 s) ou a tela ficar totalmente preta por 45 s, aparece um aviso no topo do vídeo (telas de carregamento e cenas escuras não disparam). Em tela cheia o ponteiro do mouse some depois de 2,5 s parado e volta ao mexer.
+- **Diagnóstico:** o botão de prancheta na barra do topo copia versão, placa, sinal, FPS medido e tamanho de saída para você colar num pedido de ajuda.
 - **Cor fiel à captura:** o preset *Original* não altera a imagem. Há também *Expansão RGB 16–235 → 0–255*, *Preto Profundo*, *Alto Contraste* e *Vívido*, além de brilho, contraste e saturação manuais.
 - **Nitidez e Clareza:** realce 3×3 ajustável (*Nitidez*) e um ajuste de contraste/saturação (*Clareza*).
 - **Geração de quadros (Frame Gen):** cria quadros intermediários quando a fonte entrega menos FPS que o alvo (por exemplo 30 → 60). Veja os detalhes e limites [abaixo](#o-que-cada-recurso-faz-de-verdade).
@@ -90,17 +92,22 @@ Para evitar nomes que prometem mais do que entregam:
 | **Latência zero** | Pula o atraso de sincronia, o limitador e os filtros de voz do navegador na captura. | O app não exibe milissegundos estimados; o atraso real depende do driver da placa e do navegador e não é medido. |
 | **CPU/RAM no overlay** | No app instalado, lê CPU e RAM reais do sistema por um comando nativo (no Windows, a CPU vem de `GetSystemTimes`). | Se a leitura nativa falhar, o overlay mostra "—" em vez de inventar um número, e a estimativa do navegador nunca dispara o alerta "Sobrecarregado". A CPU aparece só na segunda leitura (cerca de 2 s depois de abrir). |
 | **FPS no overlay** | "fonte N fps" é a taxa de quadros novos que chega da placa (contada com `requestVideoFrameCallback`, não pelo relógio do vídeo, que no WebView2 acompanha o monitor); "tela N fps" é a taxa em que o app redesenha o preview (limitada pelo monitor). | Sem sinal o app mostra "sem sinal", e não um FPS. |
-| **Tradução de jogos** | OCR do Windows + tradução offline inglês→português, caixa sobreposta e glossário. | Beta, sem validação com a placa e jogos reais ainda. Depende da qualidade do OCR; só inglês. |
+| **Tradução de jogos** | OCR do Windows + tradução offline inglês→português, caixa sobreposta e glossário. | Beta, validada em jogos de Switch com a HD60 S+. Depende da qualidade do OCR; só inglês. |
 
 ---
 
 ## Capturas de Tela
 
-> A imagem do Estúdio abaixo usa uma câmera de teste (barras de cor) em um computador sem GPU, por isso o aviso de FPS limitado. A da Galeria é do app durante o desenvolvimento e pode ter detalhes que mudaram.
+> As imagens do Estúdio usam uma câmera de teste (barras de cor) em um computador sem GPU, por isso o rodapé mostra "FPS Limitado". As capturas da Galeria são exemplos gerados para a documentação.
 
 ### Estúdio de Captura e painel Frame Gen
 <p align="center">
   <img src="docs/images/studio-framegen.png" alt="Estúdio de captura USB e Frame Gen do CapiView" width="100%" />
+</p>
+
+### Tradução de jogos
+<p align="center">
+  <img src="docs/images/studio-traducao.png" alt="Aba de tradução do CapiView com glossário e aparência da legenda" width="100%" />
 </p>
 
 ### Galeria
@@ -211,23 +218,28 @@ npx @tauri-apps/cli build   # instalador da sua plataforma
 gbstream/
 ├── .github/workflows/        # ci.yml e release.yml (Windows x64/x86, Linux x64/ARM64)
 ├── docs/images/              # Capturas e arte do README
+├── e2e/                      # Testes de navegador com câmera simulada (Playwright)
 ├── public/assets/            # Mascote e recursos estáticos
 ├── src/
 │   ├── components/
-│   │   ├── PreviewCanvas.tsx            # Palco: vídeo, áudio, facecam, replay, conexão automática e overlay de diagnóstico
-│   │   ├── StudioInspectorSidebar.tsx   # Painel do Studio: qualidade, Frame Gen, cor, tela
+│   │   ├── PreviewCanvas.tsx            # Palco: vídeo, áudio, replay, conexão automática e avisos de sinal
+│   │   ├── StudioTopBar.tsx · StudioPerfOverlay.tsx   # Barra do topo e overlay de desempenho
+│   │   ├── StudioInspectorSidebar.tsx   # Painel do Studio (abas em components/inspector/)
+│   │   ├── TranslationPanel.tsx         # Aba de tradução e glossário
 │   │   ├── AudioSettingsView.tsx        # Tela de som simplificada (saída, console, microfone, avançado)
 │   │   ├── RecordingView.tsx · MediaGalleryView.tsx · ...
-│   ├── hooks/useSystemPerformance.ts    # FPS de render e CPU/RAM (ver tabela de limites)
+│   ├── hooks/                           # Atualizador, tradução, glossário padrão e CPU/RAM
 │   ├── types/studio.ts                  # Tipos da aplicação
 │   └── utils/
 │       ├── frameInterpolator.ts         # Interpolação com compensação de movimento (WebGL2)
 │       ├── frameGenRenderer.ts          # Decide quando gerar quadros e desenha o resultado
+│       ├── signalHealth.ts · sourceFrames.ts   # Aviso de sem imagem e contagem real de quadros da fonte
+│       ├── gameTranslation.ts · bergamotClient.ts   # OCR + tradução offline
 │       ├── simpleAudio.ts               # Lista de saídas do Windows e qualidade de áudio simples
-│       ├── updateCheck.ts               # Aviso de nova versão (GitHub Releases)
+│       ├── updateCheck.ts · appUpdate.ts       # Atualização automática e avisos de versão
 │       ├── studioLogic.ts · defaultState.ts · settingsBackup.ts
 │       └── *.test.ts                    # Testes unitários
-├── src-tauri/                # Rust: captura, mídia, OCR, métricas e comandos IPC
+├── src-tauri/                # Rust: captura, mídia, OCR, métricas, comandos IPC e glossário padrão (resources/)
 ├── server.ts                 # Servidor Express do modo de desenvolvimento (métricas)
 └── package.json
 ```
