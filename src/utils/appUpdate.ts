@@ -48,6 +48,15 @@ export function explainUpdaterError(message: string): string {
   return 'Veja o detalhe técnico abaixo.';
 }
 
+/** Frase curta para o aviso de falha na instalação: a causa provável ou o texto do sistema. */
+export function describeInstallError(message: string): string {
+  const hint = explainUpdaterError(message);
+  if (hint !== 'Veja o detalhe técnico abaixo.') return hint;
+  const raw = message.replace(/\s+/g, ' ').trim();
+  if (!raw) return 'Tente de novo ou baixe a nova versão manualmente.';
+  return `Motivo: ${raw.length > 140 ? `${raw.slice(0, 140)}…` : raw}`;
+}
+
 export function formatVersion(version: string): string {
   return version.startsWith('v') ? version : `v${version}`;
 }

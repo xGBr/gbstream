@@ -6,7 +6,7 @@ import { TopBar } from './components/TopBar';
 import { useSystemPerformance } from './hooks/useSystemPerformance';
 import { useAppUpdater } from './hooks/useAppUpdater';
 import AppVersionBadge from './components/AppVersionBadge';
-import { formatVersion } from './utils/appUpdate';
+import { describeInstallError, formatVersion } from './utils/appUpdate';
 import {
   canSaveToDisk,
   describeSavedFolder,
@@ -296,10 +296,19 @@ export default function App() {
   }));
   const [translationBoxes, setTranslationBoxes] = useState<TranslationBox[]>([]);
   const translationGrabberRef = useRef<TranslationFrameGrabber | null>(null);
+  // Lidos no momento de cada leitura da tradução, sem recriar o laço a cada mudança
+  const translationVisibleRef = useRef({ studio: true, recording: false });
+  const translationShouldRead = useCallback(
+    () =>
+      translationVisibleRef.current.recording ||
+      (!document.hidden && translationVisibleRef.current.studio),
+    []
+  );
   const translationStatus = useGameTranslation(
     translationConfig,
     translationGrabberRef,
-    setTranslationBoxes
+    setTranslationBoxes,
+    translationShouldRead
   );
   const handleUpdateTranslation = useCallback((patch: Partial<TranslationConfig>) => {
     setTranslationConfig((prev) => sanitizeTranslationConfig({ ...prev, ...patch }));
@@ -641,8 +650,11 @@ export default function App() {
   const effectiveFps =
     captureProfile.fps === 'auto' ? (signalInfo?.fps ?? 60) : captureProfile.fps;
 
+  translationVisibleRef.current = { studio: activeTab === 'studio', recording: isRecording };
+
+  // Só mede CPU/RAM quando alguém vê o resultado (overlay sobre o vídeo ou barra lateral)
   const { metrics: perfMetrics, cpuHistory } = useSystemPerformance(
-    activeTab === 'studio',
+    activeTab === 'studio' && (perfOverlayVisible || telemetrySidebarOpen),
     effectiveFps,
     monitorFps
   );
@@ -1411,9 +1423,23 @@ export default function App() {
           >
             <span>
               {appUpdater.installFailed
-                ? 'Não foi possível atualizar sozinho. Baixe a nova versão manualmente.'
+                ? `Não foi possível atualizar sozinho. ${
+                    appUpdater.installError
+                      ? describeInstallError(appUpdater.installError)
+                      : 'Tente de novo ou baixe a nova versão manualmente.'
+                  }`
                 : `Nova versão disponível (${availableUpdate?.tag ?? ''})`}
             </span>
+            {appUpdater.installFailed && appUpdater.state.kind === 'available' && !isRecording && (
+              <button
+                type="button"
+                data-testid="update-retry-btn"
+                onClick={appUpdater.install}
+                className="px-2.5 py-1 rounded-md border border-sky-400/60 text-sky-100 font-semibold cursor-pointer"
+              >
+                Tentar de novo
+              </button>
+            )}
             <button
               type="button"
               onClick={handleOpenUpdate}

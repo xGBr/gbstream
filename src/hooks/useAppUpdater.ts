@@ -36,6 +36,8 @@ export interface AppUpdater {
   state: UpdaterState;
   /** A instalação automática falhou; o app oferece o download manual. */
   installFailed: boolean;
+  /** Motivo da falha da instalação, quando o sistema informou. */
+  installError: string | null;
   /** Versão anterior, quando o app acabou de ser atualizado. */
   updatedFrom: string | null;
   bannerDismissed: boolean;
@@ -53,6 +55,7 @@ export function useAppUpdater(busy: boolean): AppUpdater {
   const [version, setVersion] = useState<string | null>(null);
   const [state, setState] = useState<UpdaterState>({ kind: 'idle' });
   const [installFailed, setInstallFailed] = useState(false);
+  const [installError, setInstallError] = useState<string | null>(null);
   const [updatedFrom, setUpdatedFrom] = useState<string | null>(null);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const stateRef = useRef(state);
@@ -90,9 +93,11 @@ export function useAppUpdater(busy: boolean): AppUpdater {
     const current = stateRef.current;
     if (!invoke || busyRef.current || current.kind !== 'available') return;
     setInstallFailed(false);
+    setInstallError(null);
     setState({ kind: 'installing', version: current.version });
     // Em caso de sucesso o app reinicia sozinho
-    invoke('install_app_update').catch(() => {
+    invoke('install_app_update').catch((e: unknown) => {
+      setInstallError(e instanceof Error ? e.message : typeof e === 'string' ? e : null);
       setInstallFailed(true);
       setState({ kind: 'available', version: current.version, checkedAt: Date.now() });
     });
@@ -120,5 +125,5 @@ export function useAppUpdater(busy: boolean): AppUpdater {
 
   const dismissBanner = useCallback(() => setBannerDismissed(true), []);
 
-  return { supported, version, state, installFailed, updatedFrom, bannerDismissed, dismissBanner, check, install };
+  return { supported, version, state, installFailed, installError, updatedFrom, bannerDismissed, dismissBanner, check, install };
 }
