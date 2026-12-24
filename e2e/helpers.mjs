@@ -121,6 +121,8 @@ export async function openApp(browser, url, { label = 'Game Capture HD60 S+', ta
           invoke: (cmd, args) => {
             const size = args && typeof args.byteLength === 'number' ? args.byteLength : undefined;
             window.__calls.push({ cmd, args: size === undefined ? args : undefined, size });
+            const override = window.__tauriOverrides && window.__tauriOverrides[cmd];
+            if (override) return override(args);
             if (cmd === 'get_app_version') return Promise.resolve('0.1.99');
             if (cmd === 'list_media') return Promise.resolve([]);
             if (cmd === 'get_builtin_glossary') {

@@ -71,13 +71,17 @@ const FORCE_REFRESH_MS = 6000;
 export function useGameTranslation(
   config: TranslationConfig,
   grabberRef: { current: TranslationFrameGrabber | null },
-  onBoxes: (boxes: TranslationBox[]) => void
+  onBoxes: (boxes: TranslationBox[]) => void,
+  /** Falso quando ninguém vê o resultado (app escondido ou fora do Studio, sem gravar): pausa a leitura. */
+  shouldRead: () => boolean = () => true
 ): TranslationStatus {
   const [status, setStatus] = useState<TranslationStatus>({ kind: 'off' });
   const configRef = useRef(config);
   configRef.current = config;
   const onBoxesRef = useRef(onBoxes);
   onBoxesRef.current = onBoxes;
+  const shouldReadRef = useRef(shouldRead);
+  shouldReadRef.current = shouldRead;
   const cacheRef = useRef(new TranslationCache(500));
   const translatorRef = useRef<OfflineTranslator | null>(null);
 
@@ -130,6 +134,10 @@ export function useGameTranslation(
         if (cancelled) return;
         const cfg = configRef.current;
         let nextDelay = cfg.intervalMs;
+        if (!shouldReadRef.current()) {
+          timer = window.setTimeout(tick, 1000);
+          return;
+        }
         try {
           const region = regionForPreset(cfg.region);
           const frame = grabberRef.current?.(region) ?? null;
