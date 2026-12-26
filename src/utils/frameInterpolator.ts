@@ -44,8 +44,22 @@ float cost(vec2 center, vec2 d, float lod) {
   return s / 16.0 + 0.0008 * length(d);
 }
 
+vec4 encodeVector(vec2 best) {
+  vec2 v = best / (2.0 * MAXR) + 0.5;
+  vec2 hi = floor(v * 255.0) / 255.0;
+  vec2 lo = fract(v * 255.0);
+  return vec4(hi.x, lo.x, hi.y, lo.y);
+}
+
 void main() {
   vec2 center = floor(gl_FragCoord.xy) * ${BLOCK}.0 + ${BLOCK / 2}.0;
+
+  // Região parada (HUD, cenário sem movimento): o vetor zero já ganha da regra "estático" lá embaixo
+  // (custo em zero <= 0.01), então a busca inteira seria jogada fora.
+  if (cost(center, vec2(0.0), 0.0) <= 0.01) {
+    outColor = encodeVector(vec2(0.0));
+    return;
+  }
 
   vec2 coarse = vec2(0.0);
   float coarseCost = cost(center, coarse, 2.0);
@@ -71,10 +85,7 @@ void main() {
   // Regiões estáticas (HUD, bordas) ficam exatamente no lugar
   if (cost(center, vec2(0.0), 0.0) <= bestCost + 0.01) best = vec2(0.0);
 
-  vec2 v = best / (2.0 * MAXR) + 0.5;
-  vec2 hi = floor(v * 255.0) / 255.0;
-  vec2 lo = fract(v * 255.0);
-  outColor = vec4(hi.x, lo.x, hi.y, lo.y);
+  outColor = encodeVector(best);
 }`;
 
 const RENDER_FRAGMENT = `#version 300 es
@@ -110,6 +121,11 @@ void main() {
   vec3 p = textureLod(uPrev, (pos - uAlpha * mv) / uSize, 0.0).rgb;
   vec3 c = textureLod(uCurr, (pos + (1.0 - uAlpha) * mv) / uSize, 0.0).rgb;
   vec3 compensated = mix(p, c, uAlpha);
+  // Imagens parecidas: a mistura simples seria descartada (peso 0), então nem é amostrada
+  if (length(p - c) <= 0.12) {
+    outColor = vec4(compensated, 1.0);
+    return;
+  }
   vec3 plain = mix(textureLod(uPrev, pos / uSize, 0.0).rgb, textureLod(uCurr, pos / uSize, 0.0).rgb, uAlpha);
   outColor = vec4(mix(compensated, plain, smoothstep(0.12, 0.4, length(p - c))), 1.0);
 }`;
@@ -151,6 +167,9 @@ export class FrameInterpolator {
   private readonly framebuffer: WebGLFramebuffer;
   private readonly blocksX: number;
   private readonly blocksY: number;
+  private readonly uSteps: WebGLUniformLocation | null;
+  private readonly uAlpha: WebGLUniformLocation | null;
+  private lastSteps = -1;
   private current = 0;
   private frames = 0;
   private lost = false;
@@ -180,6 +199,20 @@ export class FrameInterpolator {
     this.renderProgram = link(gl, RENDER_FRAGMENT);
     this.blocksX = Math.ceil(width / BLOCK);
     this.blocksY = Math.ceil(height / BLOCK);
+
+    // Locais e valores fixos dos uniforms são definidos uma única vez (ficam guardados no programa)
+    gl.useProgram(this.motionProgram);
+    gl.uniform1i(gl.getUniformLocation(this.motionProgram, 'uPrev'), 0);
+    gl.uniform1i(gl.getUniformLocation(this.motionProgram, 'uCurr'), 1);
+    gl.uniform2f(gl.getUniformLocation(this.motionProgram, 'uSize'), width, height);
+    this.uSteps = gl.getUniformLocation(this.motionProgram, 'uSteps');
+    gl.useProgram(this.renderProgram);
+    gl.uniform1i(gl.getUniformLocation(this.renderProgram, 'uPrev'), 0);
+    gl.uniform1i(gl.getUniformLocation(this.renderProgram, 'uCurr'), 1);
+    gl.uniform1i(gl.getUniformLocation(this.renderProgram, 'uMotion'), 2);
+    gl.uniform2f(gl.getUniformLocation(this.renderProgram, 'uSize'), width, height);
+    gl.uniform2i(gl.getUniformLocation(this.renderProgram, 'uBlocks'), this.blocksX, this.blocksY);
+    this.uAlpha = gl.getUniformLocation(this.renderProgram, 'uAlpha');
 
     const frameTexture = () => {
       const t = gl.createTexture();
@@ -228,17 +261,19 @@ export class FrameInterpolator {
     this.current = 1 - this.current;
     const target = this.textures[this.current];
     gl.bindTexture(gl.TEXTURE_2D, target);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    // O armazenamento da textura já existe (mesmo tamanho): só troca o conteúdo, sem realocar na GPU
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
     gl.generateMipmap(gl.TEXTURE_2D);
     this.frames += 1;
     if (this.frames < 2) return;
 
     gl.useProgram(this.motionProgram);
     this.bindTextures(previous, target);
-    gl.uniform1i(gl.getUniformLocation(this.motionProgram, 'uPrev'), 0);
-    gl.uniform1i(gl.getUniformLocation(this.motionProgram, 'uCurr'), 1);
-    gl.uniform2f(gl.getUniformLocation(this.motionProgram, 'uSize'), this.width, this.height);
-    gl.uniform1i(gl.getUniformLocation(this.motionProgram, 'uSteps'), SEARCH_STEPS[this.quality]);
+    const steps = SEARCH_STEPS[this.quality];
+    if (steps !== this.lastSteps) {
+      gl.uniform1i(this.uSteps, steps);
+      this.lastSteps = steps;
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
     gl.viewport(0, 0, this.blocksX, this.blocksY);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -255,13 +290,7 @@ export class FrameInterpolator {
     this.bindTextures(previous, current);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.motionTexture);
-    const at = (name: string) => gl.getUniformLocation(this.renderProgram, name);
-    gl.uniform1i(at('uPrev'), 0);
-    gl.uniform1i(at('uCurr'), 1);
-    gl.uniform1i(at('uMotion'), 2);
-    gl.uniform2f(at('uSize'), this.width, this.height);
-    gl.uniform2i(at('uBlocks'), this.blocksX, this.blocksY);
-    gl.uniform1f(at('uAlpha'), Math.min(1, Math.max(0, alpha)));
+    gl.uniform1f(this.uAlpha, Math.min(1, Math.max(0, alpha)));
     gl.viewport(0, 0, this.width, this.height);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

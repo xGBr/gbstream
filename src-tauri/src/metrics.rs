@@ -86,6 +86,9 @@ mod win {
 
 struct Sampler {
     sys: sysinfo::System,
+    /// Modelo e núcleos não mudam durante a execução: calculados uma vez na abertura.
+    cpu_model: String,
+    cpu_cores: usize,
     #[cfg(windows)]
     last_times: Option<CpuTimes>,
     last_cpu: Option<f32>,
@@ -101,8 +104,21 @@ impl Sampler {
         sys.refresh_memory();
         // Preenche a lista de CPUs (modelo e núcleos); no Windows o uso NÃO sai daqui (ver GetSystemTimes)
         sys.refresh_cpu_all();
+        let cpu_model = sys
+            .cpus()
+            .first()
+            .map(|c| c.brand().trim().to_string())
+            .filter(|b| !b.is_empty())
+            .unwrap_or_else(|| "CPU".to_string());
+        let cpu_cores = sys.cpus().len().max(
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(1),
+        );
         Self {
             sys,
+            cpu_model,
+            cpu_cores,
             #[cfg(windows)]
             last_times: win::read_cpu_times(),
             last_cpu: None,
@@ -164,18 +180,8 @@ pub fn get_system_metrics() -> Result<SystemMetrics, String> {
     } else {
         0.0
     };
-    let cpu_model = s
-        .sys
-        .cpus()
-        .first()
-        .map(|c| c.brand().trim().to_string())
-        .filter(|b| !b.is_empty())
-        .unwrap_or_else(|| "CPU".to_string());
-    let cpu_cores = s.sys.cpus().len().max(
-        std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(1),
-    );
+    let cpu_model = s.cpu_model.clone();
+    let cpu_cores = s.cpu_cores;
     let timestamp_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)

@@ -30,6 +30,7 @@ import {
   formatUptime,
   validateRecordingConfig,
 } from '../utils/studioLogic';
+import { getInvoke } from '../utils/tauri';
 
 interface RecordingViewProps {
   config: RecordingConfig;
@@ -139,13 +140,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
 
   const handleOpenFolder = async () => {
     setPickerFeedback(null);
-    const invoke = (
-      window as unknown as {
-        __TAURI_INTERNALS__?: {
-          invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
-        };
-      }
-    ).__TAURI_INTERNALS__?.invoke;
+    const invoke = getInvoke();
     const info = await resolveMediaDir(customDir);
     if (!invoke || !info) {
       setPickerFeedback('Não foi possível abrir a pasta de vídeos.');

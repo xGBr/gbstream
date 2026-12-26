@@ -22,7 +22,6 @@ import {
 import type {
   AudioHardwareCapabilities,
   AudioLimiterConfig,
-  AudioMeterLevels,
   AudioQualityConfig,
   CaptureProfile,
   ConsoleGameProfile,
@@ -131,7 +130,6 @@ export interface StudioInspectorSidebarProps {
 
   // VU Meter & Limiter
   audioLimiterConfig: AudioLimiterConfig;
-  audioMeterLevels: AudioMeterLevels;
   onUpdateAudioLimiter: (patch: Partial<AudioLimiterConfig>) => void;
   onResetAudioLimiter: () => void;
 
@@ -221,7 +219,6 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   onUpdateCropConfig,
   onResetCropConfig,
   audioLimiterConfig,
-  audioMeterLevels,
   onUpdateAudioLimiter,
   onResetAudioLimiter,
   facecamConfig,
@@ -405,7 +402,6 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
     onUpdateCropConfig,
     onResetCropConfig,
     audioLimiterConfig,
-    audioMeterLevels,
     onUpdateAudioLimiter,
     onResetAudioLimiter,
     facecamConfig,

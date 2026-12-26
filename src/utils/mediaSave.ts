@@ -4,21 +4,10 @@
  */
 
 import type { DiskMediaFile } from './mediaLibrary';
-
-type TauriInvoke = <T>(
-  cmd: string,
-  args?: unknown,
-  options?: { headers?: Record<string, string> }
-) => Promise<T>;
+import { getInvoke, getTauriInternals, type TauriInvoke } from './tauri';
 
 export type { TauriInvoke };
-
-export function getInvoke(): TauriInvoke | null {
-  return (
-    (window as unknown as { __TAURI_INTERNALS__?: { invoke?: TauriInvoke } }).__TAURI_INTERNALS__
-      ?.invoke ?? null
-  );
-}
+export { getInvoke };
 
 /** Pasta antiga que vinha escrita fixa no app; hoje significa "automática". */
 const LEGACY_DEFAULT_DIR = 'C:\\Users\\Gabriel\\Videos\\CapiView';
@@ -52,14 +41,9 @@ export interface SavedMedia {
   dir: string;
 }
 
-type TauriInternals = {
-  invoke?: TauriInvoke;
-  convertFileSrc?: (path: string, protocol?: string) => string;
-};
-
 /** Endereço que o app usa para mostrar um arquivo do disco (protocolo asset do Tauri). */
 export function fileToAssetUrl(path: string): string {
-  const internals = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
+  const internals = getTauriInternals();
   if (internals?.convertFileSrc) return internals.convertFileSrc(path, 'asset');
   const isWindows = /Windows/i.test(navigator.userAgent);
   const encoded = encodeURIComponent(path);

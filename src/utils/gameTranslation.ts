@@ -569,11 +569,23 @@ export function fitTextToBox(
   maxFont = 44
 ): FittedText {
   const wrap = (fontSize: number): string[] => wrapText(text, boxWidth, fontSize, measure);
-  for (let size = maxFont; size >= minFont; size--) {
-    const lines = wrap(size);
-    if (lines.length * size * 1.2 <= boxHeight) return { fontSize: size, lines };
+  const fits = (lines: string[], size: number) => lines.length * size * 1.2 <= boxHeight;
+  // Fonte maior nunca ocupa menos espaço, então o maior tamanho que cabe sai por busca binária
+  // (no máximo ~6 medições de texto em vez de até 33).
+  let low = minFont;
+  let high = maxFont;
+  let best: FittedText | null = null;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const lines = wrap(mid);
+    if (fits(lines, mid)) {
+      best = { fontSize: mid, lines };
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
   }
-  return { fontSize: minFont, lines: wrap(minFont) };
+  return best ?? { fontSize: minFont, lines: wrap(minFont) };
 }
 
 /**

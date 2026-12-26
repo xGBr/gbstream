@@ -13,6 +13,7 @@ import type {
   VideoCropConfig,
   VideoFitMode,
 } from '../types/studio';
+import { sanitizeTranslationConfig, type TranslationConfig } from './gameTranslation';
 import {
   DEFAULT_AUDIO_LIMITER_CONFIG,
   DEFAULT_AUDIO_QUALITY_CONFIG,
@@ -70,6 +71,8 @@ export interface StudioBackupSection {
   hotkeyBindings: HotkeyBindings;
   telemetrySidebarOpen: boolean;
   perfOverlayVisible: boolean;
+  /** Tradução de jogos: glossário pessoal, estilo da legenda, região e frequência. */
+  translationConfig?: TranslationConfig;
 }
 
 export interface CapiViewSettingsSnapshot {
@@ -159,6 +162,9 @@ export function createSettingsBackupFile(params: {
       cropConfig: { ...params.snapshot.studio.cropConfig },
       facecamConfig: { ...params.snapshot.studio.facecamConfig },
       hotkeyBindings: { ...params.snapshot.studio.hotkeyBindings },
+      ...(params.snapshot.studio.translationConfig
+        ? { translationConfig: { ...params.snapshot.studio.translationConfig } }
+        : {}),
     };
   }
 
@@ -265,6 +271,9 @@ function sanitizeStudioSection(raw: unknown): StudioBackupSection | undefined {
       ? { ...DEFAULT_FACECAM_CONFIG, ...(raw.facecamConfig as Partial<FacecamConfig>) }
       : { ...DEFAULT_FACECAM_CONFIG },
     hotkeyBindings: sanitizeHotkeyBindings(raw.hotkeyBindings),
+    ...(isPlainObject(raw.translationConfig)
+      ? { translationConfig: sanitizeTranslationConfig(raw.translationConfig) }
+      : {}),
     telemetrySidebarOpen:
       typeof raw.telemetrySidebarOpen === 'boolean' ? raw.telemetrySidebarOpen : true,
     perfOverlayVisible:

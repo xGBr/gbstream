@@ -17,7 +17,14 @@ import {
   type SignalHealthState,
 } from '../utils/signalHealth';
 import { FrameGenRenderer } from '../utils/frameGenRenderer';
-import { canSaveToDisk, describeSavedFolder, saveMediaBlob } from '../utils/mediaSave';
+import {
+  canSaveToDisk,
+  describeSavedFolder,
+  fileToAssetUrl,
+  saveMediaBlob,
+} from '../utils/mediaSave';
+import { joinDiskPath } from '../utils/mediaLibrary';
+import { hasAudioMeterListeners, publishAudioMeterLevels } from '../utils/audioMeterStore';
 import {
   AlertTriangle,
   Check,
@@ -30,7 +37,6 @@ import { StudioTopBar, type CaptureDeviceOption } from './StudioTopBar';
 import type {
   AudioHardwareCapabilities,
   AudioLimiterConfig,
-  AudioMeterLevels,
   AudioQualityConfig,
   CaptureProfile,
   ConsoleGameProfile,
@@ -79,6 +85,7 @@ import {
   signalCanvasDimensions,
   type SignalInfo,
 } from '../utils/studioLogic';
+import { getInvoke } from '../utils/tauri';
 
 interface PreviewCanvasProps {
   /** Caixas com a tradução do texto do jogo (espaço lógico 1280x720). */
@@ -128,7 +135,6 @@ interface PreviewCanvasProps {
   cropConfig: VideoCropConfig;
   facecamConfig: FacecamConfig;
   audioLimiterConfig: AudioLimiterConfig;
-  onAudioMeterLevels?: (levels: AudioMeterLevels) => void;
   onVideoDevicesDetected?: (devices: Array<{ deviceId: string; label: string }>) => void;
   onFacecamStatus?: (status: string | null) => void;
   onGalleryItemCaptured?: (item: GalleryMediaItem) => void;
@@ -190,7 +196,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   cropConfig,
   facecamConfig,
   audioLimiterConfig,
-  onAudioMeterLevels,
   onVideoDevicesDetected,
   onFacecamStatus,
   onGalleryItemCaptured,
@@ -803,8 +808,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     if (monitorAudioRef.current) {
       monitorAudioRef.current.srcObject = null;
     }
-    onAudioMeterLevels?.(INITIAL_AUDIO_METER_LEVELS);
-  }, [stopMicPipeline, onAudioMeterLevels]);
+    publishAudioMeterLevels(INITIAL_AUDIO_METER_LEVELS);
+  }, [stopMicPipeline]);
 
   const stopPhysicalStream = useCallback(() => {
     if (videoStreamRef.current) {
@@ -834,11 +839,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
         // Em ambiente Desktop Tauri, busca nomes nativos de hardware (UVC) via Rust
         let tauriVideoNames: string[] = [];
-        const tauriInvoke = (
-          window as unknown as {
-            __TAURI_INTERNALS__?: { invoke?: <T>(cmd: string) => Promise<T> };
-          }
-        ).__TAURI_INTERNALS__?.invoke;
+        const tauriInvoke = getInvoke();
         if (tauriInvoke && rawVideoInputs.some((d) => !d.label?.trim())) {
           try {
             const inventory = await tauriInvoke<{
@@ -902,6 +903,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     },
     [onVideoDevicesDetected]
   );
+
+  // Parâmetros do monitor lidos no momento do uso: mexer no volume/atraso não
+  // recria a captura de áudio nem reassina o listener de devicechange.
+  const monitorParamsRef = useRef({ hdmiMonitor, hdmiMuted, hdmiGain, audioDelayMs, audioOutputId });
+  monitorParamsRef.current = { hdmiMonitor, hdmiMuted, hdmiGain, audioDelayMs, audioOutputId };
 
   // Captura dedicada da faixa de áudio UAC 48kHz apenas da placa de captura (bloqueia loopback do PC)
   const startUsbAudioCapture = useCallback(
@@ -1082,8 +1088,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           dest.channelInterpretation = 'discrete';
         }
 
-        const shouldPlayMonitor = hdmiMonitor && !hdmiMuted;
-        gain.gain.value = shouldPlayMonitor ? Math.min(1.5, Math.max(0, hdmiGain / 100)) : 0;
+        const shouldPlayMonitor = monitorParamsRef.current.hdmiMonitor && !monitorParamsRef.current.hdmiMuted;
+        gain.gain.value = shouldPlayMonitor ? Math.min(1.5, Math.max(0, monitorParamsRef.current.hdmiGain / 100)) : 0;
 
         let delay: DelayNode | null = null;
         let limiter: DynamicsCompressorNode | null = null;
@@ -1102,7 +1108,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             delay.channelCountMode = 'explicit';
             delay.channelInterpretation = 'discrete';
           }
-          delay.delayTime.value = Math.min(0.5, Math.max(0, audioDelayMs) / 1000);
+          delay.delayTime.value = Math.min(0.5, Math.max(0, monitorParamsRef.current.audioDelayMs) / 1000);
 
           limiter = ctx.createDynamicsCompressor();
           const limCfg = audioLimiterConfigRef.current;
@@ -1140,20 +1146,20 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           monitorAudioRef.current.srcObject = dest.stream;
           monitorAudioRef.current.muted = !shouldPlayMonitor;
           monitorAudioRef.current.volume = 1;
-          await applyAudioElementSink(monitorAudioRef.current, audioOutputId);
+          await applyAudioElementSink(monitorAudioRef.current, monitorParamsRef.current.audioOutputId);
           if (shouldPlayMonitor) {
             await monitorAudioRef.current.play().catch(() => undefined);
           }
         }
       } catch {
-        const shouldPlayMonitor = hdmiMonitor && !hdmiMuted;
+        const shouldPlayMonitor = monitorParamsRef.current.hdmiMonitor && !monitorParamsRef.current.hdmiMuted;
         destAudioStreamRef.current = aStream;
         fallbackAudioStreamRef.current = aStream;
         if (monitorAudioRef.current) {
           monitorAudioRef.current.srcObject = aStream;
           monitorAudioRef.current.muted = !shouldPlayMonitor;
-          monitorAudioRef.current.volume = Math.min(1, Math.max(0, hdmiGain / 100));
-          await applyAudioElementSink(monitorAudioRef.current, audioOutputId);
+          monitorAudioRef.current.volume = Math.min(1, Math.max(0, monitorParamsRef.current.hdmiGain / 100));
+          await applyAudioElementSink(monitorAudioRef.current, monitorParamsRef.current.audioOutputId);
           if (shouldPlayMonitor) {
             await monitorAudioRef.current.play().catch(() => undefined);
           }
@@ -1170,11 +1176,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       audioQuality.zeroLatencyMode,
       audioCapabilities.probed,
       audioCapabilities.maxChannels,
-      hdmiMonitor,
-      hdmiMuted,
-      hdmiGain,
-      audioDelayMs,
-      audioOutputId,
       applyAudioElementSink,
       onAudioCaptureStatus,
       onAudioCapabilitiesDetected,
@@ -1276,9 +1277,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   // Medidor de Áudio (VU Meter) em tempo real — roda apenas quando há sinal HDMI ou Mic ativo
   useEffect(() => {
-    if (!onAudioMeterLevels) return;
     if (!hasSignal && !micConfig.enabled) {
-      onAudioMeterLevels(INITIAL_AUDIO_METER_LEVELS);
+      publishAudioMeterLevels(INITIAL_AUDIO_METER_LEVELS);
       return;
     }
 
@@ -1286,11 +1286,12 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     const micBuf = new Float32Array(256);
 
     const timer = window.setInterval(() => {
-      if (document.hidden) return;
+      // Sem nenhuma barra de áudio na tela (painel fechado, outra aba), não há o que medir
+      if (document.hidden || !hasAudioMeterListeners()) return;
       const hdmiAn = hdmiAnalyserRef.current;
       const micAn = micAnalyserRef.current;
       if (!hdmiAn && !micAn) {
-        onAudioMeterLevels(INITIAL_AUDIO_METER_LEVELS);
+        publishAudioMeterLevels(INITIAL_AUDIO_METER_LEVELS);
         return;
       }
 
@@ -1318,7 +1319,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       const hdmiRed = hdmiLimiterNodeRef.current ? Math.abs(hdmiLimiterNodeRef.current.reduction || 0) : 0;
       const micRed = micLimiterNodeRef.current ? Math.abs(micLimiterNodeRef.current.reduction || 0) : 0;
 
-      onAudioMeterLevels({
+      publishAudioMeterLevels({
         hdmiPeakPct: hdmiRes.peakPct,
         hdmiRmsPct: hdmiRes.rmsPct,
         hdmiDb: hdmiRes.db,
@@ -1336,7 +1337,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     }, 85);
 
     return () => window.clearInterval(timer);
-  }, [hasSignal, hdmiMuted, micConfig.enabled, micConfig.muted, onAudioMeterLevels]);
+  }, [hasSignal, hdmiMuted, micConfig.enabled, micConfig.muted]);
 
   // Câmera Picture-in-Picture (Facecam) independente da placa de captura
   useEffect(() => {
@@ -1881,6 +1882,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   }, [isRecording]);
 
   const recordedUrlRef = useRef<string | null>(null);
+  // Sempre a versão mais recente: o fim da gravação (onstop) acontece muito depois de ela começar
+  const onRecordingBlobRef = useRef(onRecordingBlob);
+  onRecordingBlobRef.current = onRecordingBlob;
 
   useEffect(() => {
     if (!isRecording) {
@@ -1941,7 +1945,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       recorder.onstop = () => {
         const blob = new Blob(recordedChunksRef.current, { type: preferredMime });
         if (recordedUrlRef.current) URL.revokeObjectURL(recordedUrlRef.current);
-        const url = URL.createObjectURL(blob);
+        // O captureStream do canvas não precisa mais produzir quadros (o áudio é compartilhado: fica)
+        videoStream.getVideoTracks().forEach((t) => t.stop());
+        // No app instalado o arquivo já vai para o disco: não mantém uma cópia do vídeo na memória
+        const url = canSaveToDisk() ? null : URL.createObjectURL(blob);
         recordedUrlRef.current = url;
         setRecordedUrl(url);
         setLastFileName(
@@ -1950,7 +1957,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             recordingConfig.format
           )
         );
-        onRecordingBlob(blob);
+        onRecordingBlobRef.current(blob);
       };
       recorder.start();
       mediaRecorderRef.current = recorder;
@@ -1965,7 +1972,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     recordingConfig.bitrateKbps,
     audioQuality,
     audioCapabilities,
-    onRecordingBlob,
   ]);
 
   // Buffer circular de Replay Instantâneo
@@ -1973,6 +1979,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     const stopReplay = () => {
       if (replayRecorderRef.current && replayRecorderRef.current.state !== 'inactive') {
         try {
+          replayRecorderRef.current.stream.getVideoTracks().forEach((t) => t.stop());
           replayRecorderRef.current.stop();
         } catch {
           // ignore
@@ -2036,7 +2043,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     setShutterFlashKey((k) => k + 1);
     playShutterSound();
     try {
-      const dataUrl = canvas.toDataURL('image/png');
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, '0');
       const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
@@ -2044,50 +2050,56 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       const width = canvas.width;
       const height = canvas.height;
 
-      // Estima tamanho em MB a partir do Data URL base64
-      const approxBytes = Math.max(1024, Math.round((dataUrl.length * 3) / 4));
-      const addToGallery = (savedFileName: string, dir: string) => {
+      const addToGallery = (savedFileName: string, dir: string, url: string, sizeBytes: number) => {
         onGalleryItemCaptured?.({
           id: `shot-${Date.now()}-${Math.round(Math.random() * 1000)}`,
           kind: 'screenshot',
           fileName: savedFileName,
           outputDir: dir,
           mimeType: 'image/png',
-          sizeMb: Number((approxBytes / (1024 * 1024)).toFixed(2)),
+          sizeMb: Number((Math.max(1024, sizeBytes) / (1024 * 1024)).toFixed(2)),
           width,
           height,
           createdAtMs: Date.now(),
-          url: dataUrl,
+          url,
         });
       };
-      const downloadInBrowser = () => {
+      const downloadBlobInBrowser = (blob: Blob) => {
+        const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        a.href = dataUrl;
+        a.href = url;
         a.download = fileName;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        addToGallery(fileName, recordingConfig.outputDir);
+        // A Galeria do navegador continua mostrando a imagem: a URL fica até o item sair da lista
+        addToGallery(fileName, recordingConfig.outputDir, url, blob.size);
         showToast('Screenshot PNG salvo na Galeria');
       };
 
-      if (!canSaveToDisk()) {
-        downloadInBrowser();
-        return;
-      }
-      // App instalado: grava em Vídeos\CapiView (a mesma pasta das gravações)
+      // Um único PNG, codificado fora do caminho síncrono (toBlob), sem Base64 na memória
       canvas.toBlob((blob) => {
         if (!blob) {
           showToast('Não foi possível salvar o screenshot');
           return;
         }
+        if (!canSaveToDisk()) {
+          downloadBlobInBrowser(blob);
+          return;
+        }
+        // App instalado: grava em Vídeos\CapiView (a mesma pasta das gravações)
         saveMediaBlob(fileName, blob, recordingConfig.outputDir)
           .then((saved) => {
             if (!saved) {
-              downloadInBrowser();
+              downloadBlobInBrowser(blob);
               return;
             }
-            addToGallery(saved.fileName, saved.dir);
+            addToGallery(
+              saved.fileName,
+              saved.dir,
+              fileToAssetUrl(joinDiskPath(saved.dir, saved.fileName)),
+              blob.size
+            );
             showToast(`Screenshot salvo em ${describeSavedFolder(saved.dir)}`);
           })
           .catch(() => showToast('Não foi possível salvar o screenshot na pasta de vídeos'));
@@ -2115,7 +2127,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       1,
       replayRollingChunksRef.current.length || enhancements.instantReplaySec
     );
-    const finish = (savedFileName: string, dir: string, message: string) => {
+    const finish = (savedFileName: string, dir: string, message: string, onDisk = false) => {
+      // Arquivo no disco: a Galeria usa o arquivo e a cópia em memória é solta
+      const itemUrl = onDisk ? fileToAssetUrl(joinDiskPath(dir, savedFileName)) : url;
+      if (onDisk) window.setTimeout(() => URL.revokeObjectURL(url), 4000);
       if (onGalleryItemCaptured) {
         onGalleryItemCaptured({
           id: `replay-${Date.now()}-${Math.round(Math.random() * 1000)}`,
@@ -2126,7 +2141,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           sizeMb: Number((blob.size / (1024 * 1024)).toFixed(2)),
           durationSec,
           createdAtMs: Date.now(),
-          url,
+          url: itemUrl,
         });
       } else {
         window.setTimeout(() => URL.revokeObjectURL(url), 4000);
@@ -2161,7 +2176,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         finish(
           saved.fileName,
           saved.dir,
-          `Clipe de ${enhancements.instantReplaySec}s salvo em ${describeSavedFolder(saved.dir)}`
+          `Clipe de ${enhancements.instantReplaySec}s salvo em ${describeSavedFolder(saved.dir)}`,
+          true
         );
       })
       .catch(() => showToast('Não foi possível salvar o clipe na pasta de vídeos'));
@@ -2199,10 +2215,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const handleCopyDiagnostics = useCallback(async () => {
     let appVersion: string | null = null;
     try {
-      const tauri = (window as unknown as {
-        __TAURI_INTERNALS__?: { invoke?: (cmd: string) => Promise<unknown> };
-      }).__TAURI_INTERNALS__;
-      const v = await tauri?.invoke?.('get_app_version');
+      const v = await getInvoke()?.('get_app_version');
       if (typeof v === 'string') appVersion = v;
     } catch {
       appVersion = null;

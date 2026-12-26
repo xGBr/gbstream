@@ -69,8 +69,12 @@ export class FrameGenRenderer {
       const currCtx = curr.getContext('2d');
       if (prevCtx && currCtx) {
         if (this.lastFrameId >= 0) {
-          prevCtx.clearRect(0, 0, w, h);
-          prevCtx.drawImage(curr, 0, 0, w, h);
+          // Com o movimento na GPU já funcionando, o interpolador guarda os dois quadros em texturas
+          // próprias; a cópia 2D só serve à mistura simples e ao período de aquecimento.
+          if (!(interp && interp.ready)) {
+            prevCtx.clearRect(0, 0, w, h);
+            prevCtx.drawImage(curr, 0, 0, w, h);
+          }
           this.hasPrev = true;
           const gap = timeMs - this.lastChangeMs;
           if (gap > 4 && gap < 250) {

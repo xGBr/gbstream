@@ -171,6 +171,12 @@ pub struct AppUpdateInfo {
     pub notes: Option<String>,
 }
 
+fn pending_update() -> &'static std::sync::Mutex<Option<tauri_plugin_updater::Update>> {
+    static PENDING: std::sync::OnceLock<std::sync::Mutex<Option<tauri_plugin_updater::Update>>> =
+        std::sync::OnceLock::new();
+    PENDING.get_or_init(|| std::sync::Mutex::new(None))
+}
+
 /// Procura uma versão nova assinada no GitHub Releases (latest.json).
 /// Devolve `None` quando já está na versão mais recente.
 #[tauri::command]
@@ -178,6 +184,10 @@ pub async fn check_app_update(app: tauri::AppHandle) -> Result<Option<AppUpdateI
     use tauri_plugin_updater::UpdaterExt;
     let updater = app.updater().map_err(|e| e.to_string())?;
     let update = updater.check().await.map_err(|e| e.to_string())?;
+    // Guarda a atualização encontrada: a instalação usa exatamente esta, sem consultar de novo.
+    if let Ok(mut pending) = pending_update().lock() {
+        *pending = update.clone();
+    }
     Ok(update.map(|u| AppUpdateInfo {
         version: u.version.clone(),
         current_version: u.current_version.clone(),
@@ -190,9 +200,16 @@ pub async fn check_app_update(app: tauri::AppHandle) -> Result<Option<AppUpdateI
 #[tauri::command]
 pub async fn install_app_update(app: tauri::AppHandle) -> Result<(), String> {
     use tauri_plugin_updater::UpdaterExt;
-    let updater = app.updater().map_err(|e| e.to_string())?;
-    let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
-        return Err("Nenhuma atualização disponível.".to_string());
+    let cached = pending_update().lock().ok().and_then(|mut p| p.take());
+    let update = match cached {
+        Some(update) => update,
+        None => {
+            let updater = app.updater().map_err(|e| e.to_string())?;
+            let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
+                return Err("Nenhuma atualização disponível.".to_string());
+            };
+            update
+        }
     };
     update
         .download_and_install(|_, _| {}, || {})

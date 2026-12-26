@@ -18,6 +18,7 @@ import {
   type TranslationConfig,
   type TranslationRegionPreset,
 } from '../utils/gameTranslation';
+import { getInvoke } from '../utils/tauri';
 
 const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 
@@ -186,9 +187,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
 
   const handleOpenGlossaryFolder = () => {
     if (!builtinGlossary) return;
-    const invoke = (window as unknown as {
-      __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: unknown) => Promise<unknown> };
-    }).__TAURI_INTERNALS__?.invoke;
+    const invoke = getInvoke();
     void invoke?.('open_output_folder', { path: builtinGlossary.folder }).catch(() =>
       setGlossaryFeedback('Não consegui abrir a pasta. Copie o caminho e abra pelo Explorador.')
     );

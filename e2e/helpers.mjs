@@ -97,7 +97,7 @@ export function tempDir() {
  * Abre uma página do app. `label` é o nome que o Windows daria à câmera falsa; `tauri` liga um
  * Tauri simulado que registra as chamadas em `window.__calls` (para ver o que seria salvo em disco).
  */
-export async function openApp(browser, url, { label = 'Game Capture HD60 S+', tauri = true, init, initArg } = {}) {
+export async function openApp(browser, url, { label = 'Game Capture HD60 S+', tauri = true, init, initArg, csp } = {}) {
   const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
   await context.addInitScript(
     ({ label, tauri, glossaryText }) => {
@@ -146,6 +146,20 @@ export async function openApp(browser, url, { label = 'Game Capture HD60 S+', ta
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
+  if (csp) {
+    // simula a política de segurança do app instalado e anota qualquer bloqueio
+    await context.addInitScript(() => {
+      window.__cspViolations = [];
+      document.addEventListener('securitypolicyviolation', (e) => {
+        window.__cspViolations.push(`${e.violatedDirective} ${e.blockedURI}`);
+      });
+    });
+    await page.route('**/*', async (route) => {
+      if (route.request().resourceType() !== 'document') return route.continue();
+      const response = await route.fetch();
+      await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': csp } });
+    });
+  }
   await page.goto(url);
   return { page, context, errors };
 }

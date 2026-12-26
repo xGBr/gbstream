@@ -16,7 +16,15 @@ import {
 } from 'lucide-react';
 import type { GalleryItemKind, GalleryMediaItem } from '../types/studio';
 import { clampTrimRange, formatUptime, renameGalleryFileName } from '../utils/studioLogic';
-import { canSaveToDisk, describeSavedFolder, resolveMediaDir, saveMediaBlob } from '../utils/mediaSave';
+import {
+  canSaveToDisk,
+  describeSavedFolder,
+  fileToAssetUrl,
+  resolveMediaDir,
+  saveMediaBlob,
+} from '../utils/mediaSave';
+import { joinDiskPath } from '../utils/mediaLibrary';
+import { getInvoke } from '../utils/tauri';
 
 interface MediaGalleryViewProps {
   items: GalleryMediaItem[];
@@ -208,8 +216,10 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
         sizeMb: Number((trimmedBlob.size / (1024 * 1024)).toFixed(2)),
         durationSec: Math.max(1, Math.round(trimBounds.clippedDurationSec)),
         createdAtMs: Date.now(),
-        url: trimmedUrl,
+        // Salvo no disco: a Galeria usa o arquivo e a cópia em memória é solta
+        url: savedOnDisk ? fileToAssetUrl(joinDiskPath(savedDir, savedName)) : trimmedUrl,
       });
+      if (savedOnDisk) URL.revokeObjectURL(trimmedUrl);
 
       if (!savedOnDisk) {
         const a = document.createElement('a');
@@ -232,13 +242,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
   };
 
   const handleOpenOrCopyFolder = async (folderPath: string) => {
-    const tauriInvoke = (
-      window as unknown as {
-        __TAURI_INTERNALS__?: {
-          invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
-        };
-      }
-    ).__TAURI_INTERNALS__?.invoke;
+    const tauriInvoke = getInvoke();
 
     if (tauriInvoke) {
       try {
