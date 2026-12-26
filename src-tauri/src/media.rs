@@ -56,7 +56,7 @@ fn is_windows_reserved_name(name: &str) -> bool {
         || ["COM", "LPT"].iter().any(|prefix| {
             upper
                 .strip_prefix(prefix)
-                .map_or(false, |n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"))
+                .is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"))
         })
 }
 

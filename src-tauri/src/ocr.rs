@@ -32,8 +32,10 @@ pub struct OcrStatus {
 /// Converte RGBA (canvas) para BGRA (SoftwareBitmap) trocando, no próprio buffer, os canais vermelho e azul.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn rgba_to_bgra_in_place(pixels: &mut [u8]) {
-    for px in pixels.chunks_exact_mut(4) {
-        px.swap(0, 2);
+    let mut i = 0;
+    while i + 3 < pixels.len() {
+        pixels.swap(i, i + 2);
+        i += 4;
     }
 }
 
@@ -85,7 +87,7 @@ mod imp {
 
     thread_local! {
         /// Motor de OCR por thread (criar o motor a cada leitura é caro); troca se o idioma mudar.
-        static ENGINE: std::cell::RefCell<Option<(String, OcrEngine)>> = std::cell::RefCell::new(None);
+        static ENGINE: std::cell::RefCell<Option<(String, OcrEngine)>> = const { std::cell::RefCell::new(None) };
     }
 
     fn with_engine<T>(
@@ -94,7 +96,7 @@ mod imp {
     ) -> Result<T, String> {
         ENGINE.with(|cell| {
             let mut slot = cell.borrow_mut();
-            let stale = slot.as_ref().map_or(true, |(tag, _)| tag != language_tag);
+            let stale = !matches!(slot.as_ref(), Some((tag, _)) if tag == language_tag);
             if stale {
                 let language =
                     Language::CreateLanguage(&HSTRING::from(language_tag)).map_err(err)?;
