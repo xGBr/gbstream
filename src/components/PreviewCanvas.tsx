@@ -85,6 +85,7 @@ import {
   signalCanvasDimensions,
   type SignalInfo,
 } from '../utils/studioLogic';
+import { getInvoke } from '../utils/tauri';
 
 interface PreviewCanvasProps {
   /** Caixas com a tradução do texto do jogo (espaço lógico 1280x720). */
@@ -838,11 +839,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
         // Em ambiente Desktop Tauri, busca nomes nativos de hardware (UVC) via Rust
         let tauriVideoNames: string[] = [];
-        const tauriInvoke = (
-          window as unknown as {
-            __TAURI_INTERNALS__?: { invoke?: <T>(cmd: string) => Promise<T> };
-          }
-        ).__TAURI_INTERNALS__?.invoke;
+        const tauriInvoke = getInvoke();
         if (tauriInvoke && rawVideoInputs.some((d) => !d.label?.trim())) {
           try {
             const inventory = await tauriInvoke<{
@@ -906,6 +903,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     },
     [onVideoDevicesDetected]
   );
+
+  // Parâmetros do monitor lidos no momento do uso: mexer no volume/atraso não
+  // recria a captura de áudio nem reassina o listener de devicechange.
+  const monitorParamsRef = useRef({ hdmiMonitor, hdmiMuted, hdmiGain, audioDelayMs, audioOutputId });
+  monitorParamsRef.current = { hdmiMonitor, hdmiMuted, hdmiGain, audioDelayMs, audioOutputId };
 
   // Captura dedicada da faixa de áudio UAC 48kHz apenas da placa de captura (bloqueia loopback do PC)
   const startUsbAudioCapture = useCallback(
@@ -1086,8 +1088,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           dest.channelInterpretation = 'discrete';
         }
 
-        const shouldPlayMonitor = hdmiMonitor && !hdmiMuted;
-        gain.gain.value = shouldPlayMonitor ? Math.min(1.5, Math.max(0, hdmiGain / 100)) : 0;
+        const shouldPlayMonitor = monitorParamsRef.current.hdmiMonitor && !monitorParamsRef.current.hdmiMuted;
+        gain.gain.value = shouldPlayMonitor ? Math.min(1.5, Math.max(0, monitorParamsRef.current.hdmiGain / 100)) : 0;
 
         let delay: DelayNode | null = null;
         let limiter: DynamicsCompressorNode | null = null;
@@ -1106,7 +1108,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             delay.channelCountMode = 'explicit';
             delay.channelInterpretation = 'discrete';
           }
-          delay.delayTime.value = Math.min(0.5, Math.max(0, audioDelayMs) / 1000);
+          delay.delayTime.value = Math.min(0.5, Math.max(0, monitorParamsRef.current.audioDelayMs) / 1000);
 
           limiter = ctx.createDynamicsCompressor();
           const limCfg = audioLimiterConfigRef.current;
@@ -1144,20 +1146,20 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           monitorAudioRef.current.srcObject = dest.stream;
           monitorAudioRef.current.muted = !shouldPlayMonitor;
           monitorAudioRef.current.volume = 1;
-          await applyAudioElementSink(monitorAudioRef.current, audioOutputId);
+          await applyAudioElementSink(monitorAudioRef.current, monitorParamsRef.current.audioOutputId);
           if (shouldPlayMonitor) {
             await monitorAudioRef.current.play().catch(() => undefined);
           }
         }
       } catch {
-        const shouldPlayMonitor = hdmiMonitor && !hdmiMuted;
+        const shouldPlayMonitor = monitorParamsRef.current.hdmiMonitor && !monitorParamsRef.current.hdmiMuted;
         destAudioStreamRef.current = aStream;
         fallbackAudioStreamRef.current = aStream;
         if (monitorAudioRef.current) {
           monitorAudioRef.current.srcObject = aStream;
           monitorAudioRef.current.muted = !shouldPlayMonitor;
-          monitorAudioRef.current.volume = Math.min(1, Math.max(0, hdmiGain / 100));
-          await applyAudioElementSink(monitorAudioRef.current, audioOutputId);
+          monitorAudioRef.current.volume = Math.min(1, Math.max(0, monitorParamsRef.current.hdmiGain / 100));
+          await applyAudioElementSink(monitorAudioRef.current, monitorParamsRef.current.audioOutputId);
           if (shouldPlayMonitor) {
             await monitorAudioRef.current.play().catch(() => undefined);
           }
@@ -1174,11 +1176,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       audioQuality.zeroLatencyMode,
       audioCapabilities.probed,
       audioCapabilities.maxChannels,
-      hdmiMonitor,
-      hdmiMuted,
-      hdmiGain,
-      audioDelayMs,
-      audioOutputId,
       applyAudioElementSink,
       onAudioCaptureStatus,
       onAudioCapabilitiesDetected,
@@ -2218,10 +2215,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const handleCopyDiagnostics = useCallback(async () => {
     let appVersion: string | null = null;
     try {
-      const tauri = (window as unknown as {
-        __TAURI_INTERNALS__?: { invoke?: (cmd: string) => Promise<unknown> };
-      }).__TAURI_INTERNALS__;
-      const v = await tauri?.invoke?.('get_app_version');
+      const v = await getInvoke()?.('get_app_version');
       if (typeof v === 'string') appVersion = v;
     } catch {
       appVersion = null;

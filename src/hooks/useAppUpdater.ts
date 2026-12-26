@@ -1,14 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { detectUpdatedFrom, type UpdaterState } from '../utils/appUpdate';
+import { getInvoke } from '../utils/tauri';
 
-type TauriInvoke = <T>(cmd: string) => Promise<T>;
-
-function getInvoke(): TauriInvoke | null {
-  return (
-    (window as unknown as { __TAURI_INTERNALS__?: { invoke?: TauriInvoke } }).__TAURI_INTERNALS__
-      ?.invoke ?? null
-  );
-}
 
 const LAST_SEEN_KEY = 'capiview.lastSeenVersion.v1';
 const RECHECK_MS = 6 * 60 * 60 * 1000;

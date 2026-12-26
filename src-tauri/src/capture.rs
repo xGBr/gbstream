@@ -33,13 +33,17 @@ pub struct CaptureInventory {
 
 /// Enumera câmeras/placas UVC, entradas e saídas de áudio, destacando dispositivos Elgato.
 pub fn enumerate_devices() -> Result<CaptureInventory> {
-    let cameras = nokhwa::query(ApiBackend::Auto)?;
-    let video_devices = cameras
-        .into_iter()
-        .map(|info| VideoCaptureDevice {
-            name: info.human_name(),
+    // Se a listagem de câmeras falhar, o áudio ainda precisa ser listado (a lista de vídeo fica vazia).
+    let video_devices = nokhwa::query(ApiBackend::Auto)
+        .map(|cameras| {
+            cameras
+                .into_iter()
+                .map(|info| VideoCaptureDevice {
+                    name: info.human_name(),
+                })
+                .collect()
         })
-        .collect();
+        .unwrap_or_default();
 
     let host = cpal::default_host();
     let mut audio_devices = Vec::new();

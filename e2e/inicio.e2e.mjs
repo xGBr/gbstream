@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchBrowser, openApp, startPreview, tempDir, writeY4m } from './helpers.mjs';
 
@@ -72,6 +73,22 @@ describe('abertura do app', () => {
     assert.equal(calls.filter((c) => c === 'show_main_window').length, 1);
     // a interface já estava desenhada e a mini-abertura foi substituída
     assert.equal(await page.locator('#capiview-splash').count(), 0);
+    await context.close();
+  });
+  test('abre e mostra o preview com a CSP do app instalado, sem violações', async () => {
+    const conf = JSON.parse(readFileSync(join(process.cwd(), 'src-tauri/tauri.conf.json'), 'utf8'));
+    const csp = conf.app.security.csp;
+    assert.equal(typeof csp, 'string', 'a CSP do app precisa estar definida');
+    const { page, context, errors } = await openApp(browser, preview.url, { csp });
+    await page.waitForSelector('[data-testid="nav-tab-studio"]', { timeout: 15000 });
+    // o preview ao vivo usa vídeo, canvas, blob e fontes: tudo precisa passar pela CSP
+    await page.waitForFunction(() => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''), null, { timeout: 15000 });
+    for (const tab of ['framegen', 'audio', 'translate', 'quality']) {
+      await page.locator(`[data-testid="inspector-tab-${tab}"]`).click();
+    }
+    await page.evaluate(async () => document.fonts.ready);
+    assert.deepEqual(await page.evaluate(() => window.__cspViolations), []);
+    assert.deepEqual(errors, []);
     await context.close();
   });
 });

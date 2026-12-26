@@ -1,4 +1,5 @@
 import { importGlossaryText, markBuiltinGlossary, type GlossaryEntry } from './gameTranslation';
+import { getInvoke } from './tauri';
 
 /** Glossário padrão que acompanha a instalação do app. */
 export interface BuiltinGlossaryInfo {
@@ -15,8 +16,6 @@ interface BuiltinGlossaryPayload {
   folder: string;
 }
 
-type TauriInvoke = <T>(cmd: string) => Promise<T>;
-
 /** Converte o conteúdo do arquivo em regras do glossário padrão. */
 export function parseBuiltinGlossary(text: string): GlossaryEntry[] {
   return markBuiltinGlossary(importGlossaryText(text).entries);
@@ -27,8 +26,7 @@ let pending: Promise<BuiltinGlossaryInfo | null> | null = null;
 /** Carrega o glossário padrão uma única vez. Na versão web (sem app instalado) devolve null. */
 export function loadBuiltinGlossary(): Promise<BuiltinGlossaryInfo | null> {
   if (pending) return pending;
-  const invoke = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: TauriInvoke } })
-    .__TAURI_INTERNALS__?.invoke;
+  const invoke = getInvoke();
   if (!invoke) return Promise.resolve(null);
   pending = invoke<BuiltinGlossaryPayload>('get_builtin_glossary')
     .then((payload) => ({

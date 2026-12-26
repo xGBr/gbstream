@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::Manager;
 
 const MEDIA_FOLDER_NAME: &str = "CapiView";
@@ -17,8 +17,11 @@ struct OpenWriter {
     path: PathBuf,
 }
 
-fn writers() -> &'static Mutex<HashMap<u64, OpenWriter>> {
-    static WRITERS: OnceLock<Mutex<HashMap<u64, OpenWriter>>> = OnceLock::new();
+/// Cada arquivo aberto tem a própria trava: gravar um arquivo grande não segura os outros.
+type SharedWriter = Arc<Mutex<OpenWriter>>;
+
+fn writers() -> &'static Mutex<HashMap<u64, SharedWriter>> {
+    static WRITERS: OnceLock<Mutex<HashMap<u64, SharedWriter>>> = OnceLock::new();
     WRITERS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -38,9 +41,23 @@ pub fn sanitize_file_name(raw: &str) -> String {
     let trimmed = cleaned.trim().trim_matches('.').trim().to_string();
     if trimmed.is_empty() {
         "CapiView_captura".to_string()
+    } else if is_windows_reserved_name(&trimmed) {
+        format!("_{trimmed}")
     } else {
         trimmed
     }
+}
+
+/// Nomes que o Windows reserva (CON, NUL, COM1…), com ou sem extensão: criar um arquivo assim falha ou cai no dispositivo.
+fn is_windows_reserved_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end();
+    let upper = stem.to_ascii_uppercase();
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ["COM", "LPT"].iter().any(|prefix| {
+            upper
+                .strip_prefix(prefix)
+                .map_or(false, |n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"))
+        })
 }
 
 /// Escolhe um nome que ainda não exista na pasta: "nome.ext", "nome (1).ext", "nome (2).ext"…
@@ -93,7 +110,7 @@ pub struct MediaDirInfo {
 }
 
 /// Devolve (e cria) a pasta onde as capturas são salvas.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_media_dir(app: tauri::AppHandle, dir: Option<String>) -> Result<MediaDirInfo, String> {
     let resolved = resolve_media_dir(&app, dir.as_deref())?;
     std::fs::create_dir_all(&resolved).map_err(|e| format!("Não foi possível criar a pasta: {e}"))?;
@@ -113,7 +130,7 @@ pub struct MediaFileHandle {
 }
 
 /// Abre um arquivo novo na pasta de capturas (sem sobrescrever outro) e devolve um token para gravar em partes.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_media_begin(
     app: tauri::AppHandle,
     file_name: String,
@@ -148,13 +165,13 @@ pub fn save_media_begin(
     writers()
         .lock()
         .map_err(|_| "Falha ao registrar o arquivo.".to_string())?
-        .insert(token, OpenWriter { file, path });
+        .insert(token, Arc::new(Mutex::new(OpenWriter { file, path })));
     Ok(out)
 }
 
 /// Acrescenta uma parte (corpo binário) ao arquivo aberto. Cabeçalho: `x-token`.
 #[tauri::command]
-pub fn save_media_chunk(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+pub async fn save_media_chunk(request: tauri::ipc::Request<'_>) -> Result<(), String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("Os dados do arquivo devem ser enviados como bytes.".to_string());
     };
@@ -164,10 +181,16 @@ pub fn save_media_chunk(request: tauri::ipc::Request<'_>) -> Result<(), String> 
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse().ok())
         .ok_or("Cabeçalho x-token ausente ou inválido.")?;
-    let mut map = writers()
+    // Solta a trava geral antes de gravar: só este arquivo fica travado durante a escrita.
+    let writer = writers()
+        .lock()
+        .map_err(|_| "Falha ao acessar o arquivo.".to_string())?
+        .get(&token)
+        .cloned()
+        .ok_or("Arquivo não está aberto.")?;
+    let mut writer = writer
         .lock()
         .map_err(|_| "Falha ao acessar o arquivo.".to_string())?;
-    let writer = map.get_mut(&token).ok_or("Arquivo não está aberto.")?;
     writer
         .file
         .write_all(bytes)
@@ -175,24 +198,45 @@ pub fn save_media_chunk(request: tauri::ipc::Request<'_>) -> Result<(), String> 
 }
 
 /// Conclui o arquivo. Com `discard`, apaga o que foi gravado (usado quando o envio falha no meio).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_media_finish(token: u64, discard: bool) -> Result<(), String> {
-    let writer = writers()
+    let shared = writers()
         .lock()
         .map_err(|_| "Falha ao acessar o arquivo.".to_string())?
         .remove(&token);
-    let Some(mut writer) = writer else {
+    let Some(shared) = shared else {
         return Ok(());
     };
-    if discard {
-        drop(writer.file);
-        let _ = std::fs::remove_file(&writer.path);
-        return Ok(());
+    match Arc::try_unwrap(shared) {
+        Ok(mutex) => {
+            let mut writer = mutex
+                .into_inner()
+                .map_err(|_| "Falha ao acessar o arquivo.".to_string())?;
+            if discard {
+                // fecha o arquivo antes de apagar (no Windows não dá para apagar um arquivo aberto)
+                drop(writer.file);
+                let _ = std::fs::remove_file(&writer.path);
+                return Ok(());
+            }
+            finish_file(&mut writer.file)
+        }
+        // Uma gravação ainda estava em curso: espera a trava e conclui por ela.
+        Err(shared) => {
+            let mut writer = shared
+                .lock()
+                .map_err(|_| "Falha ao acessar o arquivo.".to_string())?;
+            if discard {
+                let _ = writer.file.set_len(0);
+                return Ok(());
+            }
+            finish_file(&mut writer.file)
+        }
     }
-    writer
-        .file
-        .flush()
-        .and_then(|_| writer.file.sync_all())
+}
+
+fn finish_file(file: &mut File) -> Result<(), String> {
+    file.flush()
+        .and_then(|_| file.sync_all())
         .map_err(|e| format!("Erro ao finalizar o arquivo: {e}"))
 }
 
@@ -258,7 +302,7 @@ fn scan_media_dir(dir: &Path) -> Vec<MediaFileInfo> {
 }
 
 /// Lista o que já foi salvo na pasta de capturas e libera a pasta para o app exibir os arquivos.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_media(app: tauri::AppHandle, dir: Option<String>) -> Result<Vec<MediaFileInfo>, String> {
     let resolved = resolve_media_dir(&app, dir.as_deref())?;
     std::fs::create_dir_all(&resolved).map_err(|e| format!("Não foi possível criar a pasta: {e}"))?;
@@ -269,7 +313,7 @@ pub fn list_media(app: tauri::AppHandle, dir: Option<String>) -> Result<Vec<Medi
 }
 
 /// Renomeia um arquivo da pasta de capturas, sem sobrescrever outro. Devolve o nome final.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_media(
     app: tauri::AppHandle,
     dir: Option<String>,
@@ -351,6 +395,20 @@ mod tests {
     }
 
     #[test]
+    fn sanitize_evita_nomes_reservados_do_windows() {
+        assert_eq!(sanitize_file_name("CON"), "_CON");
+        assert_eq!(sanitize_file_name("nul.png"), "_nul.png");
+        assert_eq!(sanitize_file_name("Com1.mp4"), "_Com1.mp4");
+        assert_eq!(sanitize_file_name("LPT9"), "_LPT9");
+        assert_eq!(sanitize_file_name("aux.tar.gz"), "_aux.tar.gz");
+        // parecidos que NÃO são reservados ficam como estão
+        assert_eq!(sanitize_file_name("COM0.png"), "COM0.png");
+        assert_eq!(sanitize_file_name("COM10.png"), "COM10.png");
+        assert_eq!(sanitize_file_name("console.png"), "console.png");
+        assert_eq!(sanitize_file_name("CapiView_Screenshot.png"), "CapiView_Screenshot.png");
+    }
+
+    #[test]
     fn unique_path_numera_sem_sobrescrever() {
         let dir = Path::new("/v/CapiView");
         let taken: HashSet<PathBuf> = [
@@ -372,10 +430,13 @@ mod tests {
         let path = tmp.join("x.bin");
         let file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).unwrap();
         let token = 9_000_001;
-        writers().lock().unwrap().insert(token, OpenWriter { file, path: path.clone() });
+        writers()
+            .lock()
+            .unwrap()
+            .insert(token, Arc::new(Mutex::new(OpenWriter { file, path: path.clone() })));
         {
-            let mut map = writers().lock().unwrap();
-            let w = map.get_mut(&token).unwrap();
+            let shared = writers().lock().unwrap().get(&token).cloned().unwrap();
+            let mut w = shared.lock().unwrap();
             w.file.write_all(b"abc").unwrap();
             w.file.write_all(b"def").unwrap();
         }
@@ -384,7 +445,10 @@ mod tests {
 
         let path2 = tmp.join("y.bin");
         let file2 = std::fs::OpenOptions::new().write(true).create_new(true).open(&path2).unwrap();
-        writers().lock().unwrap().insert(9_000_002, OpenWriter { file: file2, path: path2.clone() });
+        writers()
+            .lock()
+            .unwrap()
+            .insert(9_000_002, Arc::new(Mutex::new(OpenWriter { file: file2, path: path2.clone() })));
         save_media_finish(9_000_002, true).unwrap();
         assert!(!path2.exists());
         let _ = std::fs::remove_dir_all(&tmp);

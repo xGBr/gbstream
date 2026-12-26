@@ -24,6 +24,7 @@ import {
   saveMediaBlob,
 } from '../utils/mediaSave';
 import { joinDiskPath } from '../utils/mediaLibrary';
+import { getInvoke } from '../utils/tauri';
 
 interface MediaGalleryViewProps {
   items: GalleryMediaItem[];
@@ -241,13 +242,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
   };
 
   const handleOpenOrCopyFolder = async (folderPath: string) => {
-    const tauriInvoke = (
-      window as unknown as {
-        __TAURI_INTERNALS__?: {
-          invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
-        };
-      }
-    ).__TAURI_INTERNALS__?.invoke;
+    const tauriInvoke = getInvoke();
 
     if (tauriInvoke) {
       try {

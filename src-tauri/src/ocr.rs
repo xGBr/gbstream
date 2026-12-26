@@ -29,16 +29,18 @@ pub struct OcrStatus {
     pub has_english: bool,
 }
 
-/// Converte RGBA (canvas) para BGRA (SoftwareBitmap) trocando os canais vermelho e azul.
+/// Converte RGBA (canvas) para BGRA (SoftwareBitmap) trocando, no próprio buffer, os canais vermelho e azul.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn rgba_to_bgra(rgba: &[u8]) -> Vec<u8> {
-    let mut out = rgba.to_vec();
-    let mut i = 0;
-    while i + 3 < out.len() {
-        out.swap(i, i + 2);
-        i += 4;
+pub fn rgba_to_bgra_in_place(pixels: &mut [u8]) {
+    for px in pixels.chunks_exact_mut(4) {
+        px.swap(0, 2);
     }
-    out
+}
+
+/// Idioma de OCR em inglês já resolvido: evita listar os idiomas do Windows a cada leitura.
+fn english_tag_cache() -> &'static std::sync::Mutex<Option<String>> {
+    static TAG: std::sync::OnceLock<std::sync::Mutex<Option<String>>> = std::sync::OnceLock::new();
+    TAG.get_or_init(|| std::sync::Mutex::new(None))
 }
 
 /// Escolhe a etiqueta do idioma de inglês dentre as instaladas (prefere en-US).
@@ -81,8 +83,38 @@ mod imp {
         Ok(out)
     }
 
+    thread_local! {
+        /// Motor de OCR por thread (criar o motor a cada leitura é caro); troca se o idioma mudar.
+        static ENGINE: std::cell::RefCell<Option<(String, OcrEngine)>> = std::cell::RefCell::new(None);
+    }
+
+    fn with_engine<T>(
+        language_tag: &str,
+        f: impl FnOnce(&OcrEngine) -> Result<T, String>,
+    ) -> Result<T, String> {
+        ENGINE.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            let stale = slot.as_ref().map_or(true, |(tag, _)| tag != language_tag);
+            if stale {
+                let language =
+                    Language::CreateLanguage(&HSTRING::from(language_tag)).map_err(err)?;
+                let engine = OcrEngine::TryCreateFromLanguage(&language).map_err(|_| {
+                    format!(
+                        "O idioma de OCR '{}' não está instalado no Windows.",
+                        language_tag
+                    )
+                })?;
+                *slot = Some((language_tag.to_string(), engine));
+            }
+            match slot.as_ref() {
+                Some((_, engine)) => f(engine),
+                None => Err("Motor de OCR indisponível.".to_string()),
+            }
+        })
+    }
+
     pub fn recognize(
-        rgba: &[u8],
+        mut rgba: Vec<u8>,
         width: u32,
         height: u32,
         language_tag: &str,
@@ -99,17 +131,9 @@ mod imp {
             return Err("Tamanho do buffer de imagem não confere com a largura e altura.".into());
         }
 
-        let language = Language::CreateLanguage(&HSTRING::from(language_tag)).map_err(err)?;
-        let engine = OcrEngine::TryCreateFromLanguage(&language).map_err(|_| {
-            format!(
-                "O idioma de OCR '{}' não está instalado no Windows.",
-                language_tag
-            )
-        })?;
-
-        let bgra = rgba_to_bgra(rgba);
+        rgba_to_bgra_in_place(&mut rgba);
         let writer = DataWriter::new().map_err(err)?;
-        writer.WriteBytes(&bgra).map_err(err)?;
+        writer.WriteBytes(&rgba).map_err(err)?;
         let buffer = writer.DetachBuffer().map_err(err)?;
         let bitmap = SoftwareBitmap::CreateCopyFromBuffer(
             &buffer,
@@ -119,11 +143,13 @@ mod imp {
         )
         .map_err(err)?;
 
-        let result = engine
-            .RecognizeAsync(&bitmap)
-            .map_err(err)?
-            .get()
-            .map_err(err)?;
+        let result = with_engine(language_tag, |engine| {
+            engine
+                .RecognizeAsync(&bitmap)
+                .map_err(err)?
+                .get()
+                .map_err(err)
+        })?;
 
         let mut lines = Vec::new();
         for line in result.Lines().map_err(err)? {
@@ -169,7 +195,7 @@ mod imp {
     }
 
     pub fn recognize(
-        _rgba: &[u8],
+        _rgba: Vec<u8>,
         _width: u32,
         _height: u32,
         _language_tag: &str,
@@ -218,19 +244,36 @@ pub async fn ocr_recognize(request: tauri::ipc::Request<'_>) -> Result<OcrResult
         .and_then(|v| v.parse().ok())
         .ok_or("Cabeçalho x-height ausente ou inválido.")?;
     let requested = header("x-lang");
-    let pixels = bytes.clone();
+    let pixels = bytes.to_vec();
 
     tauri::async_runtime::spawn_blocking(move || {
-        let tag = match requested {
-            Some(tag) if !tag.is_empty() => tag,
+        let (tag, from_cache) = match requested {
+            Some(tag) if !tag.is_empty() => (tag, false),
             _ => {
-                let installed = imp::installed_languages()?;
-                pick_english_tag(&installed).ok_or_else(|| {
-                    "Nenhum idioma de OCR em inglês instalado no Windows.".to_string()
-                })?
+                let cached = english_tag_cache().lock().ok().and_then(|c| c.clone());
+                match cached {
+                    Some(tag) => (tag, true),
+                    None => {
+                        let installed = imp::installed_languages()?;
+                        let tag = pick_english_tag(&installed).ok_or_else(|| {
+                            "Nenhum idioma de OCR em inglês instalado no Windows.".to_string()
+                        })?;
+                        if let Ok(mut cache) = english_tag_cache().lock() {
+                            *cache = Some(tag.clone());
+                        }
+                        (tag, false)
+                    }
+                }
             }
         };
-        imp::recognize(&pixels, width, height, &tag)
+        let result = imp::recognize(pixels, width, height, &tag);
+        if result.is_err() && from_cache {
+            // O idioma pode ter sido removido do Windows: descobre de novo na próxima leitura.
+            if let Ok(mut cache) = english_tag_cache().lock() {
+                *cache = None;
+            }
+        }
+        result
     })
     .await
     .map_err(|e| e.to_string())?
@@ -242,7 +285,13 @@ mod tests {
 
     #[test]
     fn rgba_to_bgra_troca_vermelho_e_azul() {
-        assert_eq!(rgba_to_bgra(&[1, 2, 3, 4, 10, 20, 30, 40]), vec![3, 2, 1, 4, 30, 20, 10, 40]);
+        let mut px = vec![1, 2, 3, 4, 10, 20, 30, 40];
+        rgba_to_bgra_in_place(&mut px);
+        assert_eq!(px, vec![3, 2, 1, 4, 30, 20, 10, 40]);
+        // sobra de bytes que não formam um pixel completo fica como está
+        let mut parcial = vec![1, 2, 3, 4, 9, 9];
+        rgba_to_bgra_in_place(&mut parcial);
+        assert_eq!(parcial, vec![3, 2, 1, 4, 9, 9]);
     }
 
     #[test]

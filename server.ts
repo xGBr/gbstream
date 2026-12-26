@@ -70,8 +70,6 @@ async function readMemoryUsageMb(): Promise<{
 
 async function startServer() {
   const app = express();
-  app.use(express.json());
-
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'capiview' });
   });

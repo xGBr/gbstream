@@ -21,6 +21,7 @@ import {
   type TranslationConfig,
 } from '../utils/gameTranslation';
 import { createEnPtTranslator, type OfflineTranslator } from '../utils/bergamotClient';
+import { getInvoke } from '../utils/tauri';
 
 export interface TranslationFrame {
   data: Uint8ClampedArray;
@@ -39,18 +40,6 @@ export type TranslationStatus =
   | { kind: 'missing-english' }
   | { kind: 'error'; message: string };
 
-type TauriInvoke = <T>(
-  cmd: string,
-  args?: unknown,
-  options?: { headers?: Record<string, string> }
-) => Promise<T>;
-
-function getInvoke(): TauriInvoke | null {
-  return (
-    (window as unknown as { __TAURI_INTERNALS__?: { invoke?: TauriInvoke } }).__TAURI_INTERNALS__
-      ?.invoke ?? null
-  );
-}
 
 interface OcrStatusPayload {
   supported: boolean;

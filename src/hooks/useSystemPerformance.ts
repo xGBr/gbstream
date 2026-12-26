@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SystemPerformanceMetrics } from '../types/studio';
+import { getInvoke } from '../utils/tauri';
 
 interface BrowserMemoryInfo {
   usedJSHeapSize: number;
@@ -42,11 +43,7 @@ interface HostMetricsPayload {
 
 /** App instalado: comando nativo do Tauri. Servidor de desenvolvimento: endpoint HTTP. */
 async function fetchHostMetrics(): Promise<HostMetricsPayload | null> {
-  const tauriInvoke = (
-    window as unknown as {
-      __TAURI_INTERNALS__?: { invoke?: <T>(cmd: string) => Promise<T> };
-    }
-  ).__TAURI_INTERNALS__?.invoke;
+  const tauriInvoke = getInvoke();
   if (tauriInvoke) {
     try {
       return await tauriInvoke<HostMetricsPayload>('get_system_metrics');

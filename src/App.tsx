@@ -113,6 +113,7 @@ import {
   type CapiViewBackupFile,
   type CapiViewSettingsSnapshot,
 } from './utils/settingsBackup';
+import { getInvoke, getTauriInternals, isTauriApp } from './utils/tauri';
 
 const STORAGE_KEYS = {
   captureProfile: 'pulsecast.captureProfile.v1',
@@ -167,6 +168,28 @@ function loadSaved<T>(key: string, fallback: T): T {
   }
 }
 
+// Gravações pendentes no localStorage: agrupadas por chave e gravadas após um
+// curto intervalo (evita serializar a cada mudança, ex.: arrastar um slider).
+const pendingPersistWrites = new Map<string, () => void>();
+let persistTimer: number | null = null;
+
+function flushPendingPersist() {
+  if (persistTimer !== null) {
+    window.clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  const writers = [...pendingPersistWrites.values()];
+  pendingPersistWrites.clear();
+  for (const write of writers) write();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushPendingPersist);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPendingPersist();
+  });
+}
+
 function usePersistToStorage<T>(key: string, value: T) {
   const isFirstRender = useRef(true);
   useEffect(() => {
@@ -174,12 +197,19 @@ function usePersistToStorage<T>(key: string, value: T) {
       isFirstRender.current = false;
       return;
     }
-    try {
-      window.localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      // Ignora erro de quota
+    pendingPersistWrites.set(key, () => {
+      try {
+        window.localStorage.setItem(key, JSON.stringify(value));
+      } catch {
+        // Ignora erro de quota
+      }
+    });
+    if (persistTimer === null) {
+      persistTimer = window.setTimeout(flushPendingPersist, 300);
     }
   }, [key, value]);
+  // Ao desmontar, grava o que ainda estiver pendente.
+  useEffect(() => flushPendingPersist, []);
 }
 
 function ViewLoadingFallback() {
@@ -252,10 +282,7 @@ export default function App() {
 
   const isTauriEnv =
     typeof window !== 'undefined' &&
-    Boolean(
-      (window as unknown as { __TAURI_INTERNALS__?: { invoke?: unknown } })
-        .__TAURI_INTERNALS__?.invoke
-    );
+    isTauriApp();
 
   // Taxa de quadros do monitor, sinal da placa e HDR
   const [monitorFps, setMonitorFps] = useState(60);
@@ -513,11 +540,7 @@ export default function App() {
         });
       }
 
-      const tauriInternals = (
-        window as unknown as {
-          __TAURI_INTERNALS__?: { invoke?: <T>(cmd: string) => Promise<T> };
-        }
-      ).__TAURI_INTERNALS__;
+      const tauriInternals = getTauriInternals();
       if (tauriInternals?.invoke) {
         try {
           const inv = await tauriInternals.invoke<{
@@ -1133,12 +1156,15 @@ export default function App() {
     showHotkeyNotice,
   ]);
 
-  // Aviso de nova versão: só no app instalado (build numerado pelo workflow de release)
+  const appUpdater = useAppUpdater(isRecording);
+
+  // Plano B do auto-update: só consulta o GitHub quando o atualizador do app não conseguiu verificar
+  // (evita duas verificações e dois avisos para a mesma versão).
   useEffect(() => {
     const build = Number(
       (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_BUILD_NUMBER
     );
-    if (!isTauriEnv || !Number.isFinite(build) || build <= 0) return;
+    if (!isTauriEnv || appUpdater.state.kind !== 'error' || !Number.isFinite(build) || build <= 0) return;
     let cancelled = false;
     checkForUpdate(build)
       .then((info) => {
@@ -1148,9 +1174,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [isTauriEnv]);
-
-  const appUpdater = useAppUpdater(isRecording);
+  }, [isTauriEnv, appUpdater.state.kind]);
 
   // Depois de uma atualização, avisa uma vez qual versão o app passou a usar
   useEffect(() => {
@@ -1162,11 +1186,7 @@ export default function App() {
   }, [appUpdater.updatedFrom, appUpdater.version, showHotkeyNotice]);
 
   const handleOpenUpdate = useCallback(() => {
-    const invoke = (
-      window as unknown as {
-        __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
-      }
-    ).__TAURI_INTERNALS__?.invoke;
+    const invoke = getInvoke();
     void invoke?.('open_release_page', { url: availableUpdate?.url ?? RELEASES_PAGE })?.catch(
       () => undefined
     );
