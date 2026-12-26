@@ -8,6 +8,7 @@ import {
   sanitizeHotkeyBindings,
   type CapiViewSettingsSnapshot,
 } from './settingsBackup';
+import { DEFAULT_TRANSLATION_CONFIG } from './gameTranslation';
 import {
   DEFAULT_AUDIO_LIMITER_CONFIG,
   DEFAULT_AUDIO_QUALITY_CONFIG,
@@ -53,6 +54,10 @@ function makeSampleSnapshot(): Required<CapiViewSettingsSnapshot> {
       hotkeyBindings: { ...DEFAULT_HOTKEY_BINDINGS, toggleRecording: 'F10' },
       telemetrySidebarOpen: false,
       perfOverlayVisible: true,
+      translationConfig: {
+        ...DEFAULT_TRANSLATION_CONFIG,
+        glossary: 'Super Mushroom = Super Cogumelo;',
+      },
     },
   };
 }
@@ -81,6 +86,20 @@ test('createSettingsBackupFile and parseSettingsBackup round-trip the settings',
   assert.equal(parsed.backup.settings.audio?.audioQuality.zeroLatencyMode, true);
   assert.equal(parsed.backup.settings.audio?.hdmiGain, 74);
   assert.equal(parsed.backup.settings.studio?.hotkeyBindings.toggleRecording, 'F10');
+  // O glossário pessoal e o estilo da legenda vão no backup
+  assert.equal(
+    parsed.backup.settings.studio?.translationConfig?.glossary,
+    'Super Mushroom = Super Cogumelo;'
+  );
+});
+
+test('backup sem tradução (versões antigas) continua abrindo', () => {
+  const snapshot = makeSampleSnapshot();
+  delete snapshot.studio.translationConfig;
+  const backup = createSettingsBackupFile({ snapshot, exportedAt: '2026-05-09T14:07:00.000Z' });
+  const parsed = parseSettingsBackup(JSON.stringify(backup));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.backup?.settings.studio?.translationConfig, undefined);
 });
 
 test('createSettingsBackupFile exports only the chosen categories', () => {

@@ -17,7 +17,13 @@ import {
   type SignalHealthState,
 } from '../utils/signalHealth';
 import { FrameGenRenderer } from '../utils/frameGenRenderer';
-import { canSaveToDisk, describeSavedFolder, saveMediaBlob } from '../utils/mediaSave';
+import {
+  canSaveToDisk,
+  describeSavedFolder,
+  fileToAssetUrl,
+  saveMediaBlob,
+} from '../utils/mediaSave';
+import { joinDiskPath } from '../utils/mediaLibrary';
 import {
   AlertTriangle,
   Check,
@@ -1881,6 +1887,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   }, [isRecording]);
 
   const recordedUrlRef = useRef<string | null>(null);
+  // Sempre a versão mais recente: o fim da gravação (onstop) acontece muito depois de ela começar
+  const onRecordingBlobRef = useRef(onRecordingBlob);
+  onRecordingBlobRef.current = onRecordingBlob;
 
   useEffect(() => {
     if (!isRecording) {
@@ -1941,7 +1950,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       recorder.onstop = () => {
         const blob = new Blob(recordedChunksRef.current, { type: preferredMime });
         if (recordedUrlRef.current) URL.revokeObjectURL(recordedUrlRef.current);
-        const url = URL.createObjectURL(blob);
+        // O captureStream do canvas não precisa mais produzir quadros (o áudio é compartilhado: fica)
+        videoStream.getVideoTracks().forEach((t) => t.stop());
+        // No app instalado o arquivo já vai para o disco: não mantém uma cópia do vídeo na memória
+        const url = canSaveToDisk() ? null : URL.createObjectURL(blob);
         recordedUrlRef.current = url;
         setRecordedUrl(url);
         setLastFileName(
@@ -1950,7 +1962,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             recordingConfig.format
           )
         );
-        onRecordingBlob(blob);
+        onRecordingBlobRef.current(blob);
       };
       recorder.start();
       mediaRecorderRef.current = recorder;
@@ -1965,7 +1977,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     recordingConfig.bitrateKbps,
     audioQuality,
     audioCapabilities,
-    onRecordingBlob,
   ]);
 
   // Buffer circular de Replay Instantâneo
@@ -1973,6 +1984,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     const stopReplay = () => {
       if (replayRecorderRef.current && replayRecorderRef.current.state !== 'inactive') {
         try {
+          replayRecorderRef.current.stream.getVideoTracks().forEach((t) => t.stop());
           replayRecorderRef.current.stop();
         } catch {
           // ignore
@@ -2036,7 +2048,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     setShutterFlashKey((k) => k + 1);
     playShutterSound();
     try {
-      const dataUrl = canvas.toDataURL('image/png');
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, '0');
       const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
@@ -2044,50 +2055,56 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       const width = canvas.width;
       const height = canvas.height;
 
-      // Estima tamanho em MB a partir do Data URL base64
-      const approxBytes = Math.max(1024, Math.round((dataUrl.length * 3) / 4));
-      const addToGallery = (savedFileName: string, dir: string) => {
+      const addToGallery = (savedFileName: string, dir: string, url: string, sizeBytes: number) => {
         onGalleryItemCaptured?.({
           id: `shot-${Date.now()}-${Math.round(Math.random() * 1000)}`,
           kind: 'screenshot',
           fileName: savedFileName,
           outputDir: dir,
           mimeType: 'image/png',
-          sizeMb: Number((approxBytes / (1024 * 1024)).toFixed(2)),
+          sizeMb: Number((Math.max(1024, sizeBytes) / (1024 * 1024)).toFixed(2)),
           width,
           height,
           createdAtMs: Date.now(),
-          url: dataUrl,
+          url,
         });
       };
-      const downloadInBrowser = () => {
+      const downloadBlobInBrowser = (blob: Blob) => {
+        const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        a.href = dataUrl;
+        a.href = url;
         a.download = fileName;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        addToGallery(fileName, recordingConfig.outputDir);
+        // A Galeria do navegador continua mostrando a imagem: a URL fica até o item sair da lista
+        addToGallery(fileName, recordingConfig.outputDir, url, blob.size);
         showToast('Screenshot PNG salvo na Galeria');
       };
 
-      if (!canSaveToDisk()) {
-        downloadInBrowser();
-        return;
-      }
-      // App instalado: grava em Vídeos\CapiView (a mesma pasta das gravações)
+      // Um único PNG, codificado fora do caminho síncrono (toBlob), sem Base64 na memória
       canvas.toBlob((blob) => {
         if (!blob) {
           showToast('Não foi possível salvar o screenshot');
           return;
         }
+        if (!canSaveToDisk()) {
+          downloadBlobInBrowser(blob);
+          return;
+        }
+        // App instalado: grava em Vídeos\CapiView (a mesma pasta das gravações)
         saveMediaBlob(fileName, blob, recordingConfig.outputDir)
           .then((saved) => {
             if (!saved) {
-              downloadInBrowser();
+              downloadBlobInBrowser(blob);
               return;
             }
-            addToGallery(saved.fileName, saved.dir);
+            addToGallery(
+              saved.fileName,
+              saved.dir,
+              fileToAssetUrl(joinDiskPath(saved.dir, saved.fileName)),
+              blob.size
+            );
             showToast(`Screenshot salvo em ${describeSavedFolder(saved.dir)}`);
           })
           .catch(() => showToast('Não foi possível salvar o screenshot na pasta de vídeos'));
@@ -2115,7 +2132,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       1,
       replayRollingChunksRef.current.length || enhancements.instantReplaySec
     );
-    const finish = (savedFileName: string, dir: string, message: string) => {
+    const finish = (savedFileName: string, dir: string, message: string, onDisk = false) => {
+      // Arquivo no disco: a Galeria usa o arquivo e a cópia em memória é solta
+      const itemUrl = onDisk ? fileToAssetUrl(joinDiskPath(dir, savedFileName)) : url;
+      if (onDisk) window.setTimeout(() => URL.revokeObjectURL(url), 4000);
       if (onGalleryItemCaptured) {
         onGalleryItemCaptured({
           id: `replay-${Date.now()}-${Math.round(Math.random() * 1000)}`,
@@ -2126,7 +2146,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           sizeMb: Number((blob.size / (1024 * 1024)).toFixed(2)),
           durationSec,
           createdAtMs: Date.now(),
-          url,
+          url: itemUrl,
         });
       } else {
         window.setTimeout(() => URL.revokeObjectURL(url), 4000);
@@ -2161,7 +2181,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         finish(
           saved.fileName,
           saved.dir,
-          `Clipe de ${enhancements.instantReplaySec}s salvo em ${describeSavedFolder(saved.dir)}`
+          `Clipe de ${enhancements.instantReplaySec}s salvo em ${describeSavedFolder(saved.dir)}`,
+          true
         );
       })
       .catch(() => showToast('Não foi possível salvar o clipe na pasta de vídeos'));

@@ -125,6 +125,7 @@ export function useGameTranslation(
       if (cancelled) return;
 
       let lastSig: Float32Array | null = null;
+      let lastGlossaryRaw = configRef.current.glossary;
       let lastRegionKey = '';
       let lastReadAt = 0;
       let current: TrackedBox[] = [];
@@ -134,6 +135,12 @@ export function useGameTranslation(
         if (cancelled) return;
         const cfg = configRef.current;
         let nextDelay = cfg.intervalMs;
+        if (cfg.glossary !== lastGlossaryRaw) {
+          // Glossário editado: o cache guarda traduções já com os termos antigos, então recomeça
+          lastGlossaryRaw = cfg.glossary;
+          cacheRef.current.clear();
+          lastSig = null;
+        }
         if (!shouldReadRef.current()) {
           timer = window.setTimeout(tick, 1000);
           return;
@@ -168,20 +175,27 @@ export function useGameTranslation(
               const glossary = parseGlossary(cfg.glossary, builtinGlossary);
               const blocks = groupOcrLines(result.lines).filter((b) => looksTranslatable(b.text));
               const t1 = performance.now();
-              const boxes: TranslationBox[] = [];
-              for (const block of blocks.slice(0, 12)) {
-                let translated =
-                  glossaryExactMatch(block.text, glossary) ?? cacheRef.current.get(block.text);
-                if (translated === undefined) {
-                  const protectedText = protectGlossaryTerms(block.text, glossary);
-                  const raw = await translatorRef.current!.translate(protectedText.text);
-                  translated = protectedText.restore(raw);
-                  cacheRef.current.set(block.text, translated);
-                }
-                if (cancelled) return;
-                const mapped = mapBlockToCanvas(block, region, frame.width, frame.height);
-                boxes.push({ ...mapped, text: translated });
-              }
+              if (!translatorRef.current) translatorRef.current = await createEnPtTranslator();
+              const translator = translatorRef.current;
+              // Os blocos vão juntos ao tradutor, que agrupa os pedidos em lotes por conta própria
+              const translatedBlocks = await Promise.all(
+                blocks.slice(0, 12).map(async (block) => {
+                  let translated =
+                    glossaryExactMatch(block.text, glossary) ?? cacheRef.current.get(block.text);
+                  if (translated === undefined) {
+                    const protectedText = protectGlossaryTerms(block.text, glossary);
+                    const raw = await translator.translate(protectedText.text);
+                    translated = protectedText.restore(raw);
+                    cacheRef.current.set(block.text, translated);
+                  }
+                  return { block, translated };
+                })
+              );
+              if (cancelled) return;
+              const boxes: TranslationBox[] = translatedBlocks.map(({ block, translated }) => ({
+                ...mapBlockToCanvas(block, region, frame.width, frame.height),
+                text: translated,
+              }));
               const translateMs = performance.now() - t1;
 
               // Mantém a caixa firme quando o OCR varia um pouco entre leituras da mesma tela
@@ -194,6 +208,9 @@ export function useGameTranslation(
             }
           }
         } catch (e) {
+          // O motor pode ter caído (ex.: o worker do tradutor): recria na próxima tentativa
+          translatorRef.current?.dispose();
+          translatorRef.current = null;
           if (!cancelled) {
             setStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
             nextDelay = 4000;
@@ -211,6 +228,15 @@ export function useGameTranslation(
       onBoxesRef.current([]);
     };
   }, [enabled, grabberRef]);
+
+  // Ao desmontar, libera o modelo (WebAssembly) da memória
+  useEffect(
+    () => () => {
+      translatorRef.current?.dispose();
+      translatorRef.current = null;
+    },
+    []
+  );
 
   return status;
 }

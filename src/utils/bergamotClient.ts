@@ -74,7 +74,18 @@ export async function createEnPtTranslator(base: string = BASE): Promise<Offline
         if (error !== undefined) entry.reject(new Error(error.message ?? 'Erro no tradutor'));
         else entry.accept(result);
       });
-      worker.addEventListener('error', (event) => this.onerror(new Error(String(event.message))));
+      // Se o worker cair, quem espera resposta recebe o erro em vez de ficar parado para sempre
+      const failAll = (error: Error) => {
+        for (const entry of pending.values()) entry.reject(error);
+        pending.clear();
+        this.onerror(error);
+      };
+      worker.addEventListener('error', (event) =>
+        failAll(new Error(event.message ? String(event.message) : 'O tradutor parou de responder'))
+      );
+      worker.addEventListener('messageerror', () =>
+        failAll(new Error('O tradutor enviou uma mensagem inválida'))
+      );
       await call('initialize', this.options);
       return {
         worker,

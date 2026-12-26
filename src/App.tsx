@@ -213,6 +213,8 @@ export default function App() {
   const [hasCaptureSignal, setHasCaptureSignal] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDurationSec, setRecordingDurationSec] = useState(0);
+  // Início da gravação em ms: a duração salva sai daqui, não do contador de segundos (que muda a cada 1 s)
+  const recordingStartedAtRef = useRef<number | null>(null);
   const [recordingSessions, setRecordingSessions] = useState<RecordingSession[]>([]);
   const [hasDirectoryHandle, setHasDirectoryHandle] = useState(false);
   const directoryHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
@@ -661,7 +663,9 @@ export default function App() {
 
   const finalizeRecordingSession = useCallback(
     (blob?: Blob) => {
-      const duration = Math.max(1, recordingDurationSec);
+      const startedAt = recordingStartedAtRef.current;
+      recordingStartedAtRef.current = null;
+      const duration = Math.max(1, startedAt ? Math.round((Date.now() - startedAt) / 1000) : 0);
       const fileName = buildRecordingFileName(
         recordingConfig.filenamePattern,
         recordingConfig.format
@@ -678,18 +682,23 @@ export default function App() {
             .then((saved) => {
               if (saved) {
                 // Mostra na lista e na Galeria o nome e a pasta reais do arquivo gravado
+                // O arquivo já está no disco: passa a apontar para ele e solta o vídeo da memória
+                const assetUrl = fileToAssetUrl(joinDiskPath(saved.dir, saved.fileName));
                 setRecordingSessions((prev) =>
                   prev.map((s) =>
-                    s.id === sessionId ? { ...s, fileName: saved.fileName, outputDir: saved.dir } : s
+                    s.id === sessionId
+                      ? { ...s, fileName: saved.fileName, outputDir: saved.dir, downloadUrl: assetUrl }
+                      : s
                   )
                 );
                 setGalleryItems((prev) =>
                   prev.map((g) =>
                     g.id === `gal-${sessionId}`
-                      ? { ...g, fileName: saved.fileName, outputDir: saved.dir }
+                      ? { ...g, fileName: saved.fileName, outputDir: saved.dir, url: assetUrl }
                       : g
                   )
                 );
+                if (downloadUrl) URL.revokeObjectURL(downloadUrl);
                 showHotkeyNotice(`Gravação salva em ${describeSavedFolder(saved.dir)}`);
               }
             })
@@ -754,7 +763,6 @@ export default function App() {
       setRecordingDurationSec(0);
     },
     [
-      recordingDurationSec,
       recordingConfig.bitrateKbps,
       recordingConfig.filenamePattern,
       recordingConfig.format,
@@ -783,6 +791,7 @@ export default function App() {
     }
 
     setRecordingDurationSec(0);
+    recordingStartedAtRef.current = Date.now();
     setIsRecording(true);
   }, [isRecording, activeTab, recordingConfig, finalizeRecordingSession]);
 
@@ -1211,6 +1220,7 @@ export default function App() {
         hotkeyBindings,
         telemetrySidebarOpen,
         perfOverlayVisible,
+        translationConfig,
       },
     };
   }, [
@@ -1236,6 +1246,7 @@ export default function App() {
     hotkeyBindings,
     telemetrySidebarOpen,
     perfOverlayVisible,
+    translationConfig,
   ]);
 
   const handleSaveAllSettingsNow = useCallback(() => {
@@ -1258,6 +1269,7 @@ export default function App() {
       [STORAGE_KEYS.audioQuality, audioQuality],
       [STORAGE_KEYS.telemetrySidebar, telemetrySidebarOpen],
       [STORAGE_KEYS.perfOverlay, perfOverlayVisible],
+      [STORAGE_KEYS.translation, translationConfig],
       [STORAGE_KEYS.frameGen, frameGenConfig],
       [STORAGE_KEYS.studioEnhancements, studioEnhancements],
       [STORAGE_KEYS.hdmiGain, hdmiGain],
@@ -1293,6 +1305,7 @@ export default function App() {
     frameGenConfig,
     studioEnhancements,
     hdmiGain,
+    translationConfig,
   ]);
 
   const handleApplySettingsBackup = useCallback(
@@ -1336,6 +1349,11 @@ export default function App() {
         setHotkeyBindings(sanitizeHotkeyBindings(settings.studio.hotkeyBindings));
         setTelemetrySidebarOpen(settings.studio.telemetrySidebarOpen);
         setPerfOverlayVisible(settings.studio.perfOverlayVisible);
+        if (settings.studio.translationConfig) {
+          // Restaura glossário, estilo, região e frequência; ligar ou desligar continua sendo escolha de agora
+          const restored = settings.studio.translationConfig;
+          setTranslationConfig((prev) => ({ ...restored, enabled: prev.enabled }));
+        }
       }
       const nowIso = new Date().toISOString();
       setLastBackupSavedAt(nowIso);
@@ -1717,7 +1735,11 @@ export default function App() {
             }}
             onToggleRecording={handleToggleRecording}
             onDeleteSession={(id) =>
-              setRecordingSessions((prev) => prev.filter((s) => s.id !== id))
+              setRecordingSessions((prev) => {
+                const target = prev.find((s) => s.id === id);
+                if (target?.downloadUrl?.startsWith('blob:')) URL.revokeObjectURL(target.downloadUrl);
+                return prev.filter((s) => s.id !== id);
+              })
             }
             onResetCaptureProfile={() =>
               setCaptureProfile((prev) => ({
