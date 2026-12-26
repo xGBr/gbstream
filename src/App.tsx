@@ -49,7 +49,6 @@ import type {
   AudioHardwareCapabilities,
   AudioInputDevice,
   AudioLimiterConfig,
-  AudioMeterLevels,
   AudioOutputDevice,
   AudioQualityConfig,
   CaptureProfile,
@@ -89,7 +88,6 @@ import {
   FILTER_PRESETS,
   HOTKEY_PRESETS,
   IMAGE_PRESET_OPTIONS,
-  INITIAL_AUDIO_METER_LEVELS,
 } from './utils/defaultState';
 import {
   buildRecordingFileName,
@@ -346,9 +344,6 @@ export default function App() {
     ...DEFAULT_AUDIO_LIMITER_CONFIG,
     ...loadSaved<Partial<AudioLimiterConfig>>(STORAGE_KEYS.audioLimiter, {}),
   }));
-  const [audioMeterLevels, setAudioMeterLevels] = useState<AudioMeterLevels>(
-    INITIAL_AUDIO_METER_LEVELS
-  );
   const [hotkeyBindings, setHotkeyBindings] = useState<HotkeyBindings>(() =>
     sanitizeHotkeyBindings(loadSaved<unknown>(STORAGE_KEYS.hotkeyBindings, {}))
   );
@@ -1561,7 +1556,6 @@ export default function App() {
               cropConfig={cropConfig}
               facecamConfig={facecamConfig}
               audioLimiterConfig={audioLimiterConfig}
-              onAudioMeterLevels={setAudioMeterLevels}
               onVideoDevicesDetected={setDetectedVideoDevices}
               onFacecamStatus={setFacecamStatus}
               onGalleryItemCaptured={handleAddGalleryItem}
@@ -1676,7 +1670,6 @@ export default function App() {
                 setCropConfig({ ...DEFAULT_VIDEO_CROP_CONFIG })
               }
               audioLimiterConfig={audioLimiterConfig}
-              audioMeterLevels={audioMeterLevels}
               onUpdateAudioLimiter={(patch) =>
                 setAudioLimiterConfig((prev) => ({ ...prev, ...patch }))
               }
@@ -1798,7 +1791,6 @@ export default function App() {
             isScanningOutputs={isScanningOutputs}
             audioQuality={audioQuality}
             recordingFormat={recordingConfig.format}
-            audioMeterLevels={audioMeterLevels}
             onUpdateAudioQuality={(patch) =>
               setAudioQuality((prev) => ({ ...prev, ...patch }))
             }

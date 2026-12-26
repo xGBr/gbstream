@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useAudioMeterLevels } from '../utils/audioMeterStore';
 import {
   AlertTriangle,
   Cable,
@@ -15,7 +16,6 @@ import {
 } from 'lucide-react';
 import type {
   AudioInputDevice,
-  AudioMeterLevels,
   AudioOutputDevice,
   AudioQualityConfig,
   MicInputConfig,
@@ -46,7 +46,6 @@ interface AudioSettingsViewProps {
   isScanningOutputs: boolean;
   audioQuality: AudioQualityConfig;
   recordingFormat: RecordingFormat;
-  audioMeterLevels: AudioMeterLevels;
   onChangeHdmiGain: (val: number) => void;
   onToggleHdmiMute: () => void;
   onToggleHdmiMonitor: () => void;
@@ -146,7 +145,6 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
   isScanningOutputs,
   audioQuality,
   recordingFormat,
-  audioMeterLevels,
   onChangeHdmiGain,
   onToggleHdmiMute,
   onToggleHdmiMonitor,
@@ -159,6 +157,8 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
   onSwitchRecordingToMkv,
   onResetAllAudio,
 }) => {
+  // Níveis do VU fora do estado do App: só esta tela redesenha a cada leitura
+  const audioMeterLevels = useAudioMeterLevels();
   const [testNote, setTestNote] = useState<string | null>(null);
 
   const outputChoices = useMemo(() => buildOutputChoices(audioOutputs), [audioOutputs]);

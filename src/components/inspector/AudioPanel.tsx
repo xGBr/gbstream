@@ -18,6 +18,7 @@ import {
 
 import type { InspectorPanelContext } from './context';
 import { ToggleRow } from './controls';
+import { useAudioMeterLevels } from '../../utils/audioMeterStore';
 
 export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) => {
   const {
@@ -38,11 +39,12 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
     onResetAudioQuality,
     hasCaptureSignal,
     audioLimiterConfig,
-    audioMeterLevels,
     onUpdateAudioLimiter,
     onResetAudioLimiter,
     audioPlan,
   } = ctx;
+  // Os níveis do VU vêm de fora do estado do App: só este painel redesenha a cada leitura
+  const audioMeterLevels = useAudioMeterLevels();
 
   return (
     <div className="space-y-4" data-testid="inspector-panel-audio">

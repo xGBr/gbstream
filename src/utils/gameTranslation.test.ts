@@ -304,3 +304,21 @@ test('sanitizeSubtitleStyle valida cores e limites', () => {
   assert.equal(sanitizeTranslationConfig({ subtitleStyle: { fontScale: 130 } }).subtitleStyle.fontScale, 130);
   assert.equal(sanitizeTranslationConfig({}).subtitleStyle.backgroundOpacity, 96);
 });
+
+test('fitTextToBox (busca binária) acha o mesmo tamanho que a busca linear', () => {
+  const measure = (text: string, size: number) => text.length * size * 0.55;
+  const linear = (text: string, w: number, h: number, minFont: number, maxFont: number) => {
+    for (let size = maxFont; size >= minFont; size--) {
+      const lines = wrapText(text, w, size, measure);
+      if (lines.length * size * 1.2 <= h) return size;
+    }
+    return minFont;
+  };
+  const words = 'Você encontrou um Super Cogumelo e ganhou uma vida extra na fase do castelo de gelo'.split(' ');
+  for (let n = 1; n <= words.length; n += 3) {
+    const text = words.slice(0, n).join(' ');
+    for (const [w, h] of [[120, 40], [300, 60], [600, 120], [260, 200], [90, 30]]) {
+      assert.equal(fitTextToBox(text, w, h, measure, 12, 44).fontSize, linear(text, w, h, 12, 44), `${n} palavras em ${w}x${h}`);
+    }
+  }
+});

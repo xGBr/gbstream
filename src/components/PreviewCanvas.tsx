@@ -24,6 +24,7 @@ import {
   saveMediaBlob,
 } from '../utils/mediaSave';
 import { joinDiskPath } from '../utils/mediaLibrary';
+import { hasAudioMeterListeners, publishAudioMeterLevels } from '../utils/audioMeterStore';
 import {
   AlertTriangle,
   Check,
@@ -36,7 +37,6 @@ import { StudioTopBar, type CaptureDeviceOption } from './StudioTopBar';
 import type {
   AudioHardwareCapabilities,
   AudioLimiterConfig,
-  AudioMeterLevels,
   AudioQualityConfig,
   CaptureProfile,
   ConsoleGameProfile,
@@ -134,7 +134,6 @@ interface PreviewCanvasProps {
   cropConfig: VideoCropConfig;
   facecamConfig: FacecamConfig;
   audioLimiterConfig: AudioLimiterConfig;
-  onAudioMeterLevels?: (levels: AudioMeterLevels) => void;
   onVideoDevicesDetected?: (devices: Array<{ deviceId: string; label: string }>) => void;
   onFacecamStatus?: (status: string | null) => void;
   onGalleryItemCaptured?: (item: GalleryMediaItem) => void;
@@ -196,7 +195,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   cropConfig,
   facecamConfig,
   audioLimiterConfig,
-  onAudioMeterLevels,
   onVideoDevicesDetected,
   onFacecamStatus,
   onGalleryItemCaptured,
@@ -809,8 +807,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     if (monitorAudioRef.current) {
       monitorAudioRef.current.srcObject = null;
     }
-    onAudioMeterLevels?.(INITIAL_AUDIO_METER_LEVELS);
-  }, [stopMicPipeline, onAudioMeterLevels]);
+    publishAudioMeterLevels(INITIAL_AUDIO_METER_LEVELS);
+  }, [stopMicPipeline]);
 
   const stopPhysicalStream = useCallback(() => {
     if (videoStreamRef.current) {
@@ -1282,9 +1280,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   // Medidor de Áudio (VU Meter) em tempo real — roda apenas quando há sinal HDMI ou Mic ativo
   useEffect(() => {
-    if (!onAudioMeterLevels) return;
     if (!hasSignal && !micConfig.enabled) {
-      onAudioMeterLevels(INITIAL_AUDIO_METER_LEVELS);
+      publishAudioMeterLevels(INITIAL_AUDIO_METER_LEVELS);
       return;
     }
 
@@ -1292,11 +1289,12 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     const micBuf = new Float32Array(256);
 
     const timer = window.setInterval(() => {
-      if (document.hidden) return;
+      // Sem nenhuma barra de áudio na tela (painel fechado, outra aba), não há o que medir
+      if (document.hidden || !hasAudioMeterListeners()) return;
       const hdmiAn = hdmiAnalyserRef.current;
       const micAn = micAnalyserRef.current;
       if (!hdmiAn && !micAn) {
-        onAudioMeterLevels(INITIAL_AUDIO_METER_LEVELS);
+        publishAudioMeterLevels(INITIAL_AUDIO_METER_LEVELS);
         return;
       }
 
@@ -1324,7 +1322,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       const hdmiRed = hdmiLimiterNodeRef.current ? Math.abs(hdmiLimiterNodeRef.current.reduction || 0) : 0;
       const micRed = micLimiterNodeRef.current ? Math.abs(micLimiterNodeRef.current.reduction || 0) : 0;
 
-      onAudioMeterLevels({
+      publishAudioMeterLevels({
         hdmiPeakPct: hdmiRes.peakPct,
         hdmiRmsPct: hdmiRes.rmsPct,
         hdmiDb: hdmiRes.db,
@@ -1342,7 +1340,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     }, 85);
 
     return () => window.clearInterval(timer);
-  }, [hasSignal, hdmiMuted, micConfig.enabled, micConfig.muted, onAudioMeterLevels]);
+  }, [hasSignal, hdmiMuted, micConfig.enabled, micConfig.muted]);
 
   // Câmera Picture-in-Picture (Facecam) independente da placa de captura
   useEffect(() => {

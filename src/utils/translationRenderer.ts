@@ -5,6 +5,17 @@ import {
   type TranslationBox,
 } from './gameTranslation';
 
+type CachedLayout = { key: string; layout: ReturnType<typeof layoutTranslationBox> };
+/** Layout por caixa (o objeto da caixa só é trocado quando o OCR devolve texto novo). */
+const layoutCache = new WeakMap<TranslationBox, CachedLayout>();
+/** Sobe quando uma fonte termina de carregar: as medidas de texto mudam e o cache vale de novo. */
+let fontsVersion = 0;
+if (typeof document !== 'undefined' && document.fonts?.addEventListener) {
+  document.fonts.addEventListener('loadingdone', () => {
+    fontsVersion += 1;
+  });
+}
+
 /** Cor "#RRGGBB" → "r, g, b" para montar rgba(). */
 function hexToRgb(hex: string): string {
   const n = parseInt(hex.slice(1), 16);
@@ -29,16 +40,27 @@ export function drawTranslationBoxes(
   ctx.textAlign = 'left';
   const bgOpacity = Math.min(1, Math.max(0, style.backgroundOpacity / 100));
   for (const box of boxes) {
-    const layout = layoutTranslationBox(
-      box,
-      style,
-      (text, size) => {
-        ctx.font = `600 ${size}px "DM Sans", system-ui, sans-serif`;
-        return ctx.measureText(text).width;
-      },
-      canvasWidth,
-      canvasHeight
-    );
+    // A leitura do OCR muda ~1x/s e o canvas desenha 60+ vezes por segundo: o layout só é refeito
+    // quando a caixa, o tamanho do texto ou o canvas mudam.
+    const key = `${style.fontScale}|${canvasWidth}x${canvasHeight}|${fontsVersion}`;
+    let cached = layoutCache.get(box);
+    if (!cached || cached.key !== key) {
+      cached = {
+        key,
+        layout: layoutTranslationBox(
+          box,
+          style,
+          (text, size) => {
+            ctx.font = `600 ${size}px "DM Sans", system-ui, sans-serif`;
+            return ctx.measureText(text).width;
+          },
+          canvasWidth,
+          canvasHeight
+        ),
+      };
+      layoutCache.set(box, cached);
+    }
+    const layout = cached.layout;
     const { area, fontSize, lines } = layout;
     ctx.font = `600 ${fontSize}px "DM Sans", system-ui, sans-serif`;
 
