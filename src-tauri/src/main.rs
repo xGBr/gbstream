@@ -42,6 +42,7 @@ fn main() {
             media::save_media_begin,
             media::save_media_chunk,
             media::save_media_finish,
+            media::close_orphan_media,
             ocr::ocr_status,
             ocr::ocr_recognize,
             commands::get_app_version,

@@ -3,7 +3,6 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createServer as createViteServer } from 'vite';
 
 const PORT = 3000;
 const ROOT_DIR = process.cwd();
@@ -126,6 +125,7 @@ async function startServer() {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   } else {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,

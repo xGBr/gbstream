@@ -96,7 +96,7 @@ fn read_glossary_file(path: &Path) -> Result<String, String> {
 }
 
 /// Lê o glossário padrão instalado junto com o app e diz onde ele está.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_builtin_glossary(app: tauri::AppHandle) -> Result<BuiltinGlossary, String> {
     use tauri::Manager;
     let path: PathBuf = app

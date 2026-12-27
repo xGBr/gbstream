@@ -138,6 +138,10 @@ pub fn save_media_begin(
 ) -> Result<MediaFileHandle, String> {
     let folder = resolve_media_dir(&app, dir.as_deref())?;
     std::fs::create_dir_all(&folder).map_err(|e| format!("Não foi possível criar a pasta: {e}"))?;
+    // O arquivo novo vai aparecer na Galeria pelo protocolo asset: a pasta já precisa estar liberada
+    app.asset_protocol_scope()
+        .allow_directory(&folder, false)
+        .map_err(|e| format!("Não foi possível liberar a pasta para exibição: {e}"))?;
     let safe_name = sanitize_file_name(&file_name);
     // create_new evita sobrescrever se outro arquivo surgir entre a checagem e a criação
     let mut path = unique_path(&folder, &safe_name, |p| p.exists());
@@ -188,13 +192,19 @@ pub async fn save_media_chunk(request: tauri::ipc::Request<'_>) -> Result<(), St
         .get(&token)
         .cloned()
         .ok_or("Arquivo não está aberto.")?;
-    let mut writer = writer
-        .lock()
-        .map_err(|_| "Falha ao acessar o arquivo.".to_string())?;
-    writer
-        .file
-        .write_all(bytes)
-        .map_err(|e| format!("Erro ao gravar no disco: {e}"))
+    // A escrita em disco (até alguns MB) roda na fila de trabalho bloqueante, não no executor async
+    let data = bytes.to_vec();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut writer = writer
+            .lock()
+            .map_err(|_| "Falha ao acessar o arquivo.".to_string())?;
+        writer
+            .file
+            .write_all(&data)
+            .map_err(|e| format!("Erro ao gravar no disco: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Conclui o arquivo. Com `discard`, apaga o que foi gravado (usado quando o envio falha no meio).
@@ -207,31 +217,56 @@ pub fn save_media_finish(token: u64, discard: bool) -> Result<(), String> {
     let Some(shared) = shared else {
         return Ok(());
     };
-    match Arc::try_unwrap(shared) {
-        Ok(mutex) => {
-            let mut writer = mutex
-                .into_inner()
-                .map_err(|_| "Falha ao acessar o arquivo.".to_string())?;
-            if discard {
-                // fecha o arquivo antes de apagar (no Windows não dá para apagar um arquivo aberto)
-                drop(writer.file);
-                let _ = std::fs::remove_file(&writer.path);
-                return Ok(());
+    // Uma gravação de pedaço ainda pode estar terminando: espera um instante para ficar com o arquivo sozinho
+    let mut current = shared;
+    for _ in 0..50 {
+        match Arc::try_unwrap(current) {
+            Ok(mutex) => return close_writer(mutex, discard),
+            Err(back) => {
+                current = back;
+                std::thread::sleep(std::time::Duration::from_millis(20));
             }
-            finish_file(&mut writer.file)
-        }
-        // Uma gravação ainda estava em curso: espera a trava e conclui por ela.
-        Err(shared) => {
-            let mut writer = shared
-                .lock()
-                .map_err(|_| "Falha ao acessar o arquivo.".to_string())?;
-            if discard {
-                let _ = writer.file.set_len(0);
-                return Ok(());
-            }
-            finish_file(&mut writer.file)
         }
     }
+    // Ainda em uso depois de ~1 s: conclui pela trava (no descarte, esvazia o arquivo)
+    let mut writer = current
+        .lock()
+        .map_err(|_| "Falha ao acessar o arquivo.".to_string())?;
+    if discard {
+        let _ = writer.file.set_len(0);
+        return Ok(());
+    }
+    finish_file(&mut writer.file)
+}
+
+fn close_writer(mutex: Mutex<OpenWriter>, discard: bool) -> Result<(), String> {
+    let mut writer = mutex
+        .into_inner()
+        .map_err(|_| "Falha ao acessar o arquivo.".to_string())?;
+    if discard {
+        // fecha o arquivo antes de apagar (no Windows não dá para apagar um arquivo aberto)
+        drop(writer.file);
+        let _ = std::fs::remove_file(&writer.path);
+        return Ok(());
+    }
+    finish_file(&mut writer.file)
+}
+
+/// Fecha arquivos que ficaram abertos sem `save_media_finish` (ex.: a janela recarregou no meio de
+/// uma gravação). O que já foi gravado é mantido. Devolve quantos arquivos foram fechados.
+#[tauri::command(async)]
+pub fn close_orphan_media() -> usize {
+    let orphans: Vec<SharedWriter> = writers()
+        .lock()
+        .map(|mut map| map.drain().map(|(_, w)| w).collect())
+        .unwrap_or_default();
+    let count = orphans.len();
+    for shared in orphans {
+        if let Ok(mut writer) = shared.lock() {
+            let _ = finish_file(&mut writer.file);
+        }
+    }
+    count
 }
 
 fn finish_file(file: &mut File) -> Result<(), String> {
@@ -350,6 +385,9 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
+    /// Os testes que mexem na lista global de arquivos abertos não podem rodar ao mesmo tempo.
+    static WRITERS_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn lista_so_fotos_e_videos_do_mais_novo_ao_mais_antigo() {
         let tmp = std::env::temp_dir().join(format!("capiview-list-test-{}", std::process::id()));
@@ -424,7 +462,47 @@ mod tests {
     }
 
     #[test]
+    fn fecha_arquivos_orfaos_mantendo_o_que_foi_gravado() {
+        let _guard = WRITERS_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = std::env::temp_dir().join(format!("capiview-orphan-test-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let path = tmp.join("o.bin");
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).unwrap();
+        file.write_all(b"parcial").unwrap();
+        writers()
+            .lock()
+            .unwrap()
+            .insert(9_000_050, Arc::new(Mutex::new(OpenWriter { file, path: path.clone() })));
+        assert!(close_orphan_media() >= 1);
+        assert!(writers().lock().unwrap().get(&9_000_050).is_none());
+        assert_eq!(std::fs::read(&path).unwrap(), b"parcial");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn descarta_apagando_o_arquivo_mesmo_com_outra_referencia_passageira() {
+        let _guard = WRITERS_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = std::env::temp_dir().join(format!("capiview-discard-test-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let path = tmp.join("d.bin");
+        let file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).unwrap();
+        let shared: SharedWriter = Arc::new(Mutex::new(OpenWriter { file, path: path.clone() }));
+        writers().lock().unwrap().insert(9_000_060, shared.clone());
+        // outra "gravação" segura a referência por um instante e depois solta
+        let passing = shared.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            drop(passing);
+        });
+        drop(shared);
+        save_media_finish(9_000_060, true).unwrap();
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
     fn grava_em_partes_e_descarta() {
+        let _guard = WRITERS_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = std::env::temp_dir().join(format!("capiview-media-test-{}", std::process::id()));
         std::fs::create_dir_all(&tmp).unwrap();
         let path = tmp.join("x.bin");

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { loadBuiltinGlossary } from '../utils/builtinGlossary';
 import {
   TranslationCache,
@@ -22,6 +22,7 @@ import {
 } from '../utils/gameTranslation';
 import { createEnPtTranslator, type OfflineTranslator } from '../utils/bergamotClient';
 import { getInvoke } from '../utils/tauri';
+import { publishTranslationBoxes, publishTranslationStatus } from '../utils/translationStore';
 
 export interface TranslationFrame {
   data: Uint8ClampedArray;
@@ -31,14 +32,7 @@ export interface TranslationFrame {
 
 export type TranslationFrameGrabber = (region: RegionFractions) => TranslationFrame | null;
 
-export type TranslationStatus =
-  | { kind: 'off' }
-  | { kind: 'starting' }
-  | { kind: 'running'; ocrMs: number; translateMs: number; blocks: number }
-  | { kind: 'no-signal' }
-  | { kind: 'unsupported' }
-  | { kind: 'missing-english' }
-  | { kind: 'error'; message: string };
+export type { TranslationStatus } from '../utils/translationStore';
 
 
 interface OcrStatusPayload {
@@ -60,15 +54,11 @@ const FORCE_REFRESH_MS = 6000;
 export function useGameTranslation(
   config: TranslationConfig,
   grabberRef: { current: TranslationFrameGrabber | null },
-  onBoxes: (boxes: TranslationBox[]) => void,
   /** Falso quando ninguém vê o resultado (app escondido ou fora do Studio, sem gravar): pausa a leitura. */
   shouldRead: () => boolean = () => true
-): TranslationStatus {
-  const [status, setStatus] = useState<TranslationStatus>({ kind: 'off' });
+): void {
   const configRef = useRef(config);
   configRef.current = config;
-  const onBoxesRef = useRef(onBoxes);
-  onBoxesRef.current = onBoxes;
   const shouldReadRef = useRef(shouldRead);
   shouldReadRef.current = shouldRead;
   const cacheRef = useRef(new TranslationCache(500));
@@ -78,37 +68,37 @@ export function useGameTranslation(
 
   useEffect(() => {
     if (!enabled) {
-      setStatus({ kind: 'off' });
-      onBoxesRef.current([]);
+      publishTranslationStatus({ kind: 'off' });
+      publishTranslationBoxes([]);
       return;
     }
     let cancelled = false;
     let timer: number | undefined;
     let builtinGlossary: GlossaryEntry[] = [];
-    setStatus({ kind: 'starting' });
+    publishTranslationStatus({ kind: 'starting' });
 
     const run = async () => {
       const invoke = getInvoke();
       if (!invoke) {
-        setStatus({ kind: 'unsupported' });
+        publishTranslationStatus({ kind: 'unsupported' });
         return;
       }
       try {
         const ocr = await invoke<OcrStatusPayload>('ocr_status');
         if (cancelled) return;
         if (!ocr.supported) {
-          setStatus({ kind: 'unsupported' });
+          publishTranslationStatus({ kind: 'unsupported' });
           return;
         }
         if (!ocr.hasEnglish) {
-          setStatus({ kind: 'missing-english' });
+          publishTranslationStatus({ kind: 'missing-english' });
           return;
         }
         if (!translatorRef.current) translatorRef.current = await createEnPtTranslator();
         builtinGlossary = (await loadBuiltinGlossary())?.entries ?? [];
         if (cancelled) return;
       } catch (e) {
-        if (!cancelled) setStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+        if (!cancelled) publishTranslationStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
         return;
       }
       if (cancelled) return;
@@ -138,7 +128,7 @@ export function useGameTranslation(
           const region = regionForPreset(cfg.region);
           const frame = grabberRef.current?.(region) ?? null;
           if (!frame) {
-            setStatus({ kind: 'no-signal' });
+            publishTranslationStatus({ kind: 'no-signal' });
           } else {
             const regionKey = `${cfg.region}:${frame.width}x${frame.height}`;
             const sig = computeFrameSignature(frame.data, frame.width, frame.height);
@@ -164,22 +154,31 @@ export function useGameTranslation(
               const glossary = parseGlossary(cfg.glossary, builtinGlossary);
               const blocks = groupOcrLines(result.lines).filter((b) => looksTranslatable(b.text));
               const t1 = performance.now();
-              if (!translatorRef.current) translatorRef.current = await createEnPtTranslator();
-              const translator = translatorRef.current;
-              // Os blocos vão juntos ao tradutor, que agrupa os pedidos em lotes por conta própria
-              const translatedBlocks = await Promise.all(
-                blocks.slice(0, 12).map(async (block) => {
-                  let translated =
-                    glossaryExactMatch(block.text, glossary) ?? cacheRef.current.get(block.text);
-                  if (translated === undefined) {
-                    const protectedText = protectGlossaryTerms(block.text, glossary);
-                    const raw = await translator.translate(protectedText.text);
-                    translated = protectedText.restore(raw);
-                    cacheRef.current.set(block.text, translated);
-                  }
-                  return { block, translated };
-                })
-              );
+              let translatedBlocks: Array<{ block: (typeof blocks)[number]; translated: string }>;
+              try {
+                if (!translatorRef.current) translatorRef.current = await createEnPtTranslator();
+                const translator = translatorRef.current;
+                // Os blocos vão juntos ao tradutor, que agrupa os pedidos em lotes por conta própria
+                translatedBlocks = await Promise.all(
+                  blocks.slice(0, 12).map(async (block) => {
+                    let translated =
+                      glossaryExactMatch(block.text, glossary) ?? cacheRef.current.get(block.text);
+                    if (translated === undefined) {
+                      const protectedText = protectGlossaryTerms(block.text, glossary);
+                      const raw = await translator.translate(protectedText.text);
+                      translated = protectedText.restore(raw);
+                      cacheRef.current.set(block.text, translated);
+                    }
+                    return { block, translated };
+                  })
+                );
+              } catch (translationError) {
+                // Só uma falha do próprio tradutor derruba o modelo (o worker pode ter caído):
+                // recria na próxima tentativa. Erro de OCR não passa por aqui e o modelo continua carregado.
+                translatorRef.current?.dispose();
+                translatorRef.current = null;
+                throw translationError;
+              }
               if (cancelled) return;
               const boxes: TranslationBox[] = translatedBlocks.map(({ block, translated }) => ({
                 ...mapBlockToCanvas(block, region, frame.width, frame.height),
@@ -191,17 +190,14 @@ export function useGameTranslation(
               const next = nextBoxesAfterRead(current, emptyReads, stabilizeBoxes(current, boxes));
               current = next.boxes;
               emptyReads = next.emptyReads;
-              onBoxesRef.current(current.map(({ pending: _pending, ...box }) => box));
-              setStatus({ kind: 'running', ocrMs, translateMs, blocks: boxes.length });
+              publishTranslationBoxes(current);
+              publishTranslationStatus({ kind: 'running', ocrMs, translateMs, blocks: boxes.length });
               nextDelay = Math.max(0, cfg.intervalMs - (performance.now() - t0));
             }
           }
         } catch (e) {
-          // O motor pode ter caído (ex.: o worker do tradutor): recria na próxima tentativa
-          translatorRef.current?.dispose();
-          translatorRef.current = null;
           if (!cancelled) {
-            setStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+            publishTranslationStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
             nextDelay = 4000;
           }
         }
@@ -214,7 +210,7 @@ export function useGameTranslation(
     return () => {
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
-      onBoxesRef.current([]);
+      publishTranslationBoxes([]);
     };
   }, [enabled, grabberRef]);
 
@@ -227,5 +223,4 @@ export function useGameTranslation(
     []
   );
 
-  return status;
 }

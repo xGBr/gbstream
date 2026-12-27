@@ -26,7 +26,6 @@ import {
 import { useGameTranslation, type TranslationFrameGrabber } from './hooks/useGameTranslation';
 import {
   sanitizeTranslationConfig,
-  type TranslationBox,
   type TranslationConfig,
 } from './utils/gameTranslation';
 
@@ -168,8 +167,8 @@ function loadSaved<T>(key: string, fallback: T): T {
   }
 }
 
-// Gravações pendentes no localStorage: agrupadas por chave e gravadas após um
-// curto intervalo (evita serializar a cada mudança, ex.: arrastar um slider).
+// Gravações pendentes no localStorage: no máximo uma rodada a cada 300 ms (limita o custo de
+// serializar a cada mudança, ex.: arrastar um slider) e uma gravação final ao esconder/fechar a janela.
 const pendingPersistWrites = new Map<string, () => void>();
 let persistTimer: number | null = null;
 
@@ -181,6 +180,15 @@ function flushPendingPersist() {
   const writers = [...pendingPersistWrites.values()];
   pendingPersistWrites.clear();
   for (const write of writers) write();
+}
+
+/** Descarta o que estava pendente para estas chaves (acabaram de ser gravadas direto). */
+function discardPendingPersist(keys: string[]) {
+  for (const key of keys) pendingPersistWrites.delete(key);
+  if (pendingPersistWrites.size === 0 && persistTimer !== null) {
+    window.clearTimeout(persistTimer);
+    persistTimer = null;
+  }
 }
 
 if (typeof window !== 'undefined') {
@@ -208,8 +216,6 @@ function usePersistToStorage<T>(key: string, value: T) {
       persistTimer = window.setTimeout(flushPendingPersist, 300);
     }
   }, [key, value]);
-  // Ao desmontar, grava o que ainda estiver pendente.
-  useEffect(() => flushPendingPersist, []);
 }
 
 function ViewLoadingFallback() {
@@ -222,6 +228,14 @@ function ViewLoadingFallback() {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('studio');
+
+  // Ao fechar o app, grava o que ainda estiver pendente no localStorage
+  useEffect(() => flushPendingPersist, []);
+
+  // Se a janela recarregou no meio de uma gravação, fecha os arquivos que ficaram abertos no app
+  useEffect(() => {
+    void getInvoke()?.('close_orphan_media')?.catch(() => undefined);
+  }, []);
 
   // Apaga do navegador as configurações antigas de transmissão e sobreposições (inclui Stream Keys)
   useEffect(() => {
@@ -321,7 +335,6 @@ export default function App() {
     ...sanitizeTranslationConfig(loadSaved<unknown>(STORAGE_KEYS.translation, {})),
     enabled: false,
   }));
-  const [translationBoxes, setTranslationBoxes] = useState<TranslationBox[]>([]);
   const translationGrabberRef = useRef<TranslationFrameGrabber | null>(null);
   // Lidos no momento de cada leitura da tradução, sem recriar o laço a cada mudança
   const translationVisibleRef = useRef({ studio: true, recording: false });
@@ -331,12 +344,7 @@ export default function App() {
       (!document.hidden && translationVisibleRef.current.studio),
     []
   );
-  const translationStatus = useGameTranslation(
-    translationConfig,
-    translationGrabberRef,
-    setTranslationBoxes,
-    translationShouldRead
-  );
+  useGameTranslation(translationConfig, translationGrabberRef, translationShouldRead);
   const handleUpdateTranslation = useCallback((patch: Partial<TranslationConfig>) => {
     setTranslationConfig((prev) => sanitizeTranslationConfig({ ...prev, ...patch }));
   }, []);
@@ -794,10 +802,9 @@ export default function App() {
   const handleToggleRecording = useCallback(() => {
     setAppError(null);
     if (isRecording) {
+      // O gravador do Estúdio (sempre montado, mesmo escondido em outra aba) fecha a sessão
+      // ao parar e já entrega o arquivo: fechar aqui também criaria uma sessão duplicada.
       setIsRecording(false);
-      if (activeTab !== 'studio') {
-        finalizeRecordingSession();
-      }
       return;
     }
 
@@ -811,7 +818,7 @@ export default function App() {
     setRecordingDurationSec(0);
     recordingStartedAtRef.current = Date.now();
     setIsRecording(true);
-  }, [isRecording, activeTab, recordingConfig, finalizeRecordingSession]);
+  }, [isRecording, recordingConfig]);
 
   // Perfis por Console / Jogo
   const handleApplyConsoleProfile = useCallback(
@@ -950,9 +957,12 @@ export default function App() {
               ? {
                   ...item,
                   fileName,
-                  url: item.id.startsWith('disk:')
-                    ? fileToAssetUrl(joinDiskPath(item.outputDir, fileName))
-                    : item.url,
+                  // Arquivo no disco (da pasta ou capturado nesta sessão): o endereço acompanha o novo nome.
+                  // Só fica como está o que existe apenas em memória (blob:/data:).
+                  url:
+                    !diskPath || item.url.startsWith('blob:') || item.url.startsWith('data:')
+                      ? item.url
+                      : fileToAssetUrl(joinDiskPath(item.outputDir, fileName)),
                 }
               : item
           )
@@ -1297,6 +1307,7 @@ export default function App() {
         // ignore quota errors
       }
     }
+    discardPendingPersist(pairs.map(([key]) => key));
     setLastBackupSavedAt(nowIso);
     return nowIso;
   }, [
@@ -1547,7 +1558,6 @@ export default function App() {
               hdrSupport={hdrSupport}
               imageConfig={imageConfig}
               frameGenConfig={frameGenConfig}
-              translationBoxes={translationBoxes}
               translationStyle={translationConfig.subtitleStyle}
               translationGrabberRef={translationGrabberRef}
               enhancements={studioEnhancements}
@@ -1595,7 +1605,6 @@ export default function App() {
               onSelectTab={setStudioInspectorTab}
               onCollapse={() => setTelemetrySidebarOpen(false)}
               translationConfig={translationConfig}
-              translationStatus={translationStatus}
               onUpdateTranslation={handleUpdateTranslation}
               translationHotkey={hotkeyBindings.toggleTranslation}
               frameGenConfig={frameGenConfig}

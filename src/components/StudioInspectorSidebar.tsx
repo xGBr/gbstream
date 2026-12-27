@@ -5,7 +5,6 @@ import { ColorPanel } from './inspector/ColorPanel';
 import { AudioPanel } from './inspector/AudioPanel';
 import { DisplayPanel } from './inspector/DisplayPanel';
 import type { InspectorPanelContext } from './inspector/context';
-import type { TranslationStatus } from '../hooks/useGameTranslation';
 import type { TranslationConfig } from '../utils/gameTranslation';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -61,7 +60,6 @@ export interface StudioInspectorSidebarProps {
 
   // Frame Gen
   translationConfig: TranslationConfig;
-  translationStatus: TranslationStatus;
   onUpdateTranslation: (patch: Partial<TranslationConfig>) => void;
   translationHotkey?: string;
   frameGenConfig: FrameGenConfig;
@@ -165,7 +163,6 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   onSelectTab,
   onCollapse,
   translationConfig,
-  translationStatus,
   onUpdateTranslation,
   translationHotkey,
   frameGenConfig,
@@ -348,7 +345,6 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
     onSelectTab,
     onCollapse,
     translationConfig,
-    translationStatus,
     onUpdateTranslation,
     translationHotkey,
     frameGenConfig,
@@ -499,7 +495,6 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
         {activeTab === 'translate' && (
           <TranslationPanel
             config={translationConfig}
-            status={translationStatus}
             onUpdate={onUpdateTranslation}
             toggleHotkey={translationHotkey}
           />

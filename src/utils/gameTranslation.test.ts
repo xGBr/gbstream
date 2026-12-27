@@ -322,3 +322,11 @@ test('fitTextToBox (busca binária) acha o mesmo tamanho que a busca linear', ()
     }
   }
 });
+
+test('stabilizeBoxes devolve o mesmo objeto quando a caixa não mudou (o layout guardado continua valendo)', () => {
+  const first = stabilizeBoxes([], [{ x: 10, y: 10, width: 100, height: 20, text: 'Start Game' }]);
+  const second = stabilizeBoxes(first, [{ x: 10, y: 10, width: 100, height: 20, text: 'Start Game' }]);
+  assert.equal(second[0], first[0]);
+  const moved = stabilizeBoxes(first, [{ x: 10, y: 10, width: 100, height: 20, text: 'Other text' }]);
+  assert.notEqual(moved[0], first[0]);
+});

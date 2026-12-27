@@ -108,6 +108,17 @@ const LevelBar: React.FC<{ pct: number; clipping?: boolean; active: boolean }> =
   </div>
 );
 
+/** Barras que assinam o VU sozinhas: só elas redesenham a cada leitura, não a tela inteira. */
+const HdmiLevelBar: React.FC<{ active: boolean }> = ({ active }) => {
+  const levels = useAudioMeterLevels();
+  return <LevelBar pct={levels.hdmiPeakPct} clipping={levels.hdmiClipping} active={active} />;
+};
+
+const MicLevelBar: React.FC<{ active: boolean }> = ({ active }) => {
+  const levels = useAudioMeterLevels();
+  return <LevelBar pct={levels.micPeakPct} clipping={levels.micClipping} active={active} />;
+};
+
 const Card: React.FC<{ title: string; icon: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode }> = ({
   title,
   icon,
@@ -157,8 +168,6 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
   onSwitchRecordingToMkv,
   onResetAllAudio,
 }) => {
-  // Níveis do VU fora do estado do App: só esta tela redesenha a cada leitura
-  const audioMeterLevels = useAudioMeterLevels();
   const [testNote, setTestNote] = useState<string | null>(null);
 
   const outputChoices = useMemo(() => buildOutputChoices(audioOutputs), [audioOutputs]);
@@ -326,7 +335,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
             onChange={(e) => onChangeHdmiGain(Number(e.target.value))}
             className="w-full accent-sky-400 cursor-pointer"
           />
-          <LevelBar pct={audioMeterLevels.hdmiPeakPct} clipping={audioMeterLevels.hdmiClipping} active={!hdmiMuted} />
+          <HdmiLevelBar active={!hdmiMuted} />
         </div>
         <p className="text-[11px] text-zinc-500">{audioInputStatus ?? 'A captura só começa ao conectar a placa.'}</p>
       </Card>
@@ -408,7 +417,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
             onChange={(e) => onUpdateMicConfig({ gain: Number(e.target.value) })}
             className="w-full accent-emerald-500 cursor-pointer disabled:opacity-50"
           />
-          <LevelBar pct={audioMeterLevels.micPeakPct} clipping={audioMeterLevels.micClipping} active={micConfig.enabled && !micConfig.muted} />
+          <MicLevelBar active={micConfig.enabled && !micConfig.muted} />
         </div>
         <div className="flex items-center justify-between gap-3">
           <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">

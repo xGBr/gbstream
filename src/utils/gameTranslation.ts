@@ -695,7 +695,19 @@ export function stabilizeBoxes(previous: TrackedBox[], current: TranslationBox[]
     if (normalizeBoxText(p.text) !== normalizeBoxText(c.text)) return { ...c };
 
     if (isSameBoxGeometry(p, c)) {
-      return { ...unionGeometry(p, c), text: c.text };
+      const union = unionGeometry(p, c);
+      // Nada mudou: devolve o mesmo objeto, assim o layout guardado da legenda continua valendo
+      if (
+        !p.pending &&
+        p.text === c.text &&
+        union.x === p.x &&
+        union.y === p.y &&
+        union.width === p.width &&
+        union.height === p.height
+      ) {
+        return p;
+      }
+      return { ...union, text: c.text };
     }
     const pending = p.pending && isSameBoxGeometry(p.pending, c) ? p.pending : null;
     if (pending && pending.count + 1 >= 2) return { ...c };

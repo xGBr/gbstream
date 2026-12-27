@@ -24,7 +24,10 @@ export function shouldGenerateFrames(sourceIntervalMs: number, targetFps: number
  * Mostra o intervalo [anterior → atual] com um quadro de atraso, na ordem temporal correta.
  */
 export class FrameGenRenderer {
+  /** Quadro anterior em 2D: só existe quando a mistura simples (ou o aquecimento) precisa dele. */
   private prev: HTMLCanvasElement | null = null;
+  /** `prev` tem mesmo o quadro anterior (não ficou congelado enquanto a GPU cuidava de tudo). */
+  private prevValid = false;
   private curr: HTMLCanvasElement | null = null;
   private interpolator: FrameInterpolator | null = null;
   private interpolatorFailed = false;
@@ -43,11 +46,11 @@ export class FrameGenRenderer {
     fg: FrameGenConfig,
     targetFps: number
   ): void {
-    const prev = (this.prev ??= document.createElement('canvas'));
     const curr = (this.curr ??= document.createElement('canvas'));
-    if (prev.width !== w || prev.height !== h || curr.width !== w || curr.height !== h) {
-      prev.width = curr.width = w;
-      prev.height = curr.height = h;
+    if (curr.width !== w || curr.height !== h) {
+      curr.width = w;
+      curr.height = h;
+      this.releasePrev();
       this.hasPrev = false;
       this.disposeInterpolator();
     }
@@ -65,15 +68,20 @@ export class FrameGenRenderer {
 
     const reading = readSourceFrames(video, this.lastFrameId);
     if (reading.frames > 0) {
-      const prevCtx = prev.getContext('2d');
       const currCtx = curr.getContext('2d');
-      if (prevCtx && currCtx) {
+      if (currCtx) {
         if (this.lastFrameId >= 0) {
           // Com o movimento na GPU já funcionando, o interpolador guarda os dois quadros em texturas
-          // próprias; a cópia 2D só serve à mistura simples e ao período de aquecimento.
-          if (!(interp && interp.ready)) {
-            prevCtx.clearRect(0, 0, w, h);
-            prevCtx.drawImage(curr, 0, 0, w, h);
+          // próprias: a cópia 2D (e a memória dela) só existe para a mistura simples e o aquecimento.
+          if (interp && interp.ready) {
+            this.releasePrev();
+          } else {
+            const prevCtx = this.ensurePrev(w, h).getContext('2d');
+            if (prevCtx) {
+              prevCtx.clearRect(0, 0, w, h);
+              prevCtx.drawImage(curr, 0, 0, w, h);
+              this.prevValid = true;
+            }
           }
           this.hasPrev = true;
           const gap = timeMs - this.lastChangeMs;
@@ -93,6 +101,8 @@ export class FrameGenRenderer {
     const generate =
       fg.method !== 'external_lossless' &&
       this.hasPrev &&
+      // Ao trocar de método ou perder o WebGL, só mistura quando o quadro anterior 2D é de verdade
+      (Boolean(interp && interp.ready) || this.prevValid) &&
       shouldGenerateFrames(this.sourceIntervalMs, targetFps);
     if (!generate) {
       ctx.drawImage(curr, 0, 0, w, h);
@@ -102,16 +112,38 @@ export class FrameGenRenderer {
     if (interp && interp.ready) {
       interp.render(progress);
       ctx.drawImage(interp.canvas, 0, 0, w, h);
-    } else {
-      ctx.drawImage(prev, 0, 0, w, h);
+    } else if (this.prev) {
+      ctx.drawImage(this.prev, 0, 0, w, h);
       ctx.globalAlpha = progress;
       ctx.drawImage(curr, 0, 0, w, h);
       ctx.globalAlpha = 1;
+    } else {
+      ctx.drawImage(curr, 0, 0, w, h);
     }
   }
 
   dispose(): void {
     this.disposeInterpolator();
+    this.releasePrev();
+  }
+
+  private ensurePrev(w: number, h: number): HTMLCanvasElement {
+    if (!this.prev) {
+      this.prev = document.createElement('canvas');
+      this.prev.width = w;
+      this.prev.height = h;
+    }
+    return this.prev;
+  }
+
+  private releasePrev(): void {
+    if (this.prev) {
+      // Largura/altura 0 soltam a memória do canvas na hora, sem esperar o coletor de lixo
+      this.prev.width = 0;
+      this.prev.height = 0;
+      this.prev = null;
+    }
+    this.prevValid = false;
   }
 
   private disposeInterpolator(): void {

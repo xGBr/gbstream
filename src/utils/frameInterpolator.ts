@@ -56,7 +56,8 @@ void main() {
 
   // Região parada (HUD, cenário sem movimento): o vetor zero já ganha da regra "estático" lá embaixo
   // (custo em zero <= 0.01), então a busca inteira seria jogada fora.
-  if (cost(center, vec2(0.0), 0.0) <= 0.01) {
+  float zeroCost = cost(center, vec2(0.0), 0.0);
+  if (zeroCost <= 0.01) {
     outColor = encodeVector(vec2(0.0));
     return;
   }
@@ -83,7 +84,7 @@ void main() {
     }
   }
   // Regiões estáticas (HUD, bordas) ficam exatamente no lugar
-  if (cost(center, vec2(0.0), 0.0) <= bestCost + 0.01) best = vec2(0.0);
+  if (zeroCost <= bestCost + 0.01) best = vec2(0.0);
 
   outColor = encodeVector(best);
 }`;
@@ -122,12 +123,13 @@ void main() {
   vec3 c = textureLod(uCurr, (pos + (1.0 - uAlpha) * mv) / uSize, 0.0).rgb;
   vec3 compensated = mix(p, c, uAlpha);
   // Imagens parecidas: a mistura simples seria descartada (peso 0), então nem é amostrada
-  if (length(p - c) <= 0.12) {
+  float diff = length(p - c);
+  if (diff <= 0.12) {
     outColor = vec4(compensated, 1.0);
     return;
   }
   vec3 plain = mix(textureLod(uPrev, pos / uSize, 0.0).rgb, textureLod(uCurr, pos / uSize, 0.0).rgb, uAlpha);
-  outColor = vec4(mix(compensated, plain, smoothstep(0.12, 0.4, length(p - c))), 1.0);
+  outColor = vec4(mix(compensated, plain, smoothstep(0.12, 0.4, diff)), 1.0);
 }`;
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
@@ -144,9 +146,14 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string): WebG
 function link(gl: WebGL2RenderingContext, fragment: string): WebGLProgram {
   const program = gl.createProgram();
   if (!program) throw new Error('createProgram falhou');
-  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
-  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragment));
+  const vs = compile(gl, gl.VERTEX_SHADER, VERTEX);
+  const fs = compile(gl, gl.FRAGMENT_SHADER, fragment);
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
   gl.linkProgram(program);
+  // Depois de ligado o programa, os shaders soltos não servem mais para nada
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     throw new Error(gl.getProgramInfoLog(program) ?? 'erro ao ligar programa');
   }

@@ -57,12 +57,24 @@ pub fn pick_english_tag(languages: &[String]) -> Option<String> {
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use std::sync::OnceLock;
     use windows::core::HSTRING;
     use windows::Globalization::Language;
     use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
     use windows::Media::Ocr::OcrEngine;
     use windows::Storage::Streams::DataWriter;
     use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+
+    /// Maior lado de imagem que o OCR aceita: é fixo, então só é consultado uma vez.
+    fn max_image_dimension() -> Result<u32, String> {
+        static MAX: OnceLock<u32> = OnceLock::new();
+        if let Some(v) = MAX.get() {
+            return Ok(*v);
+        }
+        let v = OcrEngine::MaxImageDimension().map_err(err)?;
+        let _ = MAX.set(v);
+        Ok(v)
+    }
 
     fn init_winrt() {
         // Erro de "já inicializado" nesta thread é esperado e inofensivo.
@@ -122,7 +134,7 @@ mod imp {
         language_tag: &str,
     ) -> Result<OcrResultOut, String> {
         init_winrt();
-        let max = OcrEngine::MaxImageDimension().map_err(err)?;
+        let max = max_image_dimension()?;
         if width == 0 || height == 0 || width > max || height > max {
             return Err(format!(
                 "Imagem {}x{} fora do limite do OCR (máx. {} px por lado).",
