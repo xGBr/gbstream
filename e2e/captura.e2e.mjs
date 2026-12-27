@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { join } from 'node:path';
-import { launchBrowser, openApp, signalText, startPreview, tempDir, writeY4m } from './helpers.mjs';
+import { launchBrowser, openApp, openSettings, openStudio, signalText, startPreview, tempDir, waitForSignal, writeY4m } from './helpers.mjs';
 
 let preview;
 let browser;
@@ -22,18 +22,18 @@ after(async () => {
 describe('conexão da placa', () => {
   test('conecta sozinho, mostra o tamanho e o FPS reais do sinal e só tem as abas que ficaram', async () => {
     const { page, context, errors } = await openApp(browser, preview.url);
-    await page.waitForFunction(() => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''), null, { timeout: 15000 });
+    await waitForSignal(page);
     const spec = await signalText(page);
-    const fps = Number(/(\d+)fps/.exec(spec)?.[1]);
+    const fps = Number(/FPS: (\d+)/.exec(spec)?.[1]);
     assert.ok(fps >= 24 && fps <= 32, `FPS da fonte deveria ficar perto de 30, veio: ${spec}`);
 
     const size = await page.$eval('[data-testid="broadcast-preview-canvas"]', (c) => `${c.width}x${c.height}`);
     assert.equal(size, '640x360', 'o canvas deve ter o tamanho do sinal, não o do monitor');
 
     const tabs = await page.$$eval('[data-testid^="nav-tab-"]', (els) => els.map((e) => e.getAttribute('data-testid')));
-    assert.deepEqual(tabs, ['nav-tab-studio', 'nav-tab-audio', 'nav-tab-recording', 'nav-tab-gallery']);
+    assert.deepEqual(tabs, ['nav-tab-studio', 'nav-tab-audio', 'nav-tab-recording', 'nav-tab-gallery', 'nav-tab-settings']);
     const body = await page.evaluate(() => document.body.innerText);
-    assert.doesNotMatch(body, /Streamer|Sobreposi|Só conversa|Volto já|Forçar Reconexão/);
+    assert.doesNotMatch(body, /Streamer|Sobreposi|Só conversa|Volto já|Forçar Reconexão|Replay|Cenas|Filtro: |Nitidez: /);
     assert.deepEqual(errors, []);
     await context.close();
   });
@@ -72,7 +72,7 @@ describe('conexão da placa', () => {
   test('Copiar diagnóstico põe versão, placa e FPS medido na área de transferência', async () => {
     const { page, context } = await openApp(browser, preview.url);
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    await page.waitForFunction(() => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''), null, { timeout: 15000 });
+    await waitForSignal(page);
     await page.waitForTimeout(2500); // dá tempo da primeira medição de FPS (1 por segundo)
     await page.click('[data-testid="copy-diagnostics-btn"]');
     await page.waitForSelector('[data-testid="studio-stage-toast"]', { timeout: 5000 });
@@ -87,9 +87,7 @@ describe('conexão da placa', () => {
 
   test('o glossário padrão aparece só como ícone ⓘ com o caminho do arquivo', async () => {
     const { page, context, errors } = await openApp(browser, preview.url);
-    await page.waitForSelector('[data-testid="studio-telemetry-sidebar"]', { timeout: 15000 }).catch(async () => {
-      await page.click('[data-testid="toggle-telemetry-sidebar-btn"]');
-    });
+    await openSettings(page);
     await page.click('[data-testid="inspector-tab-translate"]');
     const info = page.locator('[data-testid="translation-glossary-builtin-info"]');
     await info.waitFor({ state: 'visible', timeout: 10000 });
@@ -112,15 +110,12 @@ describe('conexão da placa', () => {
     await context.close();
   });
 
-  test('as 6 abas do inspetor ficam todas visíveis dentro do painel, sem rolagem horizontal', async () => {
+  test('as 6 seções das Configurações ficam todas visíveis, sem corte, em qualquer tamanho de janela', async () => {
     const { page, context } = await openApp(browser, preview.url);
     for (const size of [{ width: 1280, height: 720 }, { width: 1600, height: 900 }, { width: 1920, height: 1080 }]) {
       await page.setViewportSize(size);
-      await page.waitForSelector('[data-testid="studio-telemetry-sidebar"]', { timeout: 15000 }).catch(async () => {
-        await page.click('[data-testid="toggle-telemetry-sidebar-btn"]');
-        await page.waitForSelector('[data-testid="studio-telemetry-sidebar"]', { timeout: 5000 });
-      });
-      const side = await page.locator('[data-testid="studio-telemetry-sidebar"]').boundingBox();
+      await openSettings(page);
+      const side = await page.locator('[data-testid="settings-panels"]').boundingBox();
       for (const tab of ['quality', 'framegen', 'color', 'audio', 'display', 'translate']) {
         const box = await page.locator(`[data-testid="inspector-tab-${tab}"]`).boundingBox();
         assert.ok(box, `aba ${tab} deveria existir (${size.width}px)`);
@@ -129,7 +124,7 @@ describe('conexão da placa', () => {
         const clipped = await page.locator(`[data-testid="inspector-tab-${tab}"]`).evaluate((el) => el.scrollWidth > el.clientWidth + 1);
         assert.equal(clipped, false, `texto da aba "${text}" cortado em ${size.width}px`);
       }
-      const overflowX = await page.locator('[role="tablist"][aria-label="Seções do painel do Studio"]').evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+      const overflowX = await page.locator('[role="tablist"][aria-label="Seções das Configurações"]').evaluate((el) => el.scrollWidth > el.clientWidth + 1);
       assert.equal(overflowX, false);
     }
     await context.close();
@@ -149,7 +144,7 @@ describe('conexão da placa', () => {
         }
       },
     });
-    await page.waitForFunction(() => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''), null, { timeout: 15000 });
+    await waitForSignal(page);
     assert.equal(await page.locator('[data-testid="screenshot-flash"]').count(), 0);
     await page.click('[data-testid="studio-screenshot-btn"]');
     const flash = page.locator('[data-testid="screenshot-flash"]');
@@ -159,11 +154,10 @@ describe('conexão da placa', () => {
     await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('[data-testid="screenshot-flash"]')).opacity) < 0.01, null, { timeout: 3000 });
 
     // desliga o som na aba Tela: o efeito visual continua, o som não toca mais
-    await page.waitForSelector('[data-testid="studio-telemetry-sidebar"]', { timeout: 15000 }).catch(async () => {
-      await page.click('[data-testid="toggle-telemetry-sidebar-btn"]');
-    });
+    await openSettings(page);
     await page.click('[data-testid="inspector-tab-display"]');
     await page.locator('[data-testid="shutter-sound-toggle"]').click();
+    await openStudio(page);
     const before = await page.evaluate(() => window.__shutterNodes);
     await page.click('[data-testid="studio-screenshot-btn"]');
     await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('[data-testid="screenshot-flash"]')).opacity) > 0.2, null, { timeout: 2000 });
@@ -173,7 +167,7 @@ describe('conexão da placa', () => {
 
   test('em tela cheia o ponteiro some com o mouse parado e volta ao mexer; em janela não some', async () => {
     const { page, context } = await openApp(browser, preview.url);
-    await page.waitForFunction(() => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''), null, { timeout: 15000 });
+    await waitForSignal(page);
     // em janela o ponteiro nunca é escondido
     await page.mouse.move(400, 400);
     await page.waitForTimeout(3500);
@@ -224,7 +218,7 @@ describe('conexão da placa', () => {
 describe('capturas salvas em disco (Tauri simulado)', () => {
   test('o print é gravado em partes pela pasta de vídeos do app', async () => {
     const { page, context } = await openApp(browser, preview.url);
-    await page.waitForFunction(() => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''), null, { timeout: 15000 });
+    await waitForSignal(page);
     await page.click('[data-testid="studio-screenshot-btn"]');
     await page.waitForFunction(() => window.__calls.some((c) => c.cmd === 'save_media_finish'), null, { timeout: 10000 });
     const calls = await page.evaluate(() => window.__calls);
@@ -237,10 +231,10 @@ describe('capturas salvas em disco (Tauri simulado)', () => {
 
   test('a gravação grava um vídeo de verdade em disco', async () => {
     const { page, context } = await openApp(browser, preview.url);
-    await page.waitForFunction(() => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''), null, { timeout: 15000 });
-    await page.locator('[data-testid="topbar-record-btn"]').dispatchEvent('click'); // sem esperar estabilidade visual: a CI renderiza por software e engasga durante a gravação
+    await waitForSignal(page);
+    await page.locator('[data-testid="studio-record-btn"]').dispatchEvent('click'); // sem esperar estabilidade visual: a CI renderiza por software e engasga durante a gravação
     await page.waitForTimeout(3000);
-    await page.locator('[data-testid="topbar-record-btn"]').dispatchEvent('click'); // sem esperar estabilidade visual: a CI renderiza por software e engasga durante a gravação
+    await page.locator('[data-testid="studio-record-btn"]').dispatchEvent('click'); // sem esperar estabilidade visual: a CI renderiza por software e engasga durante a gravação
     await page.waitForFunction(() => window.__calls.some((c) => c.cmd === 'save_media_finish'), null, { timeout: 45000 });
     const calls = await page.evaluate(() => window.__calls);
     const begin = calls.find((c) => c.cmd === 'save_media_begin');
@@ -252,10 +246,7 @@ describe('capturas salvas em disco (Tauri simulado)', () => {
 
   test('todas as abas do inspetor lateral abrem sem erro', async () => {
     const { page, context, errors } = await openApp(browser, preview.url);
-    await page.waitForSelector('[data-testid="studio-telemetry-sidebar"]', { timeout: 15000 }).catch(async () => {
-      await page.click('[data-testid="toggle-telemetry-sidebar-btn"]');
-      await page.waitForSelector('[data-testid="studio-telemetry-sidebar"]', { timeout: 5000 });
-    });
+    await openSettings(page);
     for (const tab of ['quality', 'framegen', 'color', 'audio', 'display']) {
       await page.click(`[data-testid="inspector-tab-${tab}"]`);
       await page.waitForSelector(`[data-testid="inspector-panel-${tab}"]`, { timeout: 5000 });

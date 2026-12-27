@@ -813,22 +813,6 @@ export function evaluateAudioCapturePlan(
   };
 }
 
-export interface StandbyStateInput {
-  hasCaptureSignal: boolean;
-  isRecording: boolean;
-}
-
-/**
- * Determina se o CapiView está em modo de espera (sem sinal ativo da placa,
- * sem gravação local em andamento).
- */
-export function isAppInStandby(state: StandbyStateInput): boolean {
-  return (
-    !state.hasCaptureSignal &&
-    !state.isRecording
-  );
-}
-
 /**
  * Calcula o retângulo de recorte (Crop / Overscan) garantindo dimensões positivas seguras.
  */
@@ -1224,7 +1208,14 @@ export function evaluateZeroLatencyPlan(params: {
 export function migrateStudioEnhancements(
   raw: Partial<StudioEnhancementsConfig> & { dlssPreset?: FilterPresetId }
 ): Partial<StudioEnhancementsConfig> {
-  const { dlssPreset, ...rest } = raw ?? {};
+  // Replay Instantâneo foi removido: descarta as chaves antigas para não voltarem em backups.
+  const {
+    dlssPreset,
+    instantReplayEnabled: _r,
+    instantReplaySec: _s,
+    ...rest
+  } = (raw ?? {}) as Partial<StudioEnhancementsConfig> &
+    Record<string, unknown> & { dlssPreset?: FilterPresetId };
   if (dlssPreset && !rest.filterPreset) rest.filterPreset = dlssPreset;
   return rest;
 }

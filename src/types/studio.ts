@@ -1,4 +1,4 @@
-export type NavTab = 'studio' | 'audio' | 'recording' | 'gallery';
+export type NavTab = 'studio' | 'audio' | 'recording' | 'gallery' | 'settings';
 
 export type CapturePixelFormat = 'NV12' | 'YUY2' | 'MJPEG';
 
@@ -66,8 +66,6 @@ export interface StudioEnhancementsConfig {
   antiAliasing: AntiAliasingLevel;
   clarityBoost: number;
   lowLatencyMode: boolean;
-  instantReplayEnabled: boolean;
-  instantReplaySec: 15 | 30 | 60;
   showSafeGrid: boolean;
   mirrorHorizontal: boolean;
 }
@@ -259,9 +257,7 @@ export type HotkeyActionId =
   | 'toggleCaptureConnection'
   | 'forceReconnect'
   | 'toggleRecording'
-  | 'saveReplayClip'
   | 'takeScreenshot'
-  | 'toggleInstantReplay'
   | 'toggleHdmiMute'
   | 'toggleMicMute'
   | 'toggleZeroLatency'
@@ -294,7 +290,6 @@ export interface GalleryMediaItem {
 export interface StudioQuickActions {
   toggleCaptureConnection: () => void;
   takeScreenshot: () => void;
-  saveReplayClip: () => void;
   forceReconnect: () => void;
   toggleFullscreen: () => void;
 }

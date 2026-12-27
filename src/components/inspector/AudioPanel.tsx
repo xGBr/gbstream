@@ -104,7 +104,7 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
       {/* Mixer Rápido de Fontes com VU Meters em Tempo Real + Limiter */}
       <div
         data-testid="audio-vu-limiter-section"
-        className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 space-y-3"
+        className="rounded-xl bg-[#0f1625] border border-white/[0.08] p-3 space-y-3"
       >
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
@@ -118,7 +118,7 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
             type="button"
             data-testid="reset-audio-limiter-btn"
             onClick={onResetAudioLimiter}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0c1220] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
           >
             <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
             <span>Redefinir Limiter</span>
@@ -150,7 +150,7 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums cursor-pointer ${
                   hdmiMuted
                     ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
-                    : 'bg-[#0B0D10] border-white/[0.08] text-zinc-200 hover:text-white'
+                    : 'bg-[#0c1220] border-white/[0.08] text-zinc-200 hover:text-white'
                 }`}
               >
                 {hdmiMuted ? (
@@ -228,7 +228,7 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums cursor-pointer ${
                   !micConfig.enabled || micConfig.muted
                     ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
-                    : 'bg-[#0B0D10] border-white/[0.08] text-zinc-200 hover:text-white'
+                    : 'bg-[#0c1220] border-white/[0.08] text-zinc-200 hover:text-white'
                 }`}
               >
                 {!micConfig.enabled || micConfig.muted ? (
@@ -333,7 +333,7 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
       </div>
 
       {/* Modo Latência Zero (Console → PC) */}
-      <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-1.5">
+      <div className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-1.5">
         <ToggleRow
           title="Modo Latência Zero"
           description={
@@ -354,7 +354,7 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
       </div>
 
       {/* Sincronia Áudio / Vídeo */}
-      <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5">
+      <div className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-zinc-200">
             Sincronia Áudio / Vídeo
@@ -372,8 +372,8 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
               disabled={audioDelayMs === 0 || (audioQuality.zeroLatencyMode && hasCaptureSignal)}
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] ${
                 audioDelayMs === 0 || (audioQuality.zeroLatencyMode && hasCaptureSignal)
-                  ? 'bg-[#090C11] border-white/[0.05] text-zinc-600 cursor-not-allowed'
-                  : 'bg-[#090C11] border-white/[0.1] text-zinc-300 hover:text-white cursor-pointer'
+                  ? 'bg-[#0c1220] border-white/[0.05] text-zinc-600 cursor-not-allowed'
+                  : 'bg-[#0c1220] border-white/[0.1] text-zinc-300 hover:text-white cursor-pointer'
               }`}
             >
               <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
@@ -402,7 +402,7 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
       {/* Qualidade Sonora & Surround rápida */}
       <div
         data-testid="inspector-surround-card"
-        className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5"
+        className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-2.5"
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-zinc-200">
@@ -412,14 +412,14 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
             type="button"
             onClick={onResetAudioQuality}
             title="Redefinir qualidade sonora"
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white cursor-pointer"
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0c1220] border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white cursor-pointer"
           >
             <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
             <span>Redefinir</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#090C11] p-1 border border-white/[0.06]">
+        <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#0c1220] p-1 border border-white/[0.06]">
           {(
             [
               { id: 'auto', label: 'Auto' },
@@ -458,7 +458,7 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
       <button
         type="button"
         onClick={onOpenFullAudioSettings}
-        className="w-full py-2 px-3 rounded-lg bg-[#090C11] border border-white/[0.1] hover:border-white/25 text-xs font-medium text-zinc-200 hover:text-white transition-colors cursor-pointer"
+        className="w-full py-2 px-3 rounded-lg bg-[#0c1220] border border-white/[0.1] hover:border-white/25 text-xs font-medium text-zinc-200 hover:text-white transition-colors cursor-pointer"
       >
         Abrir Configurações Completas de Som
       </button>

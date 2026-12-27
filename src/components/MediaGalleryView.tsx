@@ -66,7 +66,7 @@ const LazyVideoThumb: React.FC<{ src: string }> = ({ src }) => {
 
 const KIND_LABELS: Record<'all' | GalleryItemKind, string> = {
   all: 'Todos',
-  replay_clip: 'Clipes Replay',
+  replay_clip: 'Clipes antigos',
   recording: 'Gravações',
   screenshot: 'Screenshots',
 };
@@ -331,10 +331,10 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-100">
-            Galeria de Clipes &amp; Screenshots
+            Galeria de Gravações &amp; Screenshots
           </h1>
           <p className="text-sm text-zinc-400 mt-1">
-            Reveja gravações, clipes do Replay Instantâneo e screenshots, renomeie arquivos e apare início/fim antes de exportar.
+            Reveja gravações e screenshots, renomeie arquivos e apare início/fim antes de exportar.
           </p>
         </div>
 
@@ -368,6 +368,8 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
           {(['all', 'replay_clip', 'recording', 'screenshot'] as const).map((kind) => {
             const active = filterKind === kind;
             const count = kindCounts[kind];
+            // O replay foi removido do app: o filtro só aparece se ainda houver clipes antigos na pasta
+            if (kind === 'replay_clip' && count === 0 && !active) return null;
             return (
               <button
                 key={kind}
@@ -379,7 +381,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                   active
                     ? 'bg-amber-500/15 border-amber-400/50 text-amber-200'
-                    : 'bg-[#10151E] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
+                    : 'bg-[#151d2c] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 {KIND_LABELS[kind]}{' '}
@@ -400,13 +402,13 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Buscar arquivo..."
             aria-label="Buscar na galeria"
-            className="w-full bg-[#10151E] border border-white/[0.08] rounded-lg pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="w-full bg-[#151d2c] border border-white/[0.08] rounded-lg pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           />
         </label>
       </div>
 
       {items.length === 0 ? (
-        <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-10 text-center flex flex-col items-center gap-3">
+        <div className="rounded-xl bg-[#151d2c] border border-white/[0.08] p-10 text-center flex flex-col items-center gap-3">
           <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-400/25 flex items-center justify-center">
             <Film className="w-6 h-6 text-amber-400" aria-hidden="true" />
           </div>
@@ -414,9 +416,8 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
             Sua galeria ainda está vazia
           </h2>
           <p className="text-xs text-zinc-400 max-w-md leading-relaxed">
-            Capture um <strong className="text-zinc-200">Screenshot</strong> (atalho Alt+S), salve um clipe do{' '}
-            <strong className="text-zinc-200">Replay Instantâneo</strong> (Alt+C) ou finalize uma{' '}
-            <strong className="text-zinc-200">Gravação</strong> no Studio para visualizar, renomear e aparar aqui.
+            Tire um <strong className="text-zinc-200">Screenshot</strong> (atalho Alt+S) ou finalize uma{' '}
+            <strong className="text-zinc-200">Gravação</strong> na Captura USB para visualizar, renomear e aparar aqui.
           </p>
           <button
             type="button"
@@ -442,7 +443,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                   className={`w-full text-left rounded-xl p-2.5 border transition-colors flex items-center gap-3 cursor-pointer ${
                     isSelected
                       ? 'bg-amber-500/10 border-amber-400/50'
-                      : 'bg-[#10151E] border-white/[0.08] hover:border-white/20'
+                      : 'bg-[#151d2c] border-white/[0.08] hover:border-white/20'
                   }`}
                 >
                   <div className="w-24 h-14 rounded-lg bg-black overflow-hidden shrink-0 border border-white/[0.08] flex items-center justify-center relative">
@@ -491,13 +492,13 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                 type="button"
                 data-testid="gallery-show-more"
                 onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
-                className="w-full rounded-xl bg-[#10151E] border border-white/[0.08] hover:border-white/20 p-3 text-xs text-zinc-300 cursor-pointer"
+                className="w-full rounded-xl bg-[#151d2c] border border-white/[0.08] hover:border-white/20 p-3 text-xs text-zinc-300 cursor-pointer"
               >
                 Mostrar mais ({filteredItems.length - visibleItems.length} restantes)
               </button>
             )}
             {filteredItems.length === 0 && (
-              <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-6 text-center text-xs text-zinc-400">
+              <div className="rounded-xl bg-[#151d2c] border border-white/[0.08] p-6 text-center text-xs text-zinc-400">
                 Nenhum arquivo corresponde ao filtro atual.
               </div>
             )}
@@ -508,7 +509,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
             <section
               aria-label="Visualizador e editor do arquivo selecionado"
               data-testid="gallery-inspector-panel"
-              className="lg:col-span-7 rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-4"
+              className="lg:col-span-7 rounded-xl bg-[#151d2c] border border-white/[0.08] p-5 flex flex-col gap-4"
             >
               <div className="aspect-video rounded-lg bg-black border border-white/[0.08] overflow-hidden flex items-center justify-center">
                 {selectedItem.kind === 'screenshot' ? (
@@ -600,7 +601,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
               {selectedItem.kind !== 'screenshot' && (
                 <div
                   data-testid="gallery-trim-section"
-                  className="rounded-lg bg-[#090C11] border border-white/[0.08] p-3.5 flex flex-col gap-3"
+                  className="rounded-lg bg-[#0c1220] border border-white/[0.08] p-3.5 flex flex-col gap-3"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-200">

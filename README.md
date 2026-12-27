@@ -4,7 +4,7 @@
 
 # CapiView
 
-**Estúdio para placa de captura USB/HDMI: preview de baixa latência, gravação local, replay instantâneo, galeria e tradução de jogos.**
+**Estúdio para placa de captura USB/HDMI: preview de baixa latência, gravação local, galeria e tradução de jogos.**
 
 *Capture · Record — feito com identidade brasileira.*
 
@@ -49,14 +49,14 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 
 ### Vídeo e captura
 - **Captura plug-and-play:** detecção do nome real da placa, formato UVC (`NV12`, `YUY2`, `MJPEG`) e botão **Forçar Reconexão**. Na opção **Automática**, o tamanho e a taxa de quadros são os do próprio sinal da placa (lidos dela e mostrados na barra do topo); o seletor de resolução (`4K`, `1440p`, `1080p`, `720p`) define o tamanho de saída do preview, dos prints e da gravação. O áudio da placa entra sempre sem processamento do navegador (sem eco, ruído ou ganho automático).
-- **Avisos na tela:** ao tirar um print a imagem pisca com uma borda iluminada e toca um som de câmera (dá para desligar na aba *Tela*); se a placa parar de enviar imagem (6 s) ou a tela ficar totalmente preta por 45 s, aparece um aviso no topo do vídeo (telas de carregamento e cenas escuras não disparam). Em tela cheia o ponteiro do mouse some depois de 2,5 s parado e volta ao mexer.
+- **Avisos na tela:** ao tirar um print a imagem pisca com uma borda iluminada e toca um som de câmera (dá para desligar em *Configurações → Tela*); se a placa parar de enviar imagem (6 s) ou a tela ficar totalmente preta por 45 s, aparece um aviso no topo do vídeo (telas de carregamento e cenas escuras não disparam). Em tela cheia o ponteiro do mouse some depois de 2,5 s parado e volta ao mexer.
 - **Diagnóstico:** o botão de prancheta na barra do topo copia versão, placa, sinal, FPS medido e tamanho de saída para você colar num pedido de ajuda.
 - **Cor fiel à captura:** o preset *Original* não altera a imagem. Há também *Expansão RGB 16–235 → 0–255*, *Preto Profundo*, *Alto Contraste* e *Vívido*, além de brilho, contraste e saturação manuais.
 - **Nitidez e Clareza:** realce 3×3 ajustável (*Nitidez*) e um ajuste de contraste/saturação (*Clareza*).
 - **Geração de quadros (Frame Gen):** cria quadros intermediários quando a fonte entrega menos FPS que o alvo (por exemplo 30 → 60). Veja os detalhes e limites [abaixo](#o-que-cada-recurso-faz-de-verdade).
 - **Perfis por console/jogo:** troque em 1 clique entre perfis prontos (*Console 4K*, *Portátil 1080p60*, *Retrô 4:3*) ou salve os seus.
 - **Facecam (PiP) e recorte:** webcam em qualquer canto, com tamanho, bordas e espelhamento, e corte fino nas 4 bordas para remover tarjas pretas e overscan.
-- **Onde ficam os arquivos:** no app instalado, prints, gravações e clipes do replay vão para **uma única pasta**, `Vídeos\CapiView` do usuário logado (por exemplo `C:\Users\<seu usuário>\Videos\CapiView` no Windows, `~/Videos/CapiView` no Linux). A pasta é criada sozinha e um arquivo nunca sobrescreve outro (se o nome já existir, vira `nome (1).ext`). Dá para trocar a pasta na aba *Gravação* digitando um caminho completo, e o botão **Abrir pasta** abre ela no explorador. Rodando só no navegador (desenvolvimento), continua valendo o download normal.
+- **Onde ficam os arquivos:** no app instalado, prints e gravações vão para **uma única pasta**, `Vídeos\CapiView` do usuário logado (por exemplo `C:\Users\<seu usuário>\Videos\CapiView` no Windows, `~/Videos/CapiView` no Linux). A pasta é criada sozinha e um arquivo nunca sobrescreve outro (se o nome já existir, vira `nome (1).ext`). Dá para trocar a pasta na aba *Gravação* digitando um caminho completo, e o botão **Abrir pasta** abre ela no explorador. Rodando só no navegador (desenvolvimento), continua valendo o download normal.
 
 ### Áudio (simplificado)
 - **Onde você escuta:** lista de saídas como o próprio Windows as reporta (*Padrão do Windows*, caixas, fones, TV/HDMI, cabos virtuais), com botão **Testar som**. Só muda o que você ouve; a live e a gravação não são afetadas.
@@ -72,7 +72,7 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 - Limites: a qualidade depende da fonte do jogo (letras claras em menus e legendas funcionam bem; texto estilizado, pequeno ou sobre cenário falha); a tradução automática pode errar nomes e às vezes usa português de Portugal; só inglês → português por enquanto.
 
 ### Gravação e galeria
-- **Gravação local** em MKV ou MP4, **Replay Instantâneo** (buffer circular) e **screenshots PNG**.
+- **Gravação local** em MKV ou MP4 e **screenshots PNG**.
 - **Galeria integrada:** revise, renomeie, apare e exporte gravações, clipes e capturas. No app instalado, ela carrega ao abrir tudo o que já está salvo em `Vídeos\CapiView` (fotos `.png`/`.jpg`/`.webp` e vídeos `.mp4`/`.mkv`/`.webm`/`.mov`). **Remover** só tira o item da Galeria e o arquivo continua na pasta. **Renomear** muda o nome do arquivo de verdade.
 - **Backup de configurações:** exporta e importa seus ajustes (configurações antigas são convertidas automaticamente).
 
@@ -100,14 +100,14 @@ Para evitar nomes que prometem mais do que entregam:
 
 > As imagens do Estúdio usam uma câmera de teste (barras de cor) em um computador sem GPU, por isso o rodapé mostra "FPS Limitado". As capturas da Galeria são exemplos gerados para a documentação.
 
-### Estúdio de Captura e painel Frame Gen
+### Captura USB
 <p align="center">
-  <img src="docs/images/studio-framegen.png" alt="Estúdio de captura USB e Frame Gen do CapiView" width="100%" />
+  <img src="docs/images/studio-captura.png" alt="Tela de Captura USB do CapiView: placa, volume, gravar, screenshot, Galeria e Filtros" width="100%" />
 </p>
 
-### Tradução de jogos
+### Configurações (Frame Gen, cor, áudio, tela e tradução)
 <p align="center">
-  <img src="docs/images/studio-traducao.png" alt="Aba de tradução do CapiView com glossário e aparência da legenda" width="100%" />
+  <img src="docs/images/configuracoes-traducao.png" alt="Configurações do CapiView com a seção de tradução de jogos" width="100%" />
 </p>
 
 ### Galeria
@@ -126,7 +126,7 @@ Os testes automáticos usam uma câmera simulada. Para conferir com a placa de v
 3. **Reconexão:** clique em Desconectar, depois em Conectar. Em seguida tire e recoloque o cabo USB: a placa deve voltar sozinha.
 4. **Aviso de sem imagem:** puxe o cabo USB da placa ou desligue o console. Se a placa parar de enviar imagem, o aviso aparece em uns 6 segundos. Se a imagem ficar totalmente preta, só avisa depois de 45 segundos, para não confundir com telas de carregamento. Uma tela de carregamento comum ou uma cena escura não deve avisar.
 5. **Tela cheia:** entre em tela cheia (botão Tela Cheia ou duplo clique no vídeo) e deixe o mouse parado: depois de uns 2,5 segundos o ponteiro some, e volta assim que você mexer o mouse. Em janela ele nunca some.
-6. **Capturas:** tire um print (a imagem deve piscar com uma borda iluminada e tocar um som de câmera, que dá para desligar na aba Tela) e grave 10 segundos. Os arquivos devem aparecer na Galeria e na pasta `Vídeos\CapiView`. Feche e abra o app: a Galeria deve continuar com eles.
+6. **Capturas:** tire um print (a imagem deve piscar com uma borda iluminada e tocar um som de câmera, que dá para desligar em Configurações → Tela) e grave 10 segundos. Os arquivos devem aparecer na Galeria e na pasta `Vídeos\CapiView`. Feche e abra o app: a Galeria deve continuar com eles.
 7. **Som:** escolha a saída de áudio e confira se o jogo toca sem eco ou corte.
 8. **Tradução:** em um jogo com texto em inglês, ligue a tradução e veja se a caixa fica parada com a tela parada.
 9. **Se algo falhar:** clique em **Copiar diagnóstico** (ícone de prancheta na barra do topo) e cole o texto na conversa de suporte, junto com o que você viu.
@@ -135,12 +135,11 @@ Os testes automáticos usam uma câmera simulada. Para conferir com a placa de v
 
 ## Atalhos de Teclado
 
-Todos são personalizáveis no painel do Studio (com detecção de conflitos e botão de redefinição). `F1` ou `?` abre a lista completa. Padrões:
+Todos são personalizáveis em *Configurações → Atalhos de teclado* (com detecção de conflitos e botão de redefinição). `F1` ou `?` abre a lista completa. Padrões:
 
 | Ação | Atalho |
 | :--- | :---: |
 | Iniciar / parar gravação | `F9` |
-| Salvar clipe do replay | `F10` |
 | Tela cheia | `F11` |
 | Screenshot (PNG) | `Alt + S` |
 | Conectar / desconectar placa | `Alt + V` |
@@ -149,9 +148,8 @@ Todos são personalizáveis no painel do Studio (com detecção de conflitos e b
 | Silenciar microfone | `Alt + Shift + M` |
 | Latência zero | `Alt + Z` |
 | Frame Gen liga/desliga | `Alt + G` |
-| Replay instantâneo liga/desliga | `Alt + Shift + C` |
 | Ajustar / preencher a tela | `Alt + A` |
-| Mostrar / ocultar painel lateral | `Alt + B` |
+| Abrir / fechar Configurações | `Alt + B` |
 
 Há também os perfis de atalhos *NVIDIA ShadowPlay* e *Teclas F2–F11 (1 mão)*.
 
@@ -222,9 +220,10 @@ gbstream/
 ├── public/assets/            # Mascote e recursos estáticos
 ├── src/
 │   ├── components/
-│   │   ├── PreviewCanvas.tsx            # Palco: vídeo, áudio, replay, conexão automática e avisos de sinal
-│   │   ├── StudioTopBar.tsx · StudioPerfOverlay.tsx   # Barra do topo e overlay de desempenho
-│   │   ├── StudioInspectorSidebar.tsx   # Painel do Studio (abas em components/inspector/)
+│   │   ├── PreviewCanvas.tsx            # Palco: vídeo, áudio, conexão automática e avisos de sinal
+│   │   ├── TopBar.tsx · StudioToolbar.tsx · StatusBar.tsx   # Abas, barra de ferramentas da captura e rodapé
+│   │   ├── StudioPerfOverlay.tsx        # Overlay de desempenho
+│   │   ├── SettingsView.tsx · StudioInspectorSidebar.tsx   # Configurações (seções em components/inspector/)
 │   │   ├── TranslationPanel.tsx         # Aba de tradução e glossário
 │   │   ├── AudioSettingsView.tsx        # Tela de som simplificada (saída, console, microfone, avançado)
 │   │   ├── RecordingView.tsx · MediaGalleryView.tsx · ...

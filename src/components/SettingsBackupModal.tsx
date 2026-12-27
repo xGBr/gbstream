@@ -40,7 +40,7 @@ const CATEGORY_META: Array<{
   {
     id: 'recording',
     title: 'Gravação',
-    description: 'Formato, qualidade, pasta de capturas e replay instantâneo',
+    description: 'Formato, qualidade e pasta de capturas',
     Icon: Video,
   },
   {
@@ -232,9 +232,9 @@ export const SettingsBackupModal: React.FC<SettingsBackupModalProps> = ({
         }
       }}
     >
-      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl bg-[#0B1018] border border-white/[0.12] shadow-2xl overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl bg-[#111827] border border-white/[0.12] shadow-2xl overflow-hidden">
         {/* Cabeçalho */}
-        <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-white/[0.08] bg-[#080C12] shrink-0">
+        <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-white/[0.08] bg-[#0b101a] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-9 h-9 rounded-lg bg-sky-400/12 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
               <FileJson className="w-4.5 h-4.5" aria-hidden="true" />

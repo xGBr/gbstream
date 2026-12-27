@@ -402,7 +402,7 @@ test('computeCroppedSourceRect and computeFacecamRect compute safe video geometr
     sizePercent: 25,
     borderRadiusPx: 16,
     mirror: true,
-    borderColor: '#F59E0B',
+    borderColor: '#ff9d24',
   });
   assert.equal(cam.width, 320);
   assert.equal(cam.height, 180);

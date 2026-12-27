@@ -8,10 +8,10 @@ interface AppVersionBadgeProps {
   busy: boolean;
 }
 
-/** Versão atual, discreta, ao lado do logo. Clique para ver o estado e verificar atualizações. */
+/** Versão atual, discreta, no rodapé. Clique para ver o estado e verificar atualizações. */
 const AppVersionBadge: React.FC<AppVersionBadgeProps> = ({ updater, busy }) => {
   const [open, setOpen] = useState(false);
-  const [anchor, setAnchor] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const [anchor, setAnchor] = useState<{ bottom: number; right: number }>({ bottom: 0, right: 8 });
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -44,9 +44,12 @@ const AppVersionBadge: React.FC<AppVersionBadgeProps> = ({ updater, busy }) => {
         type="button"
         data-testid="app-version-badge"
         onClick={(e) => {
-          // O cabeçalho corta o que passa dele; o painel usa posição fixa a partir do botão.
+          // O selo fica no rodapé: o painel usa posição fixa e abre para cima, alinhado à direita do botão.
           const rect = e.currentTarget.getBoundingClientRect();
-          setAnchor({ top: rect.bottom + 8, left: Math.max(8, rect.left) });
+          setAnchor({
+            bottom: window.innerHeight - rect.top + 8,
+            right: Math.max(8, window.innerWidth - rect.right),
+          });
           setOpen((v) => !v);
         }}
         aria-expanded={open}
@@ -68,8 +71,8 @@ const AppVersionBadge: React.FC<AppVersionBadgeProps> = ({ updater, busy }) => {
           role="dialog"
           aria-label="Versão e atualizações"
           data-testid="app-version-popover"
-          style={{ top: anchor.top, left: anchor.left }}
-          className="fixed z-50 w-72 rounded-lg bg-[#0E131C] border border-white/[0.1] shadow-xl p-3 space-y-2 text-xs"
+          style={{ bottom: anchor.bottom, right: anchor.right }}
+          className="fixed z-50 w-72 rounded-lg bg-[#141c2c] border border-white/[0.1] shadow-xl p-3 space-y-2 text-xs"
         >
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-zinc-400">Versão instalada</span>

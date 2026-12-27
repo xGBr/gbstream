@@ -66,7 +66,7 @@ export function drawFacecamPip(
     ctx.beginPath();
     ctx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
     ctx.fill();
-    ctx.fillStyle = '#F59E0B';
+    ctx.fillStyle = '#ff9d24';
     ctx.font = '600 13px "Plus Jakarta Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -88,7 +88,7 @@ export function drawFacecamPip(
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(camRect.x, camRect.y, camRect.width, camRect.height, camRect.radius);
-  ctx.strokeStyle = cfg.borderColor || '#F59E0B';
+  ctx.strokeStyle = cfg.borderColor || '#ff9d24';
   ctx.lineWidth = 2.5;
   ctx.stroke();
   ctx.restore();

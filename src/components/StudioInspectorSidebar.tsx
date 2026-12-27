@@ -15,7 +15,6 @@ import {
   Languages,
   Layers,
   Monitor,
-  PanelRightClose,
   SlidersHorizontal,
 } from 'lucide-react';
 import type {
@@ -56,7 +55,6 @@ import {
 export interface StudioInspectorSidebarProps {
   activeTab: StudioInspectorTab;
   onSelectTab: (tab: StudioInspectorTab) => void;
-  onCollapse: () => void;
 
   // Frame Gen
   translationConfig: TranslationConfig;
@@ -161,7 +159,6 @@ const INSPECTOR_TABS: Array<{
 export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   activeTab,
   onSelectTab,
-  onCollapse,
   translationConfig,
   onUpdateTranslation,
   translationHotkey,
@@ -343,7 +340,6 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   const ctx: InspectorPanelContext = {
     activeTab,
     onSelectTab,
-    onCollapse,
     translationConfig,
     onUpdateTranslation,
     translationHotkey,
@@ -432,17 +428,18 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   };
 
   return (
-    <aside
-      aria-label="Painel lateral de ajustes e telemetria do Studio"
-      data-testid="studio-telemetry-sidebar"
-      className="w-full lg:w-[348px] shrink-0 bg-[#0D121B] border-t lg:border-t-0 lg:border-l border-white/[0.08] flex flex-col min-h-0"
+    <div
+      aria-label="Ajustes e telemetria do Studio"
+      data-testid="settings-panels"
+      className="flex-1 min-h-0 flex flex-col"
     >
-      {/* Abas do Inspetor: grade 3×2 com ícone, sempre todas visíveis (sem rolagem horizontal) */}
-      <div className="px-2.5 py-2 border-b border-white/[0.08] flex items-start gap-1.5 shrink-0 bg-[#0B0F17]">
-        <div
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+        {/* Seções: lista vertical à esquerda (some a rolagem escondida do painel antigo) */}
+        <nav
           role="tablist"
-          aria-label="Seções do painel do Studio"
-          className="grid grid-cols-3 gap-1 flex-1 min-w-0"
+          aria-orientation="vertical"
+          aria-label="Seções das Configurações"
+          className="md:w-60 shrink-0 bg-[#111827] border-b md:border-b-0 md:border-r border-white/[0.08] p-3 flex md:flex-col gap-1 overflow-x-auto md:overflow-x-visible md:overflow-y-auto"
         >
           {INSPECTOR_TABS.map((tab) => {
             const active = activeTab === tab.id;
@@ -455,39 +452,22 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                 aria-selected={active}
                 data-testid={`inspector-tab-${tab.id}`}
                 onClick={() => onSelectTab(tab.id)}
-                className={`relative inline-flex items-center justify-center gap-1.5 px-1.5 py-2 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                className={`relative inline-flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium whitespace-nowrap text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
                   active
-                    ? 'bg-white/[0.08] text-zinc-50'
-                    : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
+                    ? 'bg-sky-400/[0.12] text-white'
+                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04]'
                 }`}
               >
-                <TabIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <TabIcon className={`w-4 h-4 shrink-0 ${active ? 'text-sky-400' : ''}`} aria-hidden="true" />
                 <span>{tab.label}</span>
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-orange-500"
-                  />
-                )}
               </button>
             );
           })}
-        </div>
+        </nav>
 
-        <button
-          type="button"
-          data-testid="collapse-telemetry-sidebar"
-          onClick={onCollapse}
-          aria-label="Ocultar painel lateral do Studio"
-          title="Ocultar painel lateral"
-          className="p-1.5 mt-0.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
-        >
-          <PanelRightClose className="w-3.5 h-3.5" aria-hidden="true" />
-        </button>
-      </div>
-
-      {/* Conteúdo rolável da aba ativa */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-4">
+        {/* Conteúdo rolável da seção ativa */}
+        <div className="flex-1 min-w-0 min-h-0 overflow-y-auto">
+          <div className="max-w-3xl mx-auto px-5 py-5 space-y-4">
         {/* ================= ABA: FRAME GEN ================= */}
         {activeTab === 'framegen' && <FrameGenPanel ctx={ctx} />}
 
@@ -511,10 +491,12 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
 
         {/* ================= ABA: TELA & TELEMETRIA ================= */}
         {activeTab === 'display' && <DisplayPanel ctx={ctx} />}
+          </div>
+        </div>
       </div>
 
       {/* Rodapé compacto de telemetria sempre visível em todas as abas */}
-      <div className="shrink-0 border-t border-white/[0.08] bg-[#0D1016] px-3 py-2 flex items-center justify-between gap-2">
+      <div className="shrink-0 border-t border-white/[0.08] bg-[#0f1625] px-3 py-2 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => onSelectTab('display')}
@@ -554,7 +536,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
             className={`p-1 rounded border transition-colors cursor-pointer ${
               perfOverlayVisible
                 ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                : 'bg-[#0B0D10] border-white/[0.08] text-zinc-400 hover:text-zinc-100'
+                : 'bg-[#0c1220] border-white/[0.08] text-zinc-400 hover:text-zinc-100'
             }`}
           >
             {perfOverlayVisible ? (
@@ -565,7 +547,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
           </button>
         </div>
       </div>
-    </aside>
+    </div>
   );
 };
 

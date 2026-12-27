@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { join } from 'node:path';
-import { launchBrowser, openApp, startPreview, tempDir, writeY4m } from './helpers.mjs';
+import { launchBrowser, openApp, startPreview, tempDir, waitForSignal, writeY4m } from './helpers.mjs';
 
 let preview;
 let blackBrowser;
@@ -38,7 +38,7 @@ describe('aviso de sinal sem imagem', () => {
 
   test('com os limites de verdade, 10 s de preto (tela de carregamento) não avisa', async () => {
     const { page, context } = await openApp(blackBrowser, preview.url);
-    await page.waitForFunction(() => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''), null, { timeout: 15000 });
+    await waitForSignal(page);
     await page.waitForTimeout(10000);
     assert.equal(await page.locator('[data-testid="signal-health-notice"]').count(), 0);
     await context.close();
@@ -46,7 +46,7 @@ describe('aviso de sinal sem imagem', () => {
 
   test('imagem normal não mostra aviso', async () => {
     const { page, context } = await openApp(barsBrowser, preview.url);
-    await page.waitForFunction(() => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''), null, { timeout: 15000 });
+    await waitForSignal(page);
     await page.waitForTimeout(8000);
     assert.equal(await page.locator('[data-testid="signal-health-notice"]').count(), 0);
     await context.close();

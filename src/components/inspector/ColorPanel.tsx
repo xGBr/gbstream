@@ -52,7 +52,7 @@ export const ColorPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
               className={`w-full text-left px-2.5 py-2 rounded-lg border text-xs transition-colors flex items-center justify-between gap-2 cursor-pointer ${
                 active
                   ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200 font-medium'
-                  : 'bg-[#0B0D10] border-white/[0.06] text-zinc-300 hover:border-white/15 hover:text-white'
+                  : 'bg-[#0c1220] border-white/[0.06] text-zinc-300 hover:border-white/15 hover:text-white'
               }`}
             >
               <span className="truncate">{preset.label}</span>
@@ -65,7 +65,7 @@ export const ColorPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
       </div>
 
       {/* Sliders manuais */}
-      <div className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 space-y-3">
+      <div className="rounded-xl bg-[#0f1625] border border-white/[0.08] p-3 space-y-3">
         <label className="block space-y-1">
           <div className="flex items-center justify-between text-[11px]">
             <span className="text-zinc-300">Brilho (Nível de Preto)</span>
@@ -139,7 +139,7 @@ export const ColorPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
         </label>
       </div>
 
-      <div className="rounded-lg bg-[#0B0D10] border border-white/[0.06] p-2.5 text-[11px] text-zinc-400 space-y-1 leading-relaxed">
+      <div className="rounded-lg bg-[#0c1220] border border-white/[0.06] p-2.5 text-[11px] text-zinc-400 space-y-1 leading-relaxed">
         <p className="text-zinc-200 font-medium">
           Dica de calibração HDMI (Imagem Lavada):
         </p>
@@ -159,7 +159,7 @@ export const ColorPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
           type="button"
           data-testid="reset-color-config-btn"
           onClick={() => onChangeImageConfig({ ...DEFAULT_IMAGE_CONFIG })}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0B0D10] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0c1220] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer"
         >
           <RotateCcw className="w-3 h-3" aria-hidden="true" />
           <span>Redefinir Padrão</span>
@@ -167,7 +167,7 @@ export const ColorPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
         <button
           type="button"
           onClick={() => applyPreset('original')}
-          className="px-2.5 py-1.5 rounded-lg bg-[#0B0D10] border border-white/[0.08] text-[11px] text-zinc-400 hover:text-white transition-colors cursor-pointer"
+          className="px-2.5 py-1.5 rounded-lg bg-[#0c1220] border border-white/[0.08] text-[11px] text-zinc-400 hover:text-white transition-colors cursor-pointer"
         >
           Sem Filtro
         </button>

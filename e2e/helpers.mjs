@@ -164,5 +164,26 @@ export async function openApp(browser, url, { label = 'Game Capture HD60 S+', ta
   return { page, context, errors };
 }
 
+/** Texto do cabeçalho: "FPS: 30 • CPU: 1.2% • 360p30". */
 export const signalText = (page) =>
-  page.locator('[data-testid="studio-signal-spec"]').first().textContent();
+  page.locator('[data-testid="header-readout"]').first().textContent();
+
+/** Espera a placa simulada (640x360) conectar: o cabeçalho informa o tamanho real do sinal. */
+export const waitForSignal = (page, size = '640x360', timeout = 15000) =>
+  page.waitForFunction(
+    (expected) => document.querySelector('[data-testid="header-readout"]')?.getAttribute('data-signal') === expected,
+    size,
+    { timeout }
+  );
+
+/** Abre a aba Configurações (o painel lateral agora mora lá). */
+export async function openSettings(page) {
+  await page.locator('[data-testid="nav-tab-settings"]').dispatchEvent('click'); // a CI renderiza por software
+  await page.waitForSelector('[data-testid="settings-panels"]', { timeout: 15000 });
+}
+
+/** Volta para a Captura USB. */
+export async function openStudio(page) {
+  await page.locator('[data-testid="nav-tab-studio"]').dispatchEvent('click');
+  await page.waitForSelector('[data-testid="studio-screenshot-btn"]', { state: 'visible', timeout: 15000 });
+}

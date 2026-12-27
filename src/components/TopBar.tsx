@@ -1,180 +1,131 @@
 import React from 'react';
-import { HardDriveDownload, Keyboard, Square } from 'lucide-react';
-import type { NavTab, RecordingFormat } from '../types/studio';
-import { formatUptime } from '../utils/studioLogic';
-import { CapybaraStandbyHeader } from './CapybaraStandbyHeader';
+import type { NavTab } from '../types/studio';
 
 interface TopBarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
-  isRecording: boolean;
-  recordingDurationSec: number;
-  recordingFormat: RecordingFormat;
-  onToggleRecording: () => void;
-  onOpenShortcuts?: () => void;
-  onOpenBackup?: () => void;
-  recordHotkey?: string;
-  isStandby?: boolean;
   galleryCount?: number;
-  /** Selo discreto de versão (ao lado do logo). */
-  versionSlot?: React.ReactNode;
+  /** FPS, CPU e resolução à direita (só aparece onde a medição está ligada). */
+  readout?: React.ReactNode;
 }
 
-const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
-  { id: 'studio', label: 'Captura USB' },
-  { id: 'audio', label: 'Configurações de Som' },
-  { id: 'recording', label: 'Gravação' },
-  { id: 'gallery', label: 'Galeria' },
+/** Ícone da Galeria no mesmo traço dos ícones da identidade (contorno claro + detalhes ciano e laranja). */
+const GalleryNavIcon: React.FC = () => (
+  <svg viewBox="0 0 32 32" width="24" height="24" fill="none" aria-hidden="true" className="shrink-0">
+    <rect x="4" y="6" width="24" height="20" rx="4.5" stroke="#E5E7EB" strokeWidth="2" />
+    <circle cx="12" cy="13.5" r="2.6" fill="#12CFE0" />
+    <path
+      d="M6.5 23l6.5-5.5 4.5 3.8 3-2.8 4.5 4.5"
+      stroke="#FF9D24"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const NAV_ITEMS: Array<{
+  id: NavTab;
+  label: string;
+  icon: React.ReactNode;
+}> = [
+  { id: 'studio', label: 'Captura USB', icon: <NavImg src="/assets/brand/icone-captura.png" /> },
+  { id: 'audio', label: 'Configuração de Som', icon: <NavImg src="/assets/brand/icone-audio.png" /> },
+  { id: 'recording', label: 'Gravação', icon: <NavImg src="/assets/brand/icone-gravacao.png" /> },
+  { id: 'gallery', label: 'Galeria', icon: <GalleryNavIcon /> },
+  { id: 'settings', label: 'Configurações', icon: <NavImg src="/assets/brand/icone-configuracoes.png" /> },
 ];
+
+function NavImg({ src }: { src: string }) {
+  return <img src={src} alt="" width={24} height={24} className="w-6 h-6 shrink-0 object-contain" />;
+}
 
 export const TopBar: React.FC<TopBarProps> = React.memo(({
   activeTab,
   onSelectTab,
-  isRecording,
-  recordingDurationSec,
-  recordingFormat,
-  onToggleRecording,
-  onOpenShortcuts,
-  onOpenBackup,
-  recordHotkey = 'F9',
-  isStandby = false,
   galleryCount = 0,
-  versionSlot,
+  readout,
 }) => {
   return (
-    <header className="relative overflow-hidden h-14 border-b border-white/[0.08] bg-[#070A0F] px-6 flex items-center justify-between gap-8 shrink-0">
-      {isStandby && <CapybaraStandbyHeader />}
-
-      <a
-        href="#studio"
-        onClick={(e) => {
-          e.preventDefault();
-          onSelectTab('studio');
-        }}
-        className="relative z-10 inline-flex items-center gap-2.5 font-display text-lg font-extrabold tracking-tight text-zinc-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-md"
-      >
-        <span className="w-9 h-9 flex items-center justify-center shrink-0">
-          <img
-            src="/assets/capiview-icon.svg"
-            alt="Mascote Capivara CapiView"
-            width={36}
-            height={36}
-            className="w-full h-full object-contain"
-          />
-        </span>
-        <span className="tracking-wide uppercase">
-          <span className="text-zinc-50">CAPI</span>
-          <span className="bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 bg-clip-text text-transparent">
-            VIEW
-          </span>
-        </span>
-      </a>
-      {versionSlot}
-
-      <nav aria-label="Navegação principal" className="relative z-10 flex items-center gap-6 overflow-x-auto">
+    <header className="relative h-[60px] border-b border-white/[0.08] bg-[#111827] pl-4 pr-5 flex items-center justify-between gap-6 shrink-0">
+      <nav aria-label="Navegação principal" className="flex items-center gap-1 overflow-x-auto h-full min-w-0">
         {NAV_ITEMS.map((item) => {
           const active = activeTab === item.id;
           return (
-              <button
-                key={item.id}
-                type="button"
-                data-testid={`nav-tab-${item.id}`}
-                onClick={() => onSelectTab(item.id)}
-                aria-current={active ? 'page' : undefined}
-                className={`relative py-4 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 inline-flex items-center gap-1.5 ${
-                  active
-                    ? 'text-zinc-50'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                <span>{item.label}</span>
-                {item.id === 'gallery' && galleryCount > 0 && (
-                  <span
-                    data-testid="topbar-gallery-count"
-                    className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/35 text-[10px] font-mono tabular-nums text-amber-200 leading-none"
-                  >
-                    {galleryCount}
-                  </span>
-                )}
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-emerald-400 via-amber-400 to-orange-500"
-                  />
-                )}
-              </button>
+            <button
+              key={item.id}
+              type="button"
+              data-testid={`nav-tab-${item.id}`}
+              onClick={() => onSelectTab(item.id)}
+              aria-current={active ? 'page' : undefined}
+              className={`relative inline-flex items-center gap-2.5 h-11 px-4 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                active
+                  ? 'bg-sky-400/[0.12] text-white'
+                  : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04]'
+              }`}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+              {item.id === 'gallery' && galleryCount > 0 && (
+                <span
+                  data-testid="topbar-gallery-count"
+                  className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/35 text-[10px] font-mono tabular-nums text-amber-200 leading-none"
+                >
+                  {galleryCount}
+                </span>
+              )}
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-3 -bottom-[7px] h-[2px] rounded-full bg-sky-400"
+                />
+              )}
+            </button>
           );
         })}
       </nav>
 
-      <div className="relative z-10 flex items-center gap-2.5 shrink-0">
-        {onOpenBackup && (
-          <button
-            type="button"
-            data-testid="topbar-backup-btn"
-            onClick={onOpenBackup}
-            aria-label="Backup e Restauração de Configurações"
-            title="Salvar, Exportar e Importar Configurações (.json)"
-            className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-[#111622] hover:bg-[#171E2E] text-zinc-400 hover:text-sky-300 border border-white/[0.1] hover:border-sky-400/35 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-          >
-            <HardDriveDownload className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        )}
-
-        {onOpenShortcuts && (
-          <button
-            type="button"
-            data-testid="topbar-shortcuts-btn"
-            onClick={onOpenShortcuts}
-            aria-label="Atalhos de Teclado"
-            title="Atalhos de Teclado (F1 ou Shift+?)"
-            className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-[#111622] hover:bg-[#171E2E] text-zinc-400 hover:text-amber-200 border border-white/[0.1] hover:border-amber-400/35 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-          >
-            <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        )}
-
-        <button
-          type="button"
-          data-testid="topbar-record-btn"
-          onClick={onToggleRecording}
-          title={
-            isRecording
-              ? `Parar gravação local (${recordHotkey})`
-              : `Iniciar gravação local em ${recordingFormat.toUpperCase()} (${recordHotkey})`
-          }
-          className={`group inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[11px] font-semibold tracking-wide transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-offset-[#070A0F] ${
-            isRecording
-              ? 'bg-rose-500/18 hover:bg-rose-500/28 text-rose-100 border border-rose-500/50 shadow-[0_0_12px_rgba(244,63,94,0.18)] focus-visible:ring-rose-400'
-              : 'bg-[#111622] hover:bg-[#171E2E] text-zinc-100 border border-white/[0.12] hover:border-rose-500/45 shadow-sm focus-visible:ring-amber-400'
-          }`}
-        >
-          {isRecording ? (
-            <>
-              <Square className="w-2.5 h-2.5 fill-rose-400 text-rose-400 shrink-0" aria-hidden="true" />
-              <span>Parar</span>
-              <span className="font-mono text-[10px] tabular-nums text-rose-200/95 pl-1 border-l border-rose-400/25">
-                {formatUptime(recordingDurationSec)}
-              </span>
-            </>
-          ) : (
-            <>
-              <span
-                aria-hidden="true"
-                className="relative flex h-2 w-2 shrink-0 items-center justify-center"
-              >
-                <span className="absolute inline-flex h-full w-full rounded-full bg-rose-500/40 group-hover:scale-125 transition-transform" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-rose-500" />
-              </span>
-              <span>Gravar</span>
-              <span className="font-mono text-[9.5px] font-bold tracking-wider px-1 py-0.5 rounded bg-amber-400/10 border border-amber-400/25 text-amber-300 leading-none">
-                {recordingFormat.toUpperCase()}
-              </span>
-            </>
-          )}
-        </button>
-      </div>
+      {readout}
     </header>
   );
 });
 TopBar.displayName = 'TopBar';
+
+interface HeaderReadoutProps {
+  hasSignal: boolean;
+  /** FPS medido da fonte (0 enquanto não mediu). */
+  fps: number;
+  /** Uso de CPU em %, ou null enquanto não há leitura. */
+  cpuPercent: number | null;
+  /** "1080p60"; vazio se a placa não informou. */
+  signalLabel: string;
+  /** "1920x1080": para diagnóstico e testes. */
+  signalSize: string;
+}
+
+/** FPS • CPU • resolução, no canto do cabeçalho. */
+export const HeaderReadout: React.FC<HeaderReadoutProps> = ({
+  hasSignal,
+  fps,
+  cpuPercent,
+  signalLabel,
+  signalSize,
+}) => (
+  <div
+    data-testid="header-readout"
+    data-signal={hasSignal ? signalSize : ''}
+    className="hidden md:flex items-center gap-2 shrink-0 text-xs font-mono tabular-nums text-zinc-400 whitespace-nowrap"
+  >
+    {hasSignal ? (
+      <>
+        <span title="Quadros novos por segundo que a placa entrega">FPS: {fps > 0 ? fps : '—'}</span>
+        <span aria-hidden="true" className="text-zinc-600">•</span>
+      </>
+    ) : null}
+    <span title="Uso de CPU do computador">CPU: {cpuPercent === null ? '—' : `${cpuPercent.toFixed(1)}%`}</span>
+    <span aria-hidden="true" className="text-zinc-600">•</span>
+    <span title={hasSignal ? `Sinal da placa: ${signalSize}` : 'Sem sinal da placa de captura'}>
+      {hasSignal ? signalLabel || '—' : 'Sem sinal'}
+    </span>
+  </div>
+);

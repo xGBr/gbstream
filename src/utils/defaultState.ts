@@ -179,8 +179,6 @@ export const DEFAULT_STUDIO_ENHANCEMENTS: StudioEnhancementsConfig = {
   antiAliasing: 'subtle',
   clarityBoost: 20,
   lowLatencyMode: true,
-  instantReplayEnabled: false,
-  instantReplaySec: 30,
   showSafeGrid: false,
   mirrorHorizontal: false,
 };
@@ -242,7 +240,7 @@ export const DEFAULT_FACECAM_CONFIG: FacecamConfig = {
   sizePercent: 22,
   borderRadiusPx: 14,
   mirror: true,
-  borderColor: '#F59E0B',
+  borderColor: '#ff9d24',
 };
 
 export const DEFAULT_AUDIO_LIMITER_CONFIG: AudioLimiterConfig = {
@@ -271,9 +269,7 @@ export const DEFAULT_HOTKEY_BINDINGS: HotkeyBindings = {
   toggleCaptureConnection: 'Alt+V',
   forceReconnect: 'Alt+Shift+R',
   toggleRecording: 'F9',
-  saveReplayClip: 'F10',
   takeScreenshot: 'Alt+S',
-  toggleInstantReplay: 'Alt+Shift+C',
   toggleHdmiMute: 'Alt+M',
   toggleMicMute: 'Alt+Shift+M',
   toggleZeroLatency: 'Alt+Z',
@@ -293,20 +289,18 @@ export const HOTKEY_PRESETS: Array<{
   {
     id: 'capiview_obs',
     name: 'Padrão CapiView (OBS)',
-    subtitle: 'F9 Gravar · F10 Replay · F11 Tela Cheia · Alt+S Print · Alt+V Placa',
+    subtitle: 'F9 Gravar · F11 Tela Cheia · Alt+S Print · Alt+V Placa',
     bindings: { ...DEFAULT_HOTKEY_BINDINGS },
   },
   {
     id: 'shadowplay',
     name: 'NVIDIA ShadowPlay',
-    subtitle: 'Alt+F9 Gravar · Alt+F10 Replay · Alt+F1 Print · Alt+F8 Live',
+    subtitle: 'Alt+F9 Gravar · Alt+F1 Print',
     bindings: {
       toggleCaptureConnection: 'Alt+V',
       forceReconnect: 'Alt+Shift+R',
       toggleRecording: 'Alt+F9',
-      saveReplayClip: 'Alt+F10',
       takeScreenshot: 'Alt+F1',
-      toggleInstantReplay: 'Alt+Shift+F10',
       toggleHdmiMute: 'Alt+M',
       toggleMicMute: 'Alt+Shift+M',
       toggleZeroLatency: 'Alt+Z',
@@ -325,9 +319,7 @@ export const HOTKEY_PRESETS: Array<{
       toggleCaptureConnection: 'F2',
       forceReconnect: 'F4',
       toggleRecording: 'F9',
-      saveReplayClip: 'F10',
       takeScreenshot: 'F8',
-      toggleInstantReplay: 'Shift+F10',
       toggleHdmiMute: 'F6',
       toggleMicMute: 'F7',
       toggleZeroLatency: 'F3',
@@ -345,9 +337,9 @@ export const HOTKEY_CATEGORY_LABELS: Array<{
   label: string;
 }> = [
   { id: 'capture', label: 'Placa de Captura & Hardware' },
-  { id: 'recording', label: 'Gravação, Screenshot & Replay' },
+  { id: 'recording', label: 'Gravação & Screenshot' },
   { id: 'audio', label: 'Áudio & Latência' },
-  { id: 'studio', label: 'Tela Cheia, Live & Studio' },
+  { id: 'studio', label: 'Tela Cheia & Studio' },
 ];
 
 export const HOTKEY_ACTION_LABELS: Array<{
@@ -390,19 +382,6 @@ export const HOTKEY_ACTION_LABELS: Array<{
     label: 'Capturar Screenshot (PNG)',
     description: 'Tira uma foto instantânea do vídeo e envia para a Galeria.',
     featuredInSidebar: true,
-  },
-  {
-    id: 'saveReplayClip',
-    category: 'recording',
-    label: 'Salvar Clipe (Replay)',
-    description: 'Salva o buffer do Replay Instantâneo na Galeria.',
-    featuredInSidebar: true,
-  },
-  {
-    id: 'toggleInstantReplay',
-    category: 'recording',
-    label: 'Ativar / Pausar Replay Instantâneo',
-    description: 'Liga ou desliga o buffer circular de clipe instantâneo.',
   },
   {
     id: 'toggleHdmiMute',

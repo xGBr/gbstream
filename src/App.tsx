@@ -1,8 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { checkForUpdate, RELEASES_PAGE, type UpdateInfo } from './utils/updateCheck';
 import { PreviewCanvas } from './components/PreviewCanvas';
-import { StudioInspectorSidebar } from './components/StudioInspectorSidebar';
-import { TopBar } from './components/TopBar';
+import { StatusBar } from './components/StatusBar';
+import { useFreeStorage } from './hooks/useFreeStorage';
+import { describeAudioFormat, formatSignalShort } from './utils/headerStatus';
+import { HeaderReadout, TopBar } from './components/TopBar';
 import { useSystemPerformance } from './hooks/useSystemPerformance';
 import { useAppUpdater } from './hooks/useAppUpdater';
 import AppVersionBadge from './components/AppVersionBadge';
@@ -38,6 +40,7 @@ const MediaGalleryView = lazy(() =>
 const RecordingView = lazy(() =>
   import('./components/RecordingView').then((m) => ({ default: m.RecordingView }))
 );
+const SettingsView = lazy(() => import('./components/SettingsView'));
 const ShortcutsModal = lazy(() =>
   import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
 );
@@ -93,7 +96,6 @@ import {
   detectHdrCompatibility,
   estimateRecordingSizeMb,
   evaluateAudioCapturePlan,
-  isAppInStandby,
   isElgatoAudioDevice,
   isLoopbackAudioInput,
   isVirtualAudioCableDevice,
@@ -123,7 +125,6 @@ const STORAGE_KEYS = {
   micConfig: 'pulsecast.micConfig.v1',
   hdrEnabled: 'pulsecast.hdrEnabled.v1',
   imageConfig: 'pulsecast.imageConfig.v1',
-  telemetrySidebar: 'pulsecast.telemetrySidebar.v1',
   perfOverlay: 'pulsecast.perfOverlay.v1',
   frameGen: 'pulsecast.frameGen.v1',
   translation: 'capiview.translation.v1',
@@ -220,7 +221,7 @@ function usePersistToStorage<T>(key: string, value: T) {
 
 function ViewLoadingFallback() {
   return (
-    <div className="flex-1 flex items-center justify-center bg-[#070A0F] text-xs font-mono text-zinc-500">
+    <div className="flex-1 flex items-center justify-center bg-[#0d121e] text-xs font-mono text-zinc-500">
       Carregando módulo...
     </div>
   );
@@ -319,9 +320,7 @@ export default function App() {
   const [imageConfig, setImageConfig] = useState<ImageAdjustmentConfig>(() =>
     loadSaved<ImageAdjustmentConfig>(STORAGE_KEYS.imageConfig, DEFAULT_IMAGE_CONFIG)
   );
-  const [telemetrySidebarOpen, setTelemetrySidebarOpen] = useState<boolean>(() =>
-    loadSaved<boolean>(STORAGE_KEYS.telemetrySidebar, true)
-  );
+  const [measuredSourceFps, setMeasuredSourceFps] = useState(0);
   const [perfOverlayVisible, setPerfOverlayVisible] = useState<boolean>(() =>
     loadSaved<boolean>(STORAGE_KEYS.perfOverlay, true)
   );
@@ -484,7 +483,6 @@ export default function App() {
   usePersistToStorage(STORAGE_KEYS.hdrEnabled, hdrEnabled);
   usePersistToStorage(STORAGE_KEYS.imageConfig, imageConfig);
   usePersistToStorage(STORAGE_KEYS.audioQuality, audioQuality);
-  usePersistToStorage(STORAGE_KEYS.telemetrySidebar, telemetrySidebarOpen);
   usePersistToStorage(STORAGE_KEYS.perfOverlay, perfOverlayVisible);
   usePersistToStorage(STORAGE_KEYS.frameGen, frameGenConfig);
   usePersistToStorage(STORAGE_KEYS.translation, translationConfig);
@@ -680,12 +678,14 @@ export default function App() {
 
   translationVisibleRef.current = { studio: activeTab === 'studio', recording: isRecording };
 
-  // Só mede CPU/RAM quando alguém vê o resultado (overlay sobre o vídeo ou barra lateral)
+  // Só mede CPU/RAM quando alguém vê o resultado (cabeçalho, overlay sobre o vídeo ou Configurações)
   const { metrics: perfMetrics, cpuHistory } = useSystemPerformance(
-    activeTab === 'studio' && (perfOverlayVisible || telemetrySidebarOpen),
+    activeTab === 'studio' || activeTab === 'settings',
     effectiveFps,
     monitorFps
   );
+
+  const freeStorageBytes = useFreeStorage(recordingConfig.outputDir, isRecording ? 10000 : 30000);
 
   const finalizeRecordingSession = useCallback(
     (blob?: Blob) => {
@@ -866,8 +866,7 @@ export default function App() {
   );
 
   const handleOpenProPresetManager = useCallback(() => {
-    setActiveTab('studio');
-    setTelemetrySidebarOpen(true);
+    setActiveTab('settings');
     setStudioInspectorTab('quality');
   }, []);
 
@@ -1064,24 +1063,9 @@ export default function App() {
             isRecording ? 'Atalho: Gravação finalizada' : 'Atalho: Gravação iniciada'
           );
           break;
-        case 'saveReplayClip':
-          studioActionsRef.current?.saveReplayClip();
-          showHotkeyNotice('Atalho: Salvando clipe de Replay...');
-          break;
         case 'takeScreenshot':
           studioActionsRef.current?.takeScreenshot();
           showHotkeyNotice('Atalho: Screenshot capturado na Galeria');
-          break;
-        case 'toggleInstantReplay':
-          setStudioEnhancements((prev) => {
-            const next = !prev.instantReplayEnabled;
-            showHotkeyNotice(
-              next
-                ? `Atalho: Replay Instantâneo (${prev.instantReplaySec}s) ativado`
-                : 'Atalho: Replay Instantâneo pausado'
-            );
-            return { ...prev, instantReplayEnabled: next };
-          });
           break;
         case 'toggleHdmiMute':
           setHdmiMuted((prev) => {
@@ -1125,11 +1109,12 @@ export default function App() {
           });
           break;
         case 'toggleInspectorSidebar':
-          setTelemetrySidebarOpen((prev) => {
+          setActiveTab((prev) => {
+            const next = prev === 'settings' ? 'studio' : 'settings';
             showHotkeyNotice(
-              prev ? 'Atalho: Painel lateral ocultado' : 'Atalho: Painel lateral exibido'
+              next === 'settings' ? 'Atalho: Configurações abertas' : 'Atalho: Voltou para a Captura USB'
             );
-            return !prev;
+            return next;
           });
           break;
         case 'toggleFrameGen':
@@ -1207,10 +1192,6 @@ export default function App() {
     setActiveTab(tab);
   }, []);
 
-  const handleOpenShortcutsModal = useCallback(() => {
-    setShortcutsModalOpen(true);
-  }, []);
-
   const handleOpenBackupModal = useCallback(() => {
     setBackupModalOpen(true);
   }, []);
@@ -1243,7 +1224,6 @@ export default function App() {
         cropConfig,
         facecamConfig,
         hotkeyBindings,
-        telemetrySidebarOpen,
         perfOverlayVisible,
         translationConfig,
       },
@@ -1269,7 +1249,6 @@ export default function App() {
     activeConsoleProfileId,
     cropConfig,
     hotkeyBindings,
-    telemetrySidebarOpen,
     perfOverlayVisible,
     translationConfig,
   ]);
@@ -1292,7 +1271,6 @@ export default function App() {
       [STORAGE_KEYS.hdrEnabled, hdrEnabled],
       [STORAGE_KEYS.imageConfig, imageConfig],
       [STORAGE_KEYS.audioQuality, audioQuality],
-      [STORAGE_KEYS.telemetrySidebar, telemetrySidebarOpen],
       [STORAGE_KEYS.perfOverlay, perfOverlayVisible],
       [STORAGE_KEYS.translation, translationConfig],
       [STORAGE_KEYS.frameGen, frameGenConfig],
@@ -1326,7 +1304,6 @@ export default function App() {
     hdrEnabled,
     imageConfig,
     audioQuality,
-    telemetrySidebarOpen,
     perfOverlayVisible,
     frameGenConfig,
     studioEnhancements,
@@ -1373,7 +1350,6 @@ export default function App() {
         setCropConfig(settings.studio.cropConfig);
         setFacecamConfig(settings.studio.facecamConfig);
         setHotkeyBindings(sanitizeHotkeyBindings(settings.studio.hotkeyBindings));
-        setTelemetrySidebarOpen(settings.studio.telemetrySidebarOpen);
         setPerfOverlayVisible(settings.studio.perfOverlayVisible);
         if (settings.studio.translationConfig) {
           // Restaura glossário, estilo, região e frequência; ligar ou desligar continua sendo escolha de agora
@@ -1393,31 +1369,37 @@ export default function App() {
     [showHotkeyNotice]
   );
 
-  const isStandby = isAppInStandby({
-    hasCaptureSignal,
-    isRecording,
-  });
-
   return (
     <div
-      className={`min-h-screen flex flex-col bg-[#070A0F] text-zinc-100 ${
+      className={`min-h-screen flex flex-col bg-[#0d121e] text-zinc-100 ${
         activeTab === 'studio' ? 'lg:h-screen lg:overflow-hidden' : ''
       }`}
     >
       <TopBar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
-        isRecording={isRecording}
-        recordingDurationSec={recordingDurationSec}
-        recordingFormat={recordingConfig.format}
-        onToggleRecording={handleToggleRecording}
-        onOpenShortcuts={handleOpenShortcutsModal}
-        onOpenBackup={handleOpenBackupModal}
-        recordHotkey={hotkeyBindings.toggleRecording}
-        isStandby={isStandby}
         galleryCount={galleryItems.length}
-        versionSlot={
-          <AppVersionBadge updater={appUpdater} busy={isRecording} />
+        readout={
+          activeTab === 'studio' || activeTab === 'settings' ? (
+            <HeaderReadout
+              hasSignal={hasCaptureSignal}
+              fps={measuredSourceFps > 0 ? measuredSourceFps : Math.round(signalInfo?.fps ?? 0)}
+              cpuPercent={
+                perfMetrics.source === 'host' && perfMetrics.timestampMs > 0
+                  ? Math.round(perfMetrics.cpuPercent * 10) / 10
+                  : null
+              }
+              signalLabel={
+                signalInfo
+                  ? formatSignalShort(
+                      signalInfo.height,
+                      measuredSourceFps > 0 ? measuredSourceFps : signalInfo.fps ?? 0
+                    )
+                  : ''
+              }
+              signalSize={signalInfo ? `${signalInfo.width}x${signalInfo.height}` : ''}
+            />
+          ) : null
         }
       />
 
@@ -1427,7 +1409,7 @@ export default function App() {
         <div
           role="status"
           data-testid="update-banner"
-          className="fixed bottom-4 right-4 z-50 flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#0E131C]/95 border border-sky-400/40 text-xs text-sky-100 shadow-lg backdrop-blur-md"
+          className="fixed bottom-11 right-4 z-50 flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#141c2c]/95 border border-sky-400/40 text-xs text-sky-100 shadow-lg backdrop-blur-md"
         >
           <span>
             {appUpdater.state.kind === 'installing'
@@ -1463,7 +1445,7 @@ export default function App() {
           <div
             role="status"
             data-testid="update-banner"
-            className="fixed bottom-4 right-4 z-50 flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#0E131C]/95 border border-sky-400/40 text-xs text-sky-100 shadow-lg backdrop-blur-md"
+            className="fixed bottom-11 right-4 z-50 flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#141c2c]/95 border border-sky-400/40 text-xs text-sky-100 shadow-lg backdrop-blur-md"
           >
             <span>
               {appUpdater.installFailed
@@ -1509,7 +1491,7 @@ export default function App() {
         <div
           role="status"
           data-testid="hotkey-toast"
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-lg bg-[#0E131C]/95 border border-amber-400/35 text-xs font-medium text-amber-100 shadow-lg backdrop-blur-md pointer-events-none"
+          className="fixed bottom-11 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-lg bg-[#141c2c]/95 border border-amber-400/35 text-xs font-medium text-amber-100 shadow-lg backdrop-blur-md pointer-events-none"
         >
           {hotkeyNotice}
         </div>
@@ -1536,7 +1518,7 @@ export default function App() {
           aria-hidden={activeTab !== 'studio'}
           className={
             activeTab === 'studio'
-              ? 'w-full flex-1 min-h-0 flex flex-col lg:flex-row bg-[#06090E]'
+              ? 'w-full flex-1 min-h-0 flex flex-col lg:flex-row bg-[#0b111c]'
               : 'fixed bottom-0 right-0 w-4 h-4 -z-50 opacity-[0.001] pointer-events-none overflow-hidden'
           }
         >
@@ -1564,8 +1546,14 @@ export default function App() {
               isStudioTabActive={activeTab === 'studio'}
               perfMetrics={perfMetrics}
               perfOverlayVisible={perfOverlayVisible}
-              telemetrySidebarOpen={telemetrySidebarOpen}
-              onToggleTelemetrySidebar={() => setTelemetrySidebarOpen((v) => !v)}
+              galleryCount={galleryItems.length}
+              recordingDurationSec={recordingDurationSec}
+              onOpenGallery={() => handleSelectTab('gallery')}
+              onOpenColorSettings={() => {
+                setStudioInspectorTab('color');
+                handleSelectTab('settings');
+              }}
+              onMeasuredSourceFps={setMeasuredSourceFps}
               onChangeFitMode={setFitMode}
               onChangeImageConfig={setImageConfig}
               onUpdateEnhancements={(patch) =>
@@ -1599,135 +1587,132 @@ export default function App() {
             />
           </div>
 
-          {activeTab === 'studio' && telemetrySidebarOpen && (
-            <StudioInspectorSidebar
-              activeTab={studioInspectorTab}
-              onSelectTab={setStudioInspectorTab}
-              onCollapse={() => setTelemetrySidebarOpen(false)}
-              translationConfig={translationConfig}
-              onUpdateTranslation={handleUpdateTranslation}
-              translationHotkey={hotkeyBindings.toggleTranslation}
-              frameGenConfig={frameGenConfig}
-              onUpdateFrameGen={(patch) =>
-                setFrameGenConfig((prev) => ({ ...prev, ...patch }))
-              }
-              onResetFrameGen={() =>
-                setFrameGenConfig({ ...DEFAULT_FRAME_GEN_CONFIG })
-              }
-              captureProfile={captureProfile}
-              onUpdateCaptureProfile={(patch) =>
-                setCaptureProfile((prev) => ({ ...prev, ...patch }))
-              }
-              enhancements={studioEnhancements}
-              onUpdateEnhancements={(patch) =>
-                setStudioEnhancements((prev) => ({ ...prev, ...patch }))
-              }
-              onApplyFilterPreset={handleApplyFilterPreset}
-              onResetQuality={() => {
-                setStudioEnhancements((prev) => ({
-                  ...prev,
-                  sharpness: DEFAULT_STUDIO_ENHANCEMENTS.sharpness,
-                  filterPreset: DEFAULT_STUDIO_ENHANCEMENTS.filterPreset,
-                  antiAliasing: DEFAULT_STUDIO_ENHANCEMENTS.antiAliasing,
-                  clarityBoost: DEFAULT_STUDIO_ENHANCEMENTS.clarityBoost,
-                  lowLatencyMode: DEFAULT_STUDIO_ENHANCEMENTS.lowLatencyMode,
-                  instantReplayEnabled:
-                    DEFAULT_STUDIO_ENHANCEMENTS.instantReplayEnabled,
-                  instantReplaySec:
-                    DEFAULT_STUDIO_ENHANCEMENTS.instantReplaySec,
-                }));
-                setCaptureProfile((prev) => ({
-                  ...prev,
-                  resolution: DEFAULT_CAPTURE_PROFILE.resolution,
-                  fps: DEFAULT_CAPTURE_PROFILE.fps,
-                  pixelFormat: DEFAULT_CAPTURE_PROFILE.pixelFormat,
-                }));
-              }}
-              imageConfig={imageConfig}
-              onChangeImageConfig={setImageConfig}
-              hdmiGain={hdmiGain}
-              hdmiMuted={hdmiMuted}
-              hdmiMonitor={hdmiMonitor}
-              audioDelayMs={captureProfile.audioDelayMs}
-              onChangeHdmiGain={setHdmiGain}
-              onToggleHdmiMute={() => setHdmiMuted((v) => !v)}
-              onToggleHdmiMonitor={() => setHdmiMonitor((v) => !v)}
-              onChangeAudioDelay={(ms) =>
-                setCaptureProfile((prev) => ({ ...prev, audioDelayMs: ms }))
-              }
-              onOpenFullAudioSettings={() => setActiveTab('audio')}
-              micConfig={micConfig}
-              onUpdateMicConfig={(patch) =>
-                setMicConfig((prev) => ({ ...prev, ...patch }))
-              }
-              audioQuality={audioQuality}
-              audioCapabilities={audioCapabilities}
-              recordingFormat={recordingConfig.format}
-              onUpdateAudioQuality={(patch) =>
-                setAudioQuality((prev) => ({ ...prev, ...patch }))
-              }
-              onResetAudioQuality={() =>
-                setAudioQuality({ ...DEFAULT_AUDIO_QUALITY_CONFIG })
-              }
-              fitMode={fitMode}
-              onChangeFitMode={setFitMode}
-              hdrEnabled={hdrEnabled}
-              hdrSupport={hdrSupport}
-              onToggleHdr={() => {
-                if (hdrSupport.supported) setHdrEnabled((v) => !v);
-              }}
-              metrics={perfMetrics}
-              cpuHistory={cpuHistory}
-              sourceFps={effectiveFps}
-              signalInfo={signalInfo}
-              monitorFps={monitorFps}
-              isRecording={isRecording}
-              hasCaptureSignal={hasCaptureSignal}
-              perfOverlayVisible={perfOverlayVisible}
-              onTogglePerfOverlay={() => setPerfOverlayVisible((v) => !v)}
-              consoleProfiles={consoleProfiles}
-              activeConsoleProfileId={activeConsoleProfileId}
-              onApplyConsoleProfile={handleApplyConsoleProfile}
-              onSaveConsoleProfile={handleSaveConsoleProfile}
-              onDeleteConsoleProfile={handleDeleteConsoleProfile}
-              onResetConsoleProfiles={handleResetConsoleProfiles}
-              cropConfig={cropConfig}
-              onUpdateCropConfig={(patch) =>
-                setCropConfig((prev) => ({ ...prev, ...patch }))
-              }
-              onResetCropConfig={() =>
-                setCropConfig({ ...DEFAULT_VIDEO_CROP_CONFIG })
-              }
-              audioLimiterConfig={audioLimiterConfig}
-              onUpdateAudioLimiter={(patch) =>
-                setAudioLimiterConfig((prev) => ({ ...prev, ...patch }))
-              }
-              onResetAudioLimiter={() =>
-                setAudioLimiterConfig({ ...DEFAULT_AUDIO_LIMITER_CONFIG })
-              }
-              facecamConfig={facecamConfig}
-              facecamStatus={facecamStatus}
-              videoDevices={detectedVideoDevices}
-              onUpdateFacecam={(patch) =>
-                setFacecamConfig((prev) => ({ ...prev, ...patch }))
-              }
-              onResetFacecam={() =>
-                setFacecamConfig({ ...DEFAULT_FACECAM_CONFIG })
-              }
-              hotkeyBindings={hotkeyBindings}
-              onUpdateHotkey={(action, binding) =>
-                setHotkeyBindings((prev) => ({ ...prev, [action]: binding }))
-              }
-              onResetHotkeys={() =>
-                setHotkeyBindings({ ...DEFAULT_HOTKEY_BINDINGS })
-              }
-              onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
-            />
-          )}
         </div>
 
         {activeTab !== 'studio' && (
           <Suspense fallback={<ViewLoadingFallback />}>
+        {activeTab === 'settings' && (
+          <SettingsView
+
+            activeTab={studioInspectorTab}
+            onSelectTab={setStudioInspectorTab}
+            translationConfig={translationConfig}
+            onUpdateTranslation={handleUpdateTranslation}
+            translationHotkey={hotkeyBindings.toggleTranslation}
+            frameGenConfig={frameGenConfig}
+            onUpdateFrameGen={(patch) =>
+              setFrameGenConfig((prev) => ({ ...prev, ...patch }))
+            }
+            onResetFrameGen={() =>
+              setFrameGenConfig({ ...DEFAULT_FRAME_GEN_CONFIG })
+            }
+            captureProfile={captureProfile}
+            onUpdateCaptureProfile={(patch) =>
+              setCaptureProfile((prev) => ({ ...prev, ...patch }))
+            }
+            enhancements={studioEnhancements}
+            onUpdateEnhancements={(patch) =>
+              setStudioEnhancements((prev) => ({ ...prev, ...patch }))
+            }
+            onApplyFilterPreset={handleApplyFilterPreset}
+            onResetQuality={() => {
+              setStudioEnhancements((prev) => ({
+                ...prev,
+                sharpness: DEFAULT_STUDIO_ENHANCEMENTS.sharpness,
+                filterPreset: DEFAULT_STUDIO_ENHANCEMENTS.filterPreset,
+                antiAliasing: DEFAULT_STUDIO_ENHANCEMENTS.antiAliasing,
+                clarityBoost: DEFAULT_STUDIO_ENHANCEMENTS.clarityBoost,
+                lowLatencyMode: DEFAULT_STUDIO_ENHANCEMENTS.lowLatencyMode,
+              }));
+              setCaptureProfile((prev) => ({
+                ...prev,
+                resolution: DEFAULT_CAPTURE_PROFILE.resolution,
+                fps: DEFAULT_CAPTURE_PROFILE.fps,
+                pixelFormat: DEFAULT_CAPTURE_PROFILE.pixelFormat,
+              }));
+            }}
+            imageConfig={imageConfig}
+            onChangeImageConfig={setImageConfig}
+            hdmiGain={hdmiGain}
+            hdmiMuted={hdmiMuted}
+            hdmiMonitor={hdmiMonitor}
+            audioDelayMs={captureProfile.audioDelayMs}
+            onChangeHdmiGain={setHdmiGain}
+            onToggleHdmiMute={() => setHdmiMuted((v) => !v)}
+            onToggleHdmiMonitor={() => setHdmiMonitor((v) => !v)}
+            onChangeAudioDelay={(ms) =>
+              setCaptureProfile((prev) => ({ ...prev, audioDelayMs: ms }))
+            }
+            onOpenFullAudioSettings={() => setActiveTab('audio')}
+            micConfig={micConfig}
+            onUpdateMicConfig={(patch) =>
+              setMicConfig((prev) => ({ ...prev, ...patch }))
+            }
+            audioQuality={audioQuality}
+            audioCapabilities={audioCapabilities}
+            recordingFormat={recordingConfig.format}
+            onUpdateAudioQuality={(patch) =>
+              setAudioQuality((prev) => ({ ...prev, ...patch }))
+            }
+            onResetAudioQuality={() =>
+              setAudioQuality({ ...DEFAULT_AUDIO_QUALITY_CONFIG })
+            }
+            fitMode={fitMode}
+            onChangeFitMode={setFitMode}
+            hdrEnabled={hdrEnabled}
+            hdrSupport={hdrSupport}
+            onToggleHdr={() => {
+              if (hdrSupport.supported) setHdrEnabled((v) => !v);
+            }}
+            metrics={perfMetrics}
+            cpuHistory={cpuHistory}
+            sourceFps={effectiveFps}
+            signalInfo={signalInfo}
+            monitorFps={monitorFps}
+            isRecording={isRecording}
+            hasCaptureSignal={hasCaptureSignal}
+            perfOverlayVisible={perfOverlayVisible}
+            onTogglePerfOverlay={() => setPerfOverlayVisible((v) => !v)}
+            consoleProfiles={consoleProfiles}
+            activeConsoleProfileId={activeConsoleProfileId}
+            onApplyConsoleProfile={handleApplyConsoleProfile}
+            onSaveConsoleProfile={handleSaveConsoleProfile}
+            onDeleteConsoleProfile={handleDeleteConsoleProfile}
+            onResetConsoleProfiles={handleResetConsoleProfiles}
+            cropConfig={cropConfig}
+            onUpdateCropConfig={(patch) =>
+              setCropConfig((prev) => ({ ...prev, ...patch }))
+            }
+            onResetCropConfig={() =>
+              setCropConfig({ ...DEFAULT_VIDEO_CROP_CONFIG })
+            }
+            audioLimiterConfig={audioLimiterConfig}
+            onUpdateAudioLimiter={(patch) =>
+              setAudioLimiterConfig((prev) => ({ ...prev, ...patch }))
+            }
+            onResetAudioLimiter={() =>
+              setAudioLimiterConfig({ ...DEFAULT_AUDIO_LIMITER_CONFIG })
+            }
+            facecamConfig={facecamConfig}
+            facecamStatus={facecamStatus}
+            videoDevices={detectedVideoDevices}
+            onUpdateFacecam={(patch) =>
+              setFacecamConfig((prev) => ({ ...prev, ...patch }))
+            }
+            onResetFacecam={() =>
+              setFacecamConfig({ ...DEFAULT_FACECAM_CONFIG })
+            }
+            hotkeyBindings={hotkeyBindings}
+            onUpdateHotkey={(action, binding) =>
+              setHotkeyBindings((prev) => ({ ...prev, [action]: binding }))
+            }
+            onResetHotkeys={() =>
+              setHotkeyBindings({ ...DEFAULT_HOTKEY_BINDINGS })
+            }
+            onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
+            onOpenBackup={handleOpenBackupModal}
+          />
+        )}
         {activeTab === 'recording' && (
           <RecordingView
             config={recordingConfig}
@@ -1866,6 +1851,15 @@ export default function App() {
           </Suspense>
         )}
       </main>
+
+      <StatusBar
+        hasSignal={hasCaptureSignal}
+        isRecording={isRecording}
+        recordingDurationSec={recordingDurationSec}
+        freeStorageBytes={freeStorageBytes}
+        audioLabel={describeAudioFormat(audioQuality, audioCapabilities)}
+        versionSlot={<AppVersionBadge updater={appUpdater} busy={isRecording} />}
+      />
 
       {shortcutsModalOpen && (
         <Suspense fallback={null}>

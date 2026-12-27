@@ -52,20 +52,23 @@ describe('atualização automática', () => {
 });
 
 describe('medição do sistema', () => {
-  test('só mede CPU/RAM quando overlay ou barra lateral estão visíveis', async () => {
+  test('só mede CPU/RAM nas telas que mostram o resultado (Captura e Configurações)', async () => {
     const hidden = await openApp(browser, preview.url, {
       init: () => {
         localStorage.setItem('pulsecast.perfOverlay.v1', 'false');
-        localStorage.setItem('pulsecast.telemetrySidebar.v1', 'false');
       },
     });
+    // fora da Captura e das Configurações ninguém vê o número: não mede
+    await hidden.page.locator('[data-testid="nav-tab-gallery"]').dispatchEvent('click');
     const visible = await openApp(browser, preview.url);
     try {
       await hidden.page.waitForTimeout(3500);
       await visible.page.waitForTimeout(3500);
       const count = (page) =>
-        page.evaluate(() => window.__calls.filter((c) => /metrics/i.test(c.cmd)).length);
-      assert.equal(await count(hidden.page), 0, 'tudo oculto: nenhuma leitura');
+        page.evaluate(() => window.__calls.filter((c) => /get_system_metrics/i.test(c.cmd)).length);
+      const afterLeaving = await count(hidden.page);
+      await hidden.page.waitForTimeout(3500);
+      assert.equal(await count(hidden.page), afterLeaving, 'na Galeria: sem novas leituras');
       assert.ok((await count(visible.page)) >= 1, 'visível: lê o sistema');
     } finally {
       await hidden.context.close();
