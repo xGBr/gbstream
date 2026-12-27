@@ -78,7 +78,8 @@ describe('galeria e capturas na sessão', () => {
     await waitSignal(page);
     await page.locator('[data-testid="topbar-record-btn"]').dispatchEvent('click');
     await page.waitForTimeout(1500);
-    await page.click('[data-testid="nav-tab-gallery"]');
+    // sem esperar estabilidade visual: a CI renderiza por software e a página nunca "assenta" durante a gravação
+    await page.locator('[data-testid="nav-tab-gallery"]').dispatchEvent('click');
     await page.waitForTimeout(1500);
     await page.locator('[data-testid="topbar-record-btn"]').dispatchEvent('click');
     await page.waitForFunction(() => window.__calls.some((c) => c.cmd === 'save_media_finish'), null, { timeout: 45000 });
