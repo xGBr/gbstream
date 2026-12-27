@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Download, Info, Languages, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { useBuiltinGlossary } from '../hooks/useBuiltinGlossary';
 import { copyTextToClipboard } from '../utils/diagnostics';
@@ -19,6 +19,7 @@ import {
   type TranslationRegionPreset,
 } from '../utils/gameTranslation';
 import { getInvoke } from '../utils/tauri';
+import { useTranslationStatus } from '../utils/translationStore';
 
 const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 
@@ -94,7 +95,6 @@ function downloadTextFile(fileName: string, content: string, mime: string): void
 
 interface TranslationPanelProps {
   config: TranslationConfig;
-  status: TranslationStatus;
   onUpdate: (patch: Partial<TranslationConfig>) => void;
   toggleHotkey?: string;
 }
@@ -170,7 +170,6 @@ function statusText(status: TranslationStatus): { tone: 'ok' | 'warn' | 'info'; 
 
 const TranslationPanel: React.FC<TranslationPanelProps> = ({
   config,
-  status,
   onUpdate,
   toggleHotkey,
 }) => {
@@ -192,7 +191,8 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
       setGlossaryFeedback('Não consegui abrir a pasta. Copie o caminho e abra pelo Explorador.')
     );
   };
-  const glossaryCount = parseGlossaryEntries(config.glossary).length;
+  const glossaryCount = useMemo(() => parseGlossaryEntries(config.glossary).length, [config.glossary]);
+  const [confirmingClear, setConfirmingClear] = useState(false);
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -243,9 +243,13 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
     setGlossaryFeedback(`${entries.length} regra${entries.length === 1 ? '' : 's'} exportada${entries.length === 1 ? '' : 's'} em .${format}.`);
   };
 
+  // "Limpar" pede uma confirmação dentro da própria tela (sem a janela do sistema, que destoa do tema)
   const handleClear = () => {
     if (!config.glossary.trim()) return;
-    if (!window.confirm('Apagar todas as regras do glossário?')) return;
+    setConfirmingClear(true);
+  };
+  const handleConfirmClear = () => {
+    setConfirmingClear(false);
     onUpdate({ glossary: '' });
     setGlossaryFeedback('Glossário apagado.');
   };
@@ -254,6 +258,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
   const updateStyle = (patch: Partial<SubtitleStyle>) =>
     onUpdate({ subtitleStyle: sanitizeSubtitleStyle({ ...style, ...patch }) });
 
+  const status = useTranslationStatus();
   const info = statusText(status);
   const toneClass =
     info.tone === 'ok'
@@ -573,6 +578,32 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
             <Trash2 className="w-3 h-3" aria-hidden="true" />
             <span>Limpar</span>
           </button>
+          {confirmingClear && (
+            <span
+              role="alertdialog"
+              aria-label="Confirmar limpeza do glossário"
+              data-testid="translation-glossary-clear-confirm"
+              className="inline-flex items-center gap-1.5 text-[11px] text-rose-200"
+            >
+              Apagar todas as regras?
+              <button
+                type="button"
+                onClick={handleConfirmClear}
+                data-testid="translation-glossary-clear-yes"
+                className="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/40 text-rose-100 font-semibold cursor-pointer"
+              >
+                Apagar
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingClear(false)}
+                data-testid="translation-glossary-clear-no"
+                className="px-2 py-0.5 rounded-md bg-zinc-800 border border-white/[0.08] text-zinc-200 cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </span>
+          )}
           <span className="ml-auto text-[11px] text-zinc-500" data-testid="translation-glossary-count">
             {glossaryCount} regra{glossaryCount === 1 ? '' : 's'}{builtinCount > 0 ? ` + ${builtinCount.toLocaleString('pt-BR')} padrão` : ''}
           </span>

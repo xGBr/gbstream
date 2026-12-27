@@ -36,6 +36,34 @@ interface MediaGalleryViewProps {
   onOpenStudio: () => void;
 }
 
+/** Quantos cards a lista mostra por vez: com centenas de arquivos, o resto entra em "Mostrar mais". */
+const PAGE_SIZE = 60;
+
+/**
+ * Miniatura de vídeo carregada só enquanto o card está na tela (ou perto dela): cada <video> abre
+ * um decodificador, e dezenas deles ao mesmo tempo estouram o limite do navegador.
+ */
+const LazyVideoThumb: React.FC<{ src: string }> = ({ src }) => {
+  const holderRef = useRef<HTMLDivElement | null>(null);
+  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    const holder = holderRef.current;
+    if (!holder || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => setNear(entries.some((e) => e.isIntersecting)), {
+      rootMargin: '200px',
+    });
+    observer.observe(holder);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={holderRef} className="w-full h-full">
+      {near && (
+        <video src={src} muted playsInline preload="metadata" className="w-full h-full object-cover" />
+      )}
+    </div>
+  );
+};
+
 const KIND_LABELS: Record<'all' | GalleryItemKind, string> = {
   all: 'Todos',
   replay_clip: 'Clipes Replay',
@@ -77,6 +105,24 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
       return true;
     });
   }, [items, filterKind, searchQuery]);
+
+  const kindCounts = useMemo(() => {
+    const counts: Record<'all' | GalleryItemKind, number> = {
+      all: items.length,
+      screenshot: 0,
+      recording: 0,
+      replay_clip: 0,
+    };
+    for (const item of items) counts[item.kind] += 1;
+    return counts;
+  }, [items]);
+
+  // A lista cresce de PAGE_SIZE em PAGE_SIZE; mudar filtro ou busca volta ao começo
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [filterKind, searchQuery]);
+  const visibleItems = useMemo(() => filteredItems.slice(0, visibleCount), [filteredItems, visibleCount]);
 
   const selectedItem = useMemo(
     () => items.find((i) => i.id === selectedId) ?? filteredItems[0] ?? null,
@@ -190,13 +236,13 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
         return;
       }
 
-      const trimmedUrl = URL.createObjectURL(trimmedBlob);
       const baseNoExt = selectedItem.fileName.replace(/\.[a-z0-9]{2,5}$/i, '');
       const nextName = `${baseNoExt}_trim_${Math.round(trimBounds.startSec)}s-${Math.round(trimBounds.endSec)}s.webm`;
 
       let savedName = nextName;
       let savedDir = selectedItem.outputDir;
       let savedOnDisk = false;
+      let trimmedUrl = '';
       if (canSaveToDisk()) {
         // App instalado: grava na mesma pasta Vídeos\CapiView (ou na pasta personalizada)
         const saved = await saveMediaBlob(nextName, trimmedBlob, selectedItem.outputDir);
@@ -206,6 +252,8 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
           savedOnDisk = true;
         }
       }
+      // Cópia em memória só quando o arquivo não foi para o disco (navegador ou plano B)
+      if (!savedOnDisk) trimmedUrl = URL.createObjectURL(trimmedBlob);
 
       onAddTrimmedClip({
         id: `trim-${Date.now()}`,
@@ -219,7 +267,6 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
         // Salvo no disco: a Galeria usa o arquivo e a cópia em memória é solta
         url: savedOnDisk ? fileToAssetUrl(joinDiskPath(savedDir, savedName)) : trimmedUrl,
       });
-      if (savedOnDisk) URL.revokeObjectURL(trimmedUrl);
 
       if (!savedOnDisk) {
         const a = document.createElement('a');
@@ -320,10 +367,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
         <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filtrar mídia por tipo">
           {(['all', 'replay_clip', 'recording', 'screenshot'] as const).map((kind) => {
             const active = filterKind === kind;
-            const count =
-              kind === 'all'
-                ? items.length
-                : items.filter((i) => i.kind === kind).length;
+            const count = kindCounts[kind];
             return (
               <button
                 key={kind}
@@ -387,7 +431,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Lista de Cards à Esquerda */}
           <div className="lg:col-span-5 flex flex-col gap-2.5 max-h-[620px] overflow-y-auto pr-1">
-            {filteredItems.map((item) => {
+            {visibleItems.map((item) => {
               const isSelected = selectedItem?.id === item.id;
               return (
                 <button
@@ -406,16 +450,12 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                       <img
                         src={item.url}
                         alt={item.fileName}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <video
-                        src={item.url}
-                        muted
-                        playsInline
-                        preload="metadata"
-                        className="w-full h-full object-cover"
-                      />
+                      <LazyVideoThumb src={item.url} />
                     )}
                     <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 text-[9px] font-mono text-zinc-200">
                       {item.kind === 'screenshot'
@@ -446,6 +486,16 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                 </button>
               );
             })}
+            {filteredItems.length > visibleItems.length && (
+              <button
+                type="button"
+                data-testid="gallery-show-more"
+                onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
+                className="w-full rounded-xl bg-[#10151E] border border-white/[0.08] hover:border-white/20 p-3 text-xs text-zinc-300 cursor-pointer"
+              >
+                Mostrar mais ({filteredItems.length - visibleItems.length} restantes)
+              </button>
+            )}
             {filteredItems.length === 0 && (
               <div className="rounded-xl bg-[#10151E] border border-white/[0.08] p-6 text-center text-xs text-zinc-400">
                 Nenhum arquivo corresponde ao filtro atual.

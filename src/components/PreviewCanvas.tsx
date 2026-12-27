@@ -1,5 +1,5 @@
 import { drawTranslationBoxes } from '../utils/translationRenderer';
-import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle, type TranslationBox } from '../utils/gameTranslation';
+import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle } from '../utils/gameTranslation';
 import type { TranslationFrameGrabber } from '../hooks/useGameTranslation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { hasVideoFrameCounter, readSourceFrames } from '../utils/sourceFrames';
@@ -86,10 +86,10 @@ import {
   type SignalInfo,
 } from '../utils/studioLogic';
 import { getInvoke } from '../utils/tauri';
+import { getTranslationBoxes } from '../utils/translationStore';
 
 interface PreviewCanvasProps {
   /** Caixas com a tradução do texto do jogo (espaço lógico 1280x720). */
-  translationBoxes?: TranslationBox[];
   /** Cores, transparência e tamanho da legenda da tradução. */
   translationStyle?: SubtitleStyle;
   /** Recebe a função que captura um recorte da imagem da placa para o OCR. */
@@ -153,7 +153,6 @@ type DeviceOption = CaptureDeviceOption;
 const FULLSCREEN_CURSOR_IDLE_MS = 2500;
 
 export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
-  translationBoxes,
   translationStyle,
   translationGrabberRef,
   captureProfile,
@@ -589,8 +588,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     applyAudioElementSink,
   ]);
 
-  const translationBoxesRef = useRef<TranslationBox[]>([]);
-  translationBoxesRef.current = translationBoxes ?? [];
   const translationStyleRef = useRef<SubtitleStyle>(DEFAULT_SUBTITLE_STYLE);
   translationStyleRef.current = translationStyle ?? DEFAULT_SUBTITLE_STYLE;
 
@@ -1782,7 +1779,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       }
 
       // Tradução do texto do jogo      // Tradução do texto do jogo (OCR + tradução offline)
-      const translationToDraw = translationBoxesRef.current;
+      const translationToDraw = getTranslationBoxes();
       if (translationToDraw.length > 0) {
         drawTranslationBoxes(ctx, translationToDraw, translationStyleRef.current);
       }
@@ -2118,7 +2115,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       return;
     }
     const blob = new Blob(parts, { type: replayMimeRef.current });
-    const url = URL.createObjectURL(blob);
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
@@ -2127,10 +2123,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       1,
       replayRollingChunksRef.current.length || enhancements.instantReplaySec
     );
+    // Endereço em memória só existe no plano B (navegador, ou falha ao gravar no disco)
+    let url: string | null = null;
     const finish = (savedFileName: string, dir: string, message: string, onDisk = false) => {
-      // Arquivo no disco: a Galeria usa o arquivo e a cópia em memória é solta
-      const itemUrl = onDisk ? fileToAssetUrl(joinDiskPath(dir, savedFileName)) : url;
-      if (onDisk) window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      // Arquivo no disco: a Galeria usa o arquivo, sem cópia em memória
+      const itemUrl = onDisk ? fileToAssetUrl(joinDiskPath(dir, savedFileName)) : (url ?? '');
       if (onGalleryItemCaptured) {
         onGalleryItemCaptured({
           id: `replay-${Date.now()}-${Math.round(Math.random() * 1000)}`,
@@ -2143,12 +2140,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           createdAtMs: Date.now(),
           url: itemUrl,
         });
-      } else {
-        window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      } else if (url) {
+        const toRelease = url;
+        window.setTimeout(() => URL.revokeObjectURL(toRelease), 4000);
       }
       showToast(message);
     };
     const downloadInBrowser = () => {
+      url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = fileName;

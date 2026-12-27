@@ -20,6 +20,62 @@ import type { InspectorPanelContext } from './context';
 import { ToggleRow } from './controls';
 import { useAudioMeterLevels } from '../../utils/audioMeterStore';
 
+// Cada leitura do VU (~12 por segundo) redesenha só estes pedaços, não o painel inteiro.
+const HdmiDbReadout: React.FC<{ muted: boolean }> = ({ muted }) => {
+  const levels = useAudioMeterLevels();
+  return (
+    <>
+      {levels.hdmiClipping && !muted ? 'CLIP · ' : ''}
+      {(muted ? -60 : levels.hdmiDb).toFixed(1)} dB
+    </>
+  );
+};
+
+const HdmiVuBar: React.FC<{ muted: boolean }> = ({ muted }) => {
+  const levels = useAudioMeterLevels();
+  return (
+    <div
+      data-testid="vu-meter-hdmi-bar"
+      style={{ width: `${muted ? 0 : levels.hdmiPeakPct}%` }}
+      className={`h-full transition-[width] duration-75 ${
+        levels.hdmiClipping
+          ? 'bg-rose-500'
+          : levels.hdmiPeakPct > 78
+          ? 'bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500'
+          : 'bg-gradient-to-r from-emerald-400 to-cyan-400'
+      }`}
+    />
+  );
+};
+
+const MicDbReadout: React.FC<{ active: boolean }> = ({ active }) => {
+  const levels = useAudioMeterLevels();
+  return (
+    <>
+      {levels.micClipping && active ? 'CLIP · ' : ''}
+      {(active ? levels.micDb : -60).toFixed(1)} dB
+    </>
+  );
+};
+
+const MicVuBar: React.FC<{ active: boolean }> = ({ active }) => {
+  const levels = useAudioMeterLevels();
+  return (
+    <div
+      data-testid="vu-meter-mic-bar"
+      style={{ width: `${active ? levels.micPeakPct : 0}%` }}
+      className={`h-full transition-[width] duration-75 ${
+        levels.micClipping ? 'bg-rose-500' : 'bg-gradient-to-r from-sky-400 to-amber-400'
+      }`}
+    />
+  );
+};
+
+const LimiterReduction: React.FC = () => {
+  const levels = useAudioMeterLevels();
+  return <>{levels.limiterReductionDb > 0.2 ? ` (GR -${levels.limiterReductionDb} dB)` : ''}</>;
+};
+
 export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) => {
   const {
     hdmiGain,
@@ -43,9 +99,6 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
     onResetAudioLimiter,
     audioPlan,
   } = ctx;
-  // Os níveis do VU vêm de fora do estado do App: só este painel redesenha a cada leitura
-  const audioMeterLevels = useAudioMeterLevels();
-
   return (
     <div className="space-y-4" data-testid="inspector-panel-audio">
       {/* Mixer Rápido de Fontes com VU Meters em Tempo Real + Limiter */}
@@ -87,8 +140,7 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
             </span>
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] font-mono tabular-nums text-zinc-400">
-                {audioMeterLevels.hdmiClipping && !hdmiMuted ? 'CLIP · ' : ''}
-                {(hdmiMuted ? -60 : audioMeterLevels.hdmiDb).toFixed(1)} dB
+                <HdmiDbReadout muted={hdmiMuted} />
               </span>
               <button
                 type="button"
@@ -113,17 +165,7 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
 
           {/* VU Meter HDMI */}
           <div className="h-2 rounded bg-zinc-950 border border-white/[0.06] overflow-hidden">
-            <div
-              data-testid="vu-meter-hdmi-bar"
-              style={{ width: `${hdmiMuted ? 0 : audioMeterLevels.hdmiPeakPct}%` }}
-              className={`h-full transition-[width] duration-75 ${
-                audioMeterLevels.hdmiClipping
-                  ? 'bg-rose-500'
-                  : audioMeterLevels.hdmiPeakPct > 78
-                  ? 'bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500'
-                  : 'bg-gradient-to-r from-emerald-400 to-cyan-400'
-              }`}
-            />
+            <HdmiVuBar muted={hdmiMuted} />
           </div>
 
           <div className="flex items-center gap-2">
@@ -170,14 +212,7 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
             </span>
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] font-mono tabular-nums text-zinc-400">
-                {audioMeterLevels.micClipping && micConfig.enabled && !micConfig.muted
-                  ? 'CLIP · '
-                  : ''}
-                {(micConfig.enabled && !micConfig.muted
-                  ? audioMeterLevels.micDb
-                  : -60
-                ).toFixed(1)}{' '}
-                dB
+                <MicDbReadout active={micConfig.enabled && !micConfig.muted} />
               </span>
               <button
                 type="button"
@@ -214,21 +249,7 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
 
           {/* VU Meter Mic */}
           <div className="h-2 rounded bg-zinc-950 border border-white/[0.06] overflow-hidden">
-            <div
-              data-testid="vu-meter-mic-bar"
-              style={{
-                width: `${
-                  micConfig.enabled && !micConfig.muted
-                    ? audioMeterLevels.micPeakPct
-                    : 0
-                }%`,
-              }}
-              className={`h-full transition-[width] duration-75 ${
-                audioMeterLevels.micClipping
-                  ? 'bg-rose-500'
-                  : 'bg-gradient-to-r from-sky-400 to-amber-400'
-              }`}
-            />
+            <MicVuBar active={micConfig.enabled && !micConfig.muted} />
           </div>
 
           <div className="flex items-center gap-2">
@@ -276,9 +297,7 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
                   <span className="text-zinc-400">Limite (Threshold)</span>
                   <span className="font-mono tabular-nums text-amber-300">
                     {audioLimiterConfig.thresholdDb} dB
-                    {audioMeterLevels.limiterReductionDb > 0.2
-                      ? ` (GR -${audioMeterLevels.limiterReductionDb} dB)`
-                      : ''}
+                    <LimiterReduction />
                   </span>
                 </div>
                 <input
