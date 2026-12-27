@@ -28,12 +28,10 @@ import { hasAudioMeterListeners, publishAudioMeterLevels } from '../utils/audioM
 import {
   AlertTriangle,
   Check,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { FullscreenOsdDock } from './FullscreenOsdDock';
 import { StudioPerfOverlay } from './StudioPerfOverlay';
-import { StudioTopBar, type CaptureDeviceOption } from './StudioTopBar';
+import { StudioToolbar, type CaptureDeviceOption } from './StudioToolbar';
 import type {
   AudioHardwareCapabilities,
   AudioLimiterConfig,
@@ -127,8 +125,14 @@ interface PreviewCanvasProps {
   isStudioTabActive?: boolean;
   perfMetrics?: SystemPerformanceMetrics;
   perfOverlayVisible?: boolean;
-  telemetrySidebarOpen?: boolean;
-  onToggleTelemetrySidebar?: () => void;
+  /** Itens na Galeria (selo do botão Galeria da barra de ferramentas). */
+  galleryCount?: number;
+  recordingDurationSec?: number;
+  onOpenGallery?: () => void;
+  /** Abre as Configurações direto nos ajustes avançados de cor. */
+  onOpenColorSettings?: () => void;
+  /** FPS que a placa realmente entrega, medido aqui e mostrado no cabeçalho. */
+  onMeasuredSourceFps?: (fps: number) => void;
   onSignalChange?: (hasSignal: boolean) => void;
   /** Tamanho e FPS reais que a placa entrega (null se não informou). */
   onSignalInfo?: (info: SignalInfo | null) => void;
@@ -188,8 +192,11 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   isStudioTabActive = true,
   perfMetrics,
   perfOverlayVisible = false,
-  telemetrySidebarOpen = false,
-  onToggleTelemetrySidebar,
+  galleryCount = 0,
+  recordingDurationSec = 0,
+  onOpenGallery,
+  onOpenColorSettings,
+  onMeasuredSourceFps,
   onSignalChange,
   onSignalInfo,
   cropConfig,
@@ -239,10 +246,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const recordAudioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
-  const replayRecorderRef = useRef<MediaRecorder | null>(null);
-  const replayInitChunkRef = useRef<Blob | null>(null);
-  const replayRollingChunksRef = useRef<Blob[]>([]);
-  const replayMimeRef = useRef<string>('video/webm');
   const capyLogoImgRef = useRef<HTMLImageElement | null>(null);
   const sourceCountRef = useRef(0);
   const sourceCountLastTimeRef = useRef(-1);
@@ -256,11 +259,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   const [hasSignal, setHasSignal] = useState(false);
   const [measuredSourceFps, setMeasuredSourceFps] = useState(0);
+  const onMeasuredSourceFpsRef = useRef(onMeasuredSourceFps);
+  onMeasuredSourceFpsRef.current = onMeasuredSourceFps;
   const [signalHealth, setSignalHealth] = useState<SignalHealth>('ok');
   useEffect(() => {
     if (!hasSignal) {
       sourceCountRef.current = 0;
       setMeasuredSourceFps(0);
+      onMeasuredSourceFpsRef.current?.(0);
       setSignalHealth('ok');
       return;
     }
@@ -285,6 +291,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       const now = performance.now();
       const fps = Math.round((sourceCountRef.current * 1000) / Math.max(1, now - last));
       setMeasuredSourceFps(fps);
+      onMeasuredSourceFpsRef.current?.(fps);
       sourceCountRef.current = 0;
       last = now;
       // Janela minimizada ou em segundo plano: o navegador segura os quadros e isso não é perda de sinal
@@ -433,7 +440,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     img.onload = () => {
       forceStandbyRedrawRef.current = true;
     };
-    img.src = '/assets/aistudio/image_3f451ef9.png';
+    img.src = '/assets/brand/logo-vertical.png';
     capyLogoImgRef.current = img;
   }, []);
 
@@ -1679,13 +1686,12 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         forceStandbyRedrawRef.current = false;
       } else if (videoRef.current) {
         // Só o preview: sem quadro novo da fonte e sem mudança de interface, redesenhar produz
-        // exatamente a mesma imagem. Gravação, replay, Frame Gen e facecam seguem sem pular.
+        // exatamente a mesma imagem. Gravação, Frame Gen e facecam seguem sem pular.
         const vid = videoRef.current;
         const reading = readSourceFrames(vid, sourceCountLastTimeRef.current);
         if (
           canSkipPreviewDraw({
             isRecording: isRecordingRef.current,
-            replayEnabled: enhancementsRef.current.instantReplayEnabled,
             frameGenEnabled: frameGenConfigRef.current.enabled,
             facecamEnabled: facecamConfigRef.current.enabled,
             hasFrameCounter: hasVideoFrameCounter(vid),
@@ -1768,13 +1774,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         drawStandbyScreen(ctx, w, h, scaleX, scaleY, {
           logo: capyLogoImgRef.current,
           statusText: deviceStatusRef.current,
-          presetLabel:
-            IMAGE_PRESET_OPTIONS.find((p) => p.id === imageConfigRef.current.preset)?.label ??
-            'Personalizado',
-          filterLabel:
-            FILTER_PRESETS.find((p) => p.id === enhancementsRef.current.filterPreset)?.label ??
-            'VANILLA',
-          sharpness: enhancementsRef.current.sharpness,
         });
       }
 
@@ -1971,68 +1970,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     audioCapabilities,
   ]);
 
-  // Buffer circular de Replay Instantâneo
-  useEffect(() => {
-    const stopReplay = () => {
-      if (replayRecorderRef.current && replayRecorderRef.current.state !== 'inactive') {
-        try {
-          replayRecorderRef.current.stream.getVideoTracks().forEach((t) => t.stop());
-          replayRecorderRef.current.stop();
-        } catch {
-          // ignore
-        }
-      }
-      replayRecorderRef.current = null;
-      replayInitChunkRef.current = null;
-      replayRollingChunksRef.current = [];
-    };
-
-    if (!enhancements.instantReplayEnabled) {
-      stopReplay();
-      return;
-    }
-
-    const canvas = canvasRef.current;
-    if (!canvas || typeof MediaRecorder === 'undefined') return;
-
-    stopReplay();
-    try {
-      const videoStream = canvas.captureStream(Math.min(60, effectiveFps));
-      const tracks = [...videoStream.getVideoTracks()];
-      const audioTrack =
-        recordDestStreamRef.current?.getAudioTracks()[0] ??
-        destAudioStreamRef.current?.getAudioTracks()[0];
-      if (audioTrack) tracks.push(audioTrack);
-      const stream = new MediaStream(tracks);
-      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-        ? 'video/webm;codecs=vp9'
-        : 'video/webm';
-      replayMimeRef.current = mime;
-
-      const recorder = new MediaRecorder(stream, { mimeType: mime });
-      const maxChunks = enhancements.instantReplaySec;
-      recorder.ondataavailable = (evt) => {
-        if (evt.data.size <= 0) return;
-        if (!replayInitChunkRef.current) {
-          replayInitChunkRef.current = evt.data;
-          return;
-        }
-        replayRollingChunksRef.current.push(evt.data);
-        if (replayRollingChunksRef.current.length > maxChunks) {
-          replayRollingChunksRef.current.shift();
-        }
-      };
-      recorder.start(1000);
-      replayRecorderRef.current = recorder;
-    } catch {
-      // Silencioso caso o ambiente bloqueie segundo MediaRecorder
-    }
-
-    return () => {
-      stopReplay();
-    };
-  }, [enhancements.instantReplayEnabled, enhancements.instantReplaySec, effectiveFps]);
-
   const handleTakeScreenshot = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -2106,94 +2043,12 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     }
   }, [showToast, onGalleryItemCaptured, recordingConfig.outputDir]);
 
-  const handleSaveInstantReplay = useCallback(() => {
-    const parts: Blob[] = [];
-    if (replayInitChunkRef.current) parts.push(replayInitChunkRef.current);
-    parts.push(...replayRollingChunksRef.current);
-    if (parts.length === 0) {
-      showToast('Buffer do Replay aquecendo — aguarde 2 segundos');
-      return;
-    }
-    const blob = new Blob(parts, { type: replayMimeRef.current });
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-    const fileName = `CapiView_Replay_${enhancements.instantReplaySec}s_${stamp}.webm`;
-    const durationSec = Math.max(
-      1,
-      replayRollingChunksRef.current.length || enhancements.instantReplaySec
-    );
-    // Endereço em memória só existe no plano B (navegador, ou falha ao gravar no disco)
-    let url: string | null = null;
-    const finish = (savedFileName: string, dir: string, message: string, onDisk = false) => {
-      // Arquivo no disco: a Galeria usa o arquivo, sem cópia em memória
-      const itemUrl = onDisk ? fileToAssetUrl(joinDiskPath(dir, savedFileName)) : (url ?? '');
-      if (onGalleryItemCaptured) {
-        onGalleryItemCaptured({
-          id: `replay-${Date.now()}-${Math.round(Math.random() * 1000)}`,
-          kind: 'replay_clip',
-          fileName: savedFileName,
-          outputDir: dir,
-          mimeType: replayMimeRef.current,
-          sizeMb: Number((blob.size / (1024 * 1024)).toFixed(2)),
-          durationSec,
-          createdAtMs: Date.now(),
-          url: itemUrl,
-        });
-      } else if (url) {
-        const toRelease = url;
-        window.setTimeout(() => URL.revokeObjectURL(toRelease), 4000);
-      }
-      showToast(message);
-    };
-    const downloadInBrowser = () => {
-      url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      finish(
-        fileName,
-        recordingConfig.outputDir,
-        `Clipe de ${enhancements.instantReplaySec}s salvo na Galeria`
-      );
-    };
-
-    if (!canSaveToDisk()) {
-      downloadInBrowser();
-      return;
-    }
-    // App instalado: grava em Vídeos\CapiView (a mesma pasta das gravações)
-    saveMediaBlob(fileName, blob, recordingConfig.outputDir)
-      .then((saved) => {
-        if (!saved) {
-          downloadInBrowser();
-          return;
-        }
-        finish(
-          saved.fileName,
-          saved.dir,
-          `Clipe de ${enhancements.instantReplaySec}s salvo em ${describeSavedFolder(saved.dir)}`,
-          true
-        );
-      })
-      .catch(() => showToast('Não foi possível salvar o clipe na pasta de vídeos'));
-  }, [
-    enhancements.instantReplaySec,
-    showToast,
-    onGalleryItemCaptured,
-    recordingConfig.outputDir,
-  ]);
-
   // Expõe ações rápidas para Atalhos Globais de Teclado (Hotkeys)
   useEffect(() => {
     if (!studioActionsRef) return;
     studioActionsRef.current = {
       toggleCaptureConnection,
       takeScreenshot: handleTakeScreenshot,
-      saveReplayClip: handleSaveInstantReplay,
       forceReconnect: () => {
         void forceReconnectCapture();
       },
@@ -2206,10 +2061,25 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     studioActionsRef,
     toggleCaptureConnection,
     handleTakeScreenshot,
-    handleSaveInstantReplay,
     forceReconnectCapture,
     toggleFullscreen,
   ]);
+
+  /** Escolher um filtro de imagem (menu Filtros da barra e menu da Tela Cheia). */
+  const selectFilterPreset = useCallback(
+    (presetId: FilterPresetId) => {
+      if (onApplyFilterPreset) {
+        onApplyFilterPreset(presetId);
+        return;
+      }
+      onUpdateEnhancements({ filterPreset: presetId });
+      const meta = FILTER_PRESETS.find((p) => p.id === presetId);
+      if (meta) {
+        showToast(`Predefinição ativa: ${meta.label}`);
+      }
+    },
+    [onApplyFilterPreset, onUpdateEnhancements, showToast]
+  );
 
   const handleCopyDiagnostics = useCallback(async () => {
     let appVersion: string | null = null;
@@ -2290,40 +2160,42 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         </defs>
       </svg>
 
-      <StudioTopBar
+      <StudioToolbar
         applyImagePreset={applyImagePreset}
-        canvasDims={canvasDims}
         devices={devices}
-        effectiveFps={effectiveFps}
-        enhancements={enhancements}
         fitMode={fitMode}
         forceReconnectCapture={forceReconnectCapture}
         frameGenConfig={frameGenConfig}
         frameGenPlan={frameGenPlan}
-        handleSaveInstantReplay={handleSaveInstantReplay}
+        galleryCount={galleryCount}
         handleTakeScreenshot={handleTakeScreenshot}
         hasSignal={hasSignal}
-        hdrEnabled={hdrEnabled}
-        hdrSupport={hdrSupport}
+        hdmiGain={hdmiGain}
+        hdmiMuted={hdmiMuted}
         hotkeyBindings={hotkeyBindings}
         imageConfig={imageConfig}
+        activeFilterPreset={enhancements.filterPreset}
+        isRecording={isRecording}
         isReconnecting={isReconnecting}
         lastFileName={lastFileName}
-        measuredSourceFps={measuredSourceFps}
         onChangeFitMode={onChangeFitMode}
-        onToggleTelemetrySidebar={onToggleTelemetrySidebar}
-        onUpdateEnhancements={onUpdateEnhancements}
+        onChangeHdmiGain={onChangeHdmiGain}
+        onCopyDiagnostics={handleCopyDiagnostics}
+        onOpenColorSettings={() => onOpenColorSettings?.()}
+        onOpenGallery={() => onOpenGallery?.()}
+        onSelectFilterPreset={selectFilterPreset}
+        onToggleHdmiMute={onToggleHdmiMute}
+        onToggleRecording={onToggleRecording}
         recordedUrl={recordedUrl}
         recordingConfig={recordingConfig}
+        recordingDurationSec={recordingDurationSec}
         scanCaptureDevices={scanCaptureDevices}
         selectedDeviceId={selectedDeviceId}
         setSelectedDeviceId={setSelectedDeviceId}
-        signalInfo={signalInfo}
+        showMeter={isStudioTabActive}
         startPhysicalCapture={startPhysicalCapture}
-        telemetrySidebarOpen={telemetrySidebarOpen}
         toggleCaptureConnection={toggleCaptureConnection}
         toggleFullscreen={toggleFullscreen}
-        onCopyDiagnostics={handleCopyDiagnostics}
       />
       {/* Vídeo mudo dentro da viewport (opacidade mínima 0.01 evita pausa/throttling do decodificador no Chromium) */}
       <video
@@ -2425,7 +2297,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           />
         )}
 
-        {/* Toast discreto de ação (Screenshot / Clipe Replay) */}
+        {/* Toast discreto de ação (Screenshot) */}
         {stageToast && (
           <div
             role="status"
@@ -2437,7 +2309,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           </div>
         )}
 
-        {perfOverlayVisible && perfMetrics && (
+        {perfOverlayVisible && perfMetrics && (hasSignal || isRecording) && (
           <StudioPerfOverlay
             perfMetrics={perfMetrics}
             effectiveFps={effectiveFps}
@@ -2449,50 +2321,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             frameGenOutputFps={frameGenPlan.outputFps}
             measuredSourceFps={measuredSourceFps}
           />
-        )}
-
-        {/* Controle discreto de volume no canto inferior direito (modo janela) */}
-        {!isFullscreen && (
-          <div
-            data-testid="fullscreen-volume-control"
-            onClick={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-            className="group absolute bottom-4 right-4 z-20 flex items-center gap-0 hover:gap-2.5 focus-within:gap-2.5 px-2.5 py-2 rounded-lg bg-zinc-950/65 hover:bg-zinc-950/90 focus-within:bg-zinc-950/90 backdrop-blur-md border border-white/10 opacity-60 hover:opacity-100 focus-within:opacity-100 transition-all duration-200"
-          >
-            <button
-              type="button"
-              onClick={onToggleHdmiMute}
-              aria-label={hdmiMuted ? 'Ativar som da captura' : 'Silenciar som da captura'}
-              title="Volume da captura (passe o mouse para ajustar)"
-              className={`p-0.5 rounded transition-colors cursor-pointer ${
-                hdmiMuted ? 'text-rose-400' : 'text-zinc-200 hover:text-white'
-              }`}
-            >
-              {hdmiMuted || hdmiGain === 0 ? (
-                <VolumeX className="w-4 h-4" aria-hidden="true" />
-              ) : (
-                <Volume2 className="w-4 h-4" aria-hidden="true" />
-              )}
-            </button>
-            <div className="w-0 overflow-hidden opacity-0 group-hover:w-32 group-hover:opacity-100 group-focus-within:w-32 group-focus-within:opacity-100 transition-all duration-200 flex items-center gap-2 shrink-0">
-              <input
-                type="range"
-                aria-label="Volume rápido da captura"
-                min={0}
-                max={100}
-                value={hdmiMuted ? 0 : hdmiGain}
-                onChange={(e) => {
-                  const next = Number(e.target.value);
-                  if (hdmiMuted && next > 0) onToggleHdmiMute();
-                  onChangeHdmiGain(next);
-                }}
-                className="w-24 accent-sky-400 cursor-pointer"
-              />
-              <span className="text-[11px] font-mono tabular-nums text-zinc-300 w-7 text-right">
-                {hdmiMuted ? '0%' : `${hdmiGain}%`}
-              </span>
-            </div>
-          </div>
         )}
 
         {/* Barra flutuante estilo player + menu de Predefinições em Tela Cheia */}
@@ -2534,17 +2362,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             consoleProfiles={consoleProfiles}
             activeConsoleProfileId={activeConsoleProfileId}
             hotkeyBindings={hotkeyBindings}
-            onSelectFilterPreset={(presetId) => {
-              if (onApplyFilterPreset) {
-                onApplyFilterPreset(presetId);
-              } else {
-                onUpdateEnhancements({ filterPreset: presetId });
-                const meta = FILTER_PRESETS.find((p) => p.id === presetId);
-                if (meta) {
-                  showToast(`Predefinição ativa: ${meta.label}`);
-                }
-              }
-            }}
+            onSelectFilterPreset={selectFilterPreset}
             onSelectConsoleProfile={(profileId) => {
               onApplyConsoleProfile?.(profileId);
             }}
@@ -2557,7 +2375,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               void forceReconnectCapture();
             }}
             onTakeScreenshot={handleTakeScreenshot}
-            onSaveReplayClip={handleSaveInstantReplay}
             onToggleRecording={onToggleRecording}
             onChangeFitMode={onChangeFitMode}
             onToggleHdmiMute={onToggleHdmiMute}

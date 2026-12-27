@@ -52,7 +52,6 @@ function makeSampleSnapshot(): Required<CapiViewSettingsSnapshot> {
       cropConfig: { ...DEFAULT_VIDEO_CROP_CONFIG, leftPercent: 2 },
       facecamConfig: { ...DEFAULT_FACECAM_CONFIG, enabled: true, corner: 'top-left' },
       hotkeyBindings: { ...DEFAULT_HOTKEY_BINDINGS, toggleRecording: 'F10' },
-      telemetrySidebarOpen: false,
       perfOverlayVisible: true,
       translationConfig: {
         ...DEFAULT_TRANSLATION_CONFIG,

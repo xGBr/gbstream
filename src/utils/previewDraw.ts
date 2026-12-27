@@ -7,7 +7,6 @@
  */
 export interface PreviewDrawState {
   isRecording: boolean;
-  replayEnabled: boolean;
   frameGenEnabled: boolean;
   facecamEnabled: boolean;
   /** O navegador informa quadros novos da fonte (requestVideoFrameCallback). */
@@ -22,7 +21,7 @@ export interface PreviewDrawState {
 export const PREVIEW_MAX_STALE_MS = 250;
 
 export function canSkipPreviewDraw(state: PreviewDrawState): boolean {
-  if (state.isRecording || state.replayEnabled) return false;
+  if (state.isRecording) return false;
   if (state.frameGenEnabled || state.facecamEnabled) return false;
   if (!state.hasFrameCounter) return false;
   if (state.newSourceFrames > 0 || state.dirty) return false;

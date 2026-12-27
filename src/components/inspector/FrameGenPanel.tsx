@@ -28,7 +28,7 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
   return (
     <div className="space-y-4" data-testid="inspector-panel-framegen">
       {/* Cartão Mestre do Frame Gen */}
-      <div className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 flex items-center justify-between gap-2.5">
+      <div className="rounded-xl bg-[#0f1625] border border-white/[0.08] p-3 flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <div
             className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
@@ -80,7 +80,7 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
           onChange={(e) =>
             onUpdateFrameGen({ method: e.target.value as FrameGenMethod })
           }
-          className="w-full bg-[#090C11] border border-white/[0.1] rounded-lg px-2.5 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+          className="w-full bg-[#0c1220] border border-white/[0.1] rounded-lg px-2.5 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
         >
           <option value="temporal_blend">
             Mistura simples (leve)
@@ -94,7 +94,7 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
         </select>
 
         {frameGenConfig.method !== 'temporal_blend' && (
-          <div className="rounded-lg bg-[#090C11] border border-white/[0.08] px-2.5 py-2 text-[11px] text-zinc-400 leading-relaxed">
+          <div className="rounded-lg bg-[#0c1220] border border-white/[0.08] px-2.5 py-2 text-[11px] text-zinc-400 leading-relaxed">
             {frameGenConfig.method === 'optical_flow_gpu'
               ? 'Usa WebGL2 na GPU; se não estiver disponível, cai automaticamente na mistura simples.'
               : 'Neste modo o CapiView não gera quadros. Dica: deixe o CapiView em janela sem borda ou Tela Cheia e aplique o LSFG do Lossless Scaling diretamente sobre a janela de captura.'}
@@ -113,7 +113,7 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
               Entrada {sourceFps} fps → Alvo {frameGenPlan.outputFps} fps
             </div>
           </div>
-          <div className="inline-flex items-center rounded-lg bg-[#090C11] p-0.5 border border-white/[0.08]">
+          <div className="inline-flex items-center rounded-lg bg-[#0c1220] p-0.5 border border-white/[0.08]">
             {([2, 3, 4] as FrameGenMultiplier[]).map((mult) => {
               const selected = frameGenConfig.multiplier === mult;
               return (
@@ -185,7 +185,7 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
       </div>
 
       {/* Sub-bloco Estimativa de Movimento */}
-      <div className="rounded-xl bg-[#0D1016] border border-white/[0.08] p-3 space-y-2.5">
+      <div className="rounded-xl bg-[#0f1625] border border-white/[0.08] p-3 space-y-2.5">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-semibold text-zinc-200">
             Estimativa de Movimento
@@ -201,7 +201,7 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
           <span className="text-[11px] text-zinc-400">
             Qualidade da interpolação
           </span>
-          <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#080A0E] p-1 border border-white/[0.06]">
+          <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#0b111c] p-1 border border-white/[0.06]">
             {(
               [
                 { id: 'low', label: 'Baixa' },
@@ -217,7 +217,7 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
                 }
                 className={`py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                   frameGenConfig.motionQuality === opt.id
-                    ? 'bg-[#1D222D] text-zinc-50 border border-white/[0.1]'
+                    ? 'bg-[#243049] text-zinc-50 border border-white/[0.1]'
                     : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
@@ -237,7 +237,7 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
           type="button"
           data-testid="reset-framegen-btn"
           onClick={onResetFrameGen}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0B0D10] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white hover:border-white/20 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0c1220] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white hover:border-white/20 transition-colors cursor-pointer"
         >
           <RotateCcw className="w-3 h-3" aria-hidden="true" />
           <span>Redefinir Frame Gen</span>

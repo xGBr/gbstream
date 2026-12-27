@@ -74,13 +74,13 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
           <span>Exibição &amp; Enquadramento</span>
         </div>
 
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#0B0D10] p-1 border border-white/[0.08]">
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#0c1220] p-1 border border-white/[0.08]">
           <button
             type="button"
             onClick={() => onChangeFitMode('contain')}
             className={`py-1.5 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
               fitMode === 'contain'
-                ? 'bg-[#1D222D] text-zinc-50 border border-white/[0.1]'
+                ? 'bg-[#243049] text-zinc-50 border border-white/[0.1]'
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
@@ -91,7 +91,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
             onClick={() => onChangeFitMode('cover')}
             className={`py-1.5 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
               fitMode === 'cover'
-                ? 'bg-[#1D222D] text-zinc-50 border border-white/[0.1]'
+                ? 'bg-[#243049] text-zinc-50 border border-white/[0.1]'
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
@@ -147,7 +147,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
       {/* Facecam Picture-in-Picture */}
       <div
         data-testid="facecam-pip-section"
-        className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5"
+        className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-2.5"
       >
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
@@ -158,7 +158,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
             type="button"
             data-testid="reset-facecam-btn"
             onClick={onResetFacecam}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0c1220] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
           >
             <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
             <span>Redefinir</span>
@@ -183,7 +183,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                 aria-label="Selecionar webcam da Facecam"
                 value={facecamConfig.deviceId}
                 onChange={(e) => onUpdateFacecam({ deviceId: e.target.value })}
-                className="w-full bg-[#090C11] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-zinc-100 cursor-pointer"
+                className="w-full bg-[#0c1220] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-zinc-100 cursor-pointer"
               >
                 <option value="">Webcam Padrão do Sistema</option>
                 {videoDevices.map((dev) => (
@@ -212,7 +212,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                     className={`py-1 rounded text-[10px] font-medium border cursor-pointer ${
                       facecamConfig.corner === pos.id
                         ? 'bg-amber-500/15 border-amber-400/50 text-amber-200'
-                        : 'bg-[#090C11] border-white/[0.06] text-zinc-400 hover:text-zinc-200'
+                        : 'bg-[#0c1220] border-white/[0.06] text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     {pos.label}
@@ -277,7 +277,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
               </label>
 
               <div className="flex items-center gap-1">
-                {['#F59E0B', '#06B6D4', '#22C55E', '#F4F4F5'].map((hex) => (
+                {['#ff9d24', '#12cfe0', '#22C55E', '#F4F4F5'].map((hex) => (
                   <button
                     key={hex}
                     type="button"
@@ -308,7 +308,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
       {/* Atalhos Globais de Teclado (Hotkeys) */}
       <div
         data-testid="hotkeys-section"
-        className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5"
+        className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-2.5"
       >
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
@@ -324,7 +324,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                 setHotkeyNotice(null);
                 onResetHotkeys();
               }}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0c1220] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
             >
               <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
               <span>Redefinir</span>
@@ -353,7 +353,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                   className={`px-2 py-0.5 rounded font-mono text-[10px] border transition-colors shrink-0 cursor-pointer ${
                     isListening
                       ? 'bg-amber-500/20 border-amber-400 text-amber-200 animate-pulse'
-                      : 'bg-[#090C11] border-white/[0.1] text-zinc-200 hover:border-cyan-400/50'
+                      : 'bg-[#0c1220] border-white/[0.1] text-zinc-200 hover:border-cyan-400/50'
                   }`}
                 >
                   {isListening ? 'Pressione...' : hotkeyBindings[item.id]}
@@ -374,7 +374,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
             type="button"
             data-testid="sidebar-open-shortcuts-modal-btn"
             onClick={onOpenShortcutsModal}
-            className="w-full py-1.5 px-2.5 rounded-lg bg-[#090C11] hover:bg-[#111827] border border-white/[0.1] hover:border-amber-400/40 text-[11px] font-medium text-amber-200 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full py-1.5 px-2.5 rounded-lg bg-[#0c1220] hover:bg-[#111827] border border-white/[0.1] hover:border-amber-400/40 text-[11px] font-medium text-amber-200 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Ver todos ({HOTKEY_ACTION_LABELS.length}) & Perfis de Mercado</span>
@@ -424,7 +424,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
         <section
           aria-label="Uso de CPU"
           data-testid="telemetry-cpu-card"
-          className="rounded-lg bg-[#0B0D10] border border-white/[0.06] p-2.5 flex flex-col gap-1.5"
+          className="rounded-lg bg-[#0c1220] border border-white/[0.06] p-2.5 flex flex-col gap-1.5"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200">
@@ -477,7 +477,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
         <section
           aria-label="Uso de Memória"
           data-testid="telemetry-ram-card"
-          className="rounded-lg bg-[#0B0D10] border border-white/[0.06] p-2.5 flex flex-col gap-1.5"
+          className="rounded-lg bg-[#0c1220] border border-white/[0.06] p-2.5 flex flex-col gap-1.5"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200">
@@ -519,7 +519,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
         {/* Renderização */}
         <section
           aria-label="Estabilidade da Captura"
-          className="rounded-lg bg-[#0B0D10] border border-white/[0.06] p-2.5 flex flex-col gap-1.5"
+          className="rounded-lg bg-[#0c1220] border border-white/[0.06] p-2.5 flex flex-col gap-1.5"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200">

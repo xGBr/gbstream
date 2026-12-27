@@ -3,7 +3,6 @@ import {
   Camera,
   Check,
   Circle,
-  History,
   Layers,
   List,
   Minimize2,
@@ -49,7 +48,6 @@ interface FullscreenOsdDockProps {
   onToggleCaptureConnection: () => void;
   onForceReconnect: () => void;
   onTakeScreenshot: () => void;
-  onSaveReplayClip: () => void;
   onToggleRecording: () => void;
   onChangeFitMode: (mode: VideoFitMode) => void;
   onToggleHdmiMute: () => void;
@@ -83,7 +81,6 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
   onToggleCaptureConnection,
   onForceReconnect,
   onTakeScreenshot,
-  onSaveReplayClip,
   onToggleRecording,
   onChangeFitMode,
   onToggleHdmiMute,
@@ -252,18 +249,12 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
           <div className="relative w-10 h-10 shrink-0">
             {/* Ícone inteiro, sem recorte: já tem o próprio fundo e cantos arredondados */}
             <img
-              src="/assets/capiview-icon.svg"
+              src="/assets/brand/capiview-app-icon.png"
               alt="CapiView"
               width={40}
               height={40}
               data-testid="osd-app-icon"
               className="w-full h-full object-contain"
-            />
-            <span
-              aria-hidden="true"
-              className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#181922] ${
-                hasSignal ? 'bg-emerald-400' : 'bg-zinc-500'
-              }`}
             />
           </div>
 
@@ -274,8 +265,12 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
             >
               {deviceLabel}
             </div>
-            <div className="text-[11px] font-mono tabular-nums text-zinc-400 leading-tight mt-0.5 truncate">
-              {resolutionText}
+            <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-zinc-400 leading-tight mt-0.5 truncate">
+              <span
+                aria-hidden="true"
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${hasSignal ? 'bg-emerald-400' : 'bg-zinc-500'}`}
+              />
+              <span className="truncate">{resolutionText}</span>
             </div>
           </div>
 
@@ -323,17 +318,6 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
               className="p-1.5 rounded-md text-zinc-300 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
             >
               <Layers className="w-4 h-4" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              data-testid="fullscreen-replay-btn"
-              onClick={onSaveReplayClip}
-              aria-label="Salvar Clipe de Replay"
-              title={`Salvar Clipe do Replay Instantâneo (${hotkeyBindings.saveReplayClip})`}
-              className="p-1.5 rounded-md text-zinc-300 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
-            >
-              <History className="w-4 h-4" aria-hidden="true" />
             </button>
 
             {/* Botão circular branco central (Conectar / Pausar captura) */}

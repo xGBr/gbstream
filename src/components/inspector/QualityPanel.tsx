@@ -47,7 +47,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
       {/* Perfis por Console / Jogo (Auto-Switch 1 clique) */}
       <div
         data-testid="console-profiles-section"
-        className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5"
+        className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-2.5"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
@@ -63,7 +63,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
             type="button"
             data-testid="reset-console-profiles-btn"
             onClick={onResetConsoleProfiles}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0c1220] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
           >
             <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
             <span>Redefinir</span>
@@ -79,7 +79,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                 className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 transition-colors ${
                   active
                     ? 'bg-amber-500/12 border-amber-400/50 text-amber-100'
-                    : 'bg-[#090C11] border-white/[0.06] text-zinc-300 hover:border-white/20'
+                    : 'bg-[#0c1220] border-white/[0.06] text-zinc-300 hover:border-white/20'
                 }`}
               >
                 <button
@@ -124,7 +124,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
             value={newProfileName}
             onChange={(e) => setNewProfileName(e.target.value)}
             placeholder="Novo perfil (ex: PS5, Zelda)..."
-            className="flex-1 min-w-0 bg-[#090C11] border border-white/[0.08] rounded-md px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
+            className="flex-1 min-w-0 bg-[#0c1220] border border-white/[0.08] rounded-md px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
           />
           <button
             type="submit"
@@ -152,7 +152,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
           type="button"
           data-testid="reset-quality-btn"
           onClick={onResetQuality}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#090C11] border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#0c1220] border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white transition-colors cursor-pointer"
         >
           <RotateCcw className="w-3 h-3" aria-hidden="true" />
           <span>Redefinir</span>
@@ -162,7 +162,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
       {/* Predefinições de filtros de imagem e nitidez */}
       <div
         data-testid="sidebar-filter-presets-section"
-        className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5"
+        className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-2.5"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
@@ -192,7 +192,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                 className={`w-full px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
                   active
                     ? 'bg-teal-500/12 border-teal-400/45 text-zinc-50'
-                    : 'bg-[#090C11] border-white/[0.06] text-zinc-300 hover:border-white/20 hover:text-white'
+                    : 'bg-[#0c1220] border-white/[0.06] text-zinc-300 hover:border-white/20 hover:text-white'
                 }`}
               >
                 <span className="text-xs font-medium truncate">{preset.label}</span>
@@ -231,7 +231,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                 : 'Off'}
             </span>
           </div>
-          <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#080A0E] p-1 border border-white/[0.06]">
+          <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#0b111c] p-1 border border-white/[0.06]">
             {(
               [
                 { id: 'off', label: 'Off' },
@@ -281,7 +281,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
       </div>
 
       {/* Nitidez em tempo real */}
-      <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2">
+      <div className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-2">
         <div className="flex items-center justify-between text-xs">
           <span className="font-medium text-zinc-200">
             Nitidez em Tempo Real (Sharpening)
@@ -323,7 +323,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
       />
 
       {/* Parâmetros de sinal da captura */}
-      <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-3">
+      <div className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-3">
         <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
           Perfil do Sinal USB/HDMI
         </div>
@@ -338,7 +338,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                 resolution: e.target.value as CaptureProfile['resolution'],
               })
             }
-            className="w-full bg-[#090C11] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+            className="w-full bg-[#0c1220] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
           >
             <option value="native">
               {signalInfo
@@ -364,7 +364,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                   fps: v === 'auto' ? 'auto' : (Number(v) as 30 | 60 | 120 | 144),
                 });
               }}
-              className="w-full bg-[#090C11] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+              className="w-full bg-[#0c1220] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
             >
               <option value="auto">
                 {signalInfo ? `Auto — taxa do sinal (${signalInfo.fps} fps)` : 'Auto — taxa do sinal da placa'}
@@ -386,7 +386,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                   pixelFormat: e.target.value as CapturePixelFormat,
                 })
               }
-              className="w-full bg-[#090C11] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+              className="w-full bg-[#0c1220] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
             >
               <option value="NV12">NV12 (4:2:0)</option>
               <option value="YUY2">YUY2 (4:2:2)</option>
@@ -396,48 +396,10 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
         </div>
       </div>
 
-      {/* Buffer de Replay Instantâneo */}
-      <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5">
-        <ToggleRow
-          title="Replay Instantâneo (Buffer Circular)"
-          description="Mantém os últimos segundos da gameplay em memória para salvar clipes rápidos sem gravar tudo."
-          checked={enhancements.instantReplayEnabled}
-          onChange={() =>
-            onUpdateEnhancements({
-              instantReplayEnabled: !enhancements.instantReplayEnabled,
-            })
-          }
-        />
-
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <span className="text-[11px] text-zinc-400">
-            Duração do clipe
-          </span>
-          <div className="inline-flex rounded-lg bg-[#080A0E] p-0.5 border border-white/[0.06]">
-            {([15, 30, 60] as const).map((sec) => (
-              <button
-                key={sec}
-                type="button"
-                onClick={() =>
-                  onUpdateEnhancements({ instantReplaySec: sec })
-                }
-                className={`px-2 py-1 rounded text-[11px] font-mono cursor-pointer transition-colors ${
-                  enhancements.instantReplaySec === sec
-                    ? 'bg-sky-400 text-slate-950 font-semibold'
-                    : 'text-zinc-400 hover:text-zinc-100'
-                }`}
-              >
-                {sec}s
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
       {/* Recorte Fino (Crop / Overscan) */}
       <div
         data-testid="video-crop-section"
-        className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5"
+        className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-2.5"
       >
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
@@ -448,7 +410,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
             type="button"
             data-testid="reset-crop-btn"
             onClick={onResetCropConfig}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0c1220] border border-white/[0.08] text-[10px] text-zinc-400 hover:text-white cursor-pointer"
           >
             <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
             <span>Zerar</span>
@@ -466,7 +428,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                 rightPercent: 0,
               })
             }
-            className="py-1 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white hover:border-cyan-400/40 cursor-pointer"
+            className="py-1 rounded bg-[#0c1220] border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white hover:border-cyan-400/40 cursor-pointer"
           >
             Sem Recorte
           </button>
@@ -481,7 +443,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                 rightPercent: 2,
               })
             }
-            className="py-1 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white hover:border-cyan-400/40 cursor-pointer"
+            className="py-1 rounded bg-[#0c1220] border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white hover:border-cyan-400/40 cursor-pointer"
           >
             Overscan 2%
           </button>
@@ -496,7 +458,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                 rightPercent: 12,
               })
             }
-            className="py-1 rounded bg-[#090C11] border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white hover:border-cyan-400/40 cursor-pointer"
+            className="py-1 rounded bg-[#0c1220] border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white hover:border-cyan-400/40 cursor-pointer"
           >
             Retrô 4:3
           </button>

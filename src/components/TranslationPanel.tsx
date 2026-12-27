@@ -25,14 +25,14 @@ const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 
 const TEXT_COLOR_PRESETS: Array<{ label: string; value: string }> = [
   { label: 'Branco', value: '#F8FAFC' },
-  { label: 'Amarelo', value: '#FDE047' },
+  { label: 'Amarelo', value: '#f4d52d' },
   { label: 'Ciano', value: '#67E8F9' },
   { label: 'Verde', value: '#86EFAC' },
-  { label: 'Preto', value: '#0B0F17' },
+  { label: 'Preto', value: '#111827' },
 ];
 
 const BACKGROUND_COLOR_PRESETS: Array<{ label: string; value: string }> = [
-  { label: 'Azul-escuro', value: '#0B0F17' },
+  { label: 'Azul-escuro', value: '#111827' },
   { label: 'Preto', value: '#000000' },
   { label: 'Cinza', value: '#3F3F46' },
   { label: 'Roxo', value: '#2E1065' },
@@ -269,7 +269,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
 
   return (
     <div className="space-y-4" data-testid="inspector-panel-translate">
-      <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-3">
+      <div className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-3">
         <div className="flex items-center gap-1.5">
           <Languages className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
           <h2 className="text-xs font-semibold text-zinc-100">Tradução de jogos (beta)</h2>
@@ -307,14 +307,14 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
         )}
       </div>
 
-      <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-3">
+      <div className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-3">
         <label className="block space-y-1">
           <span className="text-xs font-medium text-zinc-100">Onde ler o texto</span>
           <select
             data-testid="translation-region"
             value={config.region}
             onChange={(e) => onUpdate({ region: e.target.value as TranslationRegionPreset })}
-            className="w-full rounded-lg bg-[#090C11] border border-white/[0.1] px-2 py-1.5 text-xs text-zinc-100"
+            className="w-full rounded-lg bg-[#0c1220] border border-white/[0.1] px-2 py-1.5 text-xs text-zinc-100"
           >
             {REGION_OPTIONS.map((opt) => (
               <option key={opt.id} value={opt.id}>
@@ -333,7 +333,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
             data-testid="translation-interval"
             value={config.intervalMs}
             onChange={(e) => onUpdate({ intervalMs: Number(e.target.value) })}
-            className="w-full rounded-lg bg-[#090C11] border border-white/[0.1] px-2 py-1.5 text-xs text-zinc-100"
+            className="w-full rounded-lg bg-[#0c1220] border border-white/[0.1] px-2 py-1.5 text-xs text-zinc-100"
           >
             {INTERVAL_OPTIONS.map((opt) => (
               <option key={opt.ms} value={opt.ms}>
@@ -348,7 +348,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
         </p>
       </div>
 
-      <div className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-2.5">
+      <div className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs font-medium text-zinc-100">Aparência da legenda</h3>
           <button
@@ -457,7 +457,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
         </div>
       </div>
 
-      <div className="relative rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-1.5">
+      <div className="relative rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-1.5">
         <div className="flex items-center gap-1.5">
           <label htmlFor="translation-glossary" className="text-xs font-medium text-zinc-100">
             Glossário do jogo
@@ -621,7 +621,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
           rows={6}
           spellCheck={false}
           placeholder={'Super Mushroom = Super Cogumelo;\nStart Game = Iniciar jogo;'}
-          className="w-full rounded-lg bg-[#090C11] border border-white/[0.1] px-2 py-1.5 text-xs text-zinc-100 font-mono"
+          className="w-full rounded-lg bg-[#0c1220] border border-white/[0.1] px-2 py-1.5 text-xs text-zinc-100 font-mono"
         />
       </div>
 

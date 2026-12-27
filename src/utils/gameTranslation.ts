@@ -32,7 +32,7 @@ export interface SubtitleStyle {
 
 export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = {
   textColor: '#F8FAFC',
-  backgroundColor: '#0B0F17',
+  backgroundColor: '#111827',
   backgroundOpacity: 96,
   fontScale: 100,
   border: true,

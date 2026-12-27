@@ -125,7 +125,7 @@ const Card: React.FC<{ title: string; icon: React.ReactNode; actions?: React.Rea
   actions,
   children,
 }) => (
-  <section aria-label={title} className="rounded-xl bg-[#10151E] border border-white/[0.08] p-5 flex flex-col gap-4">
+  <section aria-label={title} className="rounded-xl bg-[#151d2c] border border-white/[0.08] p-5 flex flex-col gap-4">
     <div className="flex items-center justify-between gap-2">
       <div className="flex items-center gap-2">
         {icon}
@@ -433,7 +433,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
         </div>
       </Card>
 
-      <details className="group rounded-xl bg-[#10151E] border border-white/[0.08]" data-testid="audio-advanced">
+      <details className="group rounded-xl bg-[#151d2c] border border-white/[0.08]" data-testid="audio-advanced">
         <summary className="cursor-pointer select-none px-5 py-3.5 text-sm font-semibold text-zinc-200 list-none flex items-center justify-between">
           <span>Avançado</span>
           <span className="text-[11px] font-normal text-zinc-500 group-open:hidden">sincronia, latência e qualidade da gravação</span>

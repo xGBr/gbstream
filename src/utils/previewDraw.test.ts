@@ -4,7 +4,6 @@ import { canSkipPreviewDraw, type PreviewDrawState } from './previewDraw.ts';
 
 const idle: PreviewDrawState = {
   isRecording: false,
-  replayEnabled: false,
   frameGenEnabled: false,
   facecamEnabled: false,
   hasFrameCounter: true,
@@ -23,9 +22,8 @@ test('não pula com quadro novo, interface alterada ou imagem velha', () => {
   assert.equal(canSkipPreviewDraw({ ...idle, msSinceLastDraw: 250 }), false);
 });
 
-test('nunca pula gravando, com replay, Frame Gen ou facecam', () => {
+test('nunca pula gravando, com Frame Gen ou facecam', () => {
   assert.equal(canSkipPreviewDraw({ ...idle, isRecording: true }), false);
-  assert.equal(canSkipPreviewDraw({ ...idle, replayEnabled: true }), false);
   assert.equal(canSkipPreviewDraw({ ...idle, frameGenEnabled: true }), false);
   assert.equal(canSkipPreviewDraw({ ...idle, facecamEnabled: true }), false);
 });

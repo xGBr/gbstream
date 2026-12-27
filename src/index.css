@@ -1,20 +1,66 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  /* Identidade CapiView: ciano (tecnologia), laranja (destaques), amarelo (identidade brasileira), vermelho (gravação). */
+  --color-sky-50: #ecfeff;
+  --color-sky-100: #cff9fc;
+  --color-sky-200: #a0f0f6;
+  --color-sky-300: #5fe3ee;
+  --color-sky-400: #12cfe0;
+  --color-sky-500: #0db4c4;
+  --color-sky-600: #0a93a2;
+  --color-sky-700: #0b7683;
+  --color-sky-800: #0e5e69;
+  --color-sky-900: #104e57;
+  --color-sky-950: #05323a;
+
+  --color-amber-50: #fff8eb;
+  --color-amber-100: #ffebc7;
+  --color-amber-200: #ffd68f;
+  --color-amber-300: #ffbb57;
+  --color-amber-400: #ff9d24;
+  --color-amber-500: #f08207;
+  --color-amber-600: #d06303;
+  --color-amber-700: #a94b07;
+  --color-amber-800: #883c0c;
+  --color-amber-900: #6f320d;
+  --color-amber-950: #401804;
+
+  --color-yellow-300: #f8e266;
+  --color-yellow-400: #f4d52d;
+  --color-yellow-500: #d9b914;
+
+  --color-rose-50: #fff1f3;
+  --color-rose-100: #fde3e7;
+  --color-rose-200: #fcc3cd;
+  --color-rose-300: #fa94a6;
+  --color-rose-400: #f7667e;
+  --color-rose-500: #f23858;
+  --color-rose-600: #d91f40;
+  --color-rose-700: #b3173a;
+  --color-rose-800: #911538;
+  --color-rose-900: #7a1635;
+  --color-rose-950: #440719;
+}
+
 @layer base {
   :root {
     --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-sans: 'DM Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-    --capiview-amber: #f59e0b;
-    --capiview-orange: #f97316;
-    --capiview-cyan: #06b6d4;
+    --capiview-amber: #ff9d24;
+    --capiview-orange: #ff7a1a;
+    --capiview-cyan: #12cfe0;
     --capiview-emerald: #22c55e;
+    --capiview-graphite: #111827;
+    --capiview-yellow: #f4d52d;
+    --capiview-red: #f23858;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #070A0F;
+    background-color: #0d121e;
     color: #F4F4F5;
   }
 
@@ -82,93 +128,6 @@
   .capiview-shutter-flash {
     animation-duration: 350ms;
     background: transparent;
-  }
-}
-
-/* Sutil animação da Capivara CapiView no cabeçalho em modo de espera */
-@keyframes capiview-capy-cruise {
-  0% {
-    transform: translate3d(-160px, 2px, 0);
-    opacity: 0;
-  }
-  8% {
-    opacity: 0.62;
-  }
-  30% {
-    transform: translate3d(28vw, -2px, 0);
-    opacity: 0.56;
-  }
-  58% {
-    transform: translate3d(56vw, 2px, 0);
-    opacity: 0.48;
-  }
-  84% {
-    transform: translate3d(82vw, -1px, 0);
-    opacity: 0.52;
-  }
-  95% {
-    opacity: 0;
-  }
-  100% {
-    transform: translate3d(calc(100vw + 90px), 1px, 0);
-    opacity: 0;
-  }
-}
-
-@keyframes capiview-capy-bob {
-  0%, 100% {
-    transform: translate3d(0, 1.5px, 0) rotate(-1deg);
-  }
-  50% {
-    transform: translate3d(0, -2px, 0) rotate(1.2deg);
-  }
-}
-
-@keyframes capiview-headphone-pulse {
-  0%, 100% {
-    opacity: 0.65;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-@keyframes capiview-wave-shimmer {
-  0%, 100% {
-    opacity: 0.38;
-  }
-  50% {
-    opacity: 0.78;
-  }
-}
-
-.capiview-capy-track {
-  animation: capiview-capy-cruise 18s linear infinite;
-}
-
-.capiview-capy-bob {
-  animation: capiview-capy-bob 2.6s ease-in-out infinite;
-}
-
-.capiview-headphone-pulse {
-  animation: capiview-headphone-pulse 1.8s ease-in-out infinite;
-}
-
-.capiview-wave-shimmer {
-  animation: capiview-wave-shimmer 2.6s ease-in-out infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .capiview-capy-track {
-    animation: none;
-    transform: translate3d(172px, 0, 0);
-    opacity: 0.36;
-  }
-
-  .capiview-capy-bob,
-  .capiview-headphone-pulse,
-  .capiview-wave-shimmer {
-    animation: none;
   }
 }
 

@@ -21,7 +21,7 @@ export const ShutterSoundToggle: React.FC = () => {
   return (
     <div
       data-testid="shutter-sound-section"
-      className="rounded-xl bg-[#0B1018] border border-white/[0.08] p-3 space-y-1.5"
+      className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-1.5"
     >
       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
         <Camera className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />

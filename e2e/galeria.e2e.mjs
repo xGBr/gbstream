@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { join } from 'node:path';
-import { launchBrowser, openApp, startPreview, tempDir, writeY4m } from './helpers.mjs';
+import { launchBrowser, openApp, openSettings, startPreview, tempDir, waitForSignal, writeY4m } from './helpers.mjs';
 
 let preview;
 let browser;
@@ -18,12 +18,7 @@ after(async () => {
   preview?.stop();
 });
 
-const waitSignal = (page) =>
-  page.waitForFunction(
-    () => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''),
-    null,
-    { timeout: 15000 }
-  );
+const waitSignal = (page) => waitForSignal(page);
 
 describe('galeria e capturas na sessão', () => {
   test('com 150 arquivos mostra 60 por vez e só carrega miniaturas de vídeo perto da tela', async () => {
@@ -76,12 +71,12 @@ describe('galeria e capturas na sessão', () => {
   test('parar a gravação em outra aba cria uma única sessão', async () => {
     const { page, context } = await openApp(browser, preview.url);
     await waitSignal(page);
-    await page.locator('[data-testid="topbar-record-btn"]').dispatchEvent('click');
+    await page.locator('[data-testid="studio-record-btn"]').dispatchEvent('click');
     await page.waitForTimeout(1500);
     // sem esperar estabilidade visual: a CI renderiza por software e a página nunca "assenta" durante a gravação
     await page.locator('[data-testid="nav-tab-gallery"]').dispatchEvent('click');
     await page.waitForTimeout(1500);
-    await page.locator('[data-testid="topbar-record-btn"]').dispatchEvent('click');
+    await page.locator('[data-testid="studio-record-btn"]').dispatchEvent('click');
     await page.waitForFunction(() => window.__calls.some((c) => c.cmd === 'save_media_finish'), null, { timeout: 45000 });
     await page.waitForTimeout(1500);
     assert.equal(await page.locator('[data-testid^="gallery-item-"]').count(), 1);
@@ -104,6 +99,7 @@ describe('glossário', () => {
       void d.dismiss();
     });
     await waitSignal(page);
+    await openSettings(page);
     await page.click('[data-testid="inspector-tab-translate"]');
     await page.fill('[data-testid="translation-glossary"]', 'Start Game = Iniciar jogo;');
     await page.click('[data-testid="translation-glossary-clear"]');

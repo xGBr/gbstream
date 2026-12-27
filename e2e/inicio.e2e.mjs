@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { launchBrowser, openApp, startPreview, tempDir, writeY4m } from './helpers.mjs';
+import { launchBrowser, openApp, openSettings, startPreview, tempDir, waitForSignal, writeY4m } from './helpers.mjs';
 
 let preview;
 let browser;
@@ -41,6 +41,8 @@ describe('abertura do app', () => {
     const page = await context.newPage();
     await page.goto(preview.url);
     await page.waitForSelector('[data-testid="nav-tab-studio"]', { timeout: 15000 });
+    // os títulos (Plus Jakarta Sans) só aparecem fora da Captura: abre as Configurações
+    await openSettings(page);
     const loaded = await page.evaluate(async () => {
       await document.fonts.ready;
       const ok = (family) => document.fonts.check(`16px "${family}"`) && [...document.fonts].some((f) => f.family.replace(/"/g, '') === family && f.status === 'loaded');
@@ -60,7 +62,7 @@ describe('abertura do app', () => {
       bg: getComputedStyle(document.documentElement).backgroundColor,
       splash: document.getElementById('capiview-splash')?.textContent ?? '',
     }));
-    assert.equal(info.bg, 'rgb(7, 10, 15)');
+    assert.equal(info.bg, 'rgb(13, 18, 30)');
     assert.match(info.splash, /CAPIVIEW/);
     await context.close();
   });
@@ -82,7 +84,8 @@ describe('abertura do app', () => {
     const { page, context, errors } = await openApp(browser, preview.url, { csp });
     await page.waitForSelector('[data-testid="nav-tab-studio"]', { timeout: 15000 });
     // o preview ao vivo usa vídeo, canvas, blob e fontes: tudo precisa passar pela CSP
-    await page.waitForFunction(() => /640×360/.test(document.querySelector('[data-testid="studio-signal-spec"]')?.textContent ?? ''), null, { timeout: 15000 });
+    await waitForSignal(page);
+    await openSettings(page);
     for (const tab of ['framegen', 'audio', 'translate', 'quality']) {
       await page.locator(`[data-testid="inspector-tab-${tab}"]`).click();
     }

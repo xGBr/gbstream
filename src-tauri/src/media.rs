@@ -269,6 +269,44 @@ pub fn close_orphan_media() -> usize {
     count
 }
 
+/// Espaço livre do disco onde fica `path`: usa o disco cujo ponto de montagem é o prefixo mais
+/// longo do caminho (assim `D:\Capturas` pega o D:, e uma pasta montada em outro disco pega o dela).
+fn pick_free_space(path: &Path, mounts: &[(PathBuf, u64)]) -> Option<u64> {
+    mounts
+        .iter()
+        .filter(|(mount, _)| path.starts_with(mount))
+        .max_by_key(|(mount, _)| mount.as_os_str().len())
+        .map(|(_, free)| *free)
+}
+
+/// Caminho sem o prefixo `\\?\` que o Windows coloca em caminhos canônicos.
+fn plain_path(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy().into_owned();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => PathBuf::from(rest),
+        None => path,
+    }
+}
+
+/// Espaço livre, em bytes, do disco da pasta de capturas (para o rodapé). `None` se não der para saber.
+#[tauri::command(async)]
+pub fn get_free_space(app: tauri::AppHandle, dir: Option<String>) -> Option<u64> {
+    let folder = resolve_media_dir(&app, dir.as_deref()).ok()?;
+    // A pasta pode ainda não existir (nunca gravou nada): sobe até a primeira que existe.
+    let mut probe = folder.as_path();
+    while !probe.exists() {
+        probe = probe.parent()?;
+    }
+    let canon = plain_path(probe.canonicalize().unwrap_or_else(|_| probe.to_path_buf()));
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let mounts: Vec<(PathBuf, u64)> = disks
+        .list()
+        .iter()
+        .map(|d| (d.mount_point().to_path_buf(), d.available_space()))
+        .collect();
+    pick_free_space(&canon, &mounts)
+}
+
 fn finish_file(file: &mut File) -> Result<(), String> {
     file.flush()
         .and_then(|_| file.sync_all())
@@ -420,6 +458,23 @@ mod tests {
         assert!(rename_in_dir(&tmp, "fora.png", "virou.exe").is_err());
         assert!(rename_in_dir(&tmp, "sumiu.png", "x.png").is_err());
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn espaco_livre_usa_o_disco_do_prefixo_mais_longo() {
+        let mounts = vec![
+            (PathBuf::from("/"), 10),
+            (PathBuf::from("/mnt/jogos"), 99),
+        ];
+        assert_eq!(pick_free_space(Path::new("/mnt/jogos/capturas"), &mounts), Some(99));
+        assert_eq!(pick_free_space(Path::new("/home/user/Videos"), &mounts), Some(10));
+        assert_eq!(pick_free_space(Path::new("relativo"), &[]), None);
+    }
+
+    #[test]
+    fn caminho_do_windows_perde_o_prefixo_canonico() {
+        assert_eq!(plain_path(PathBuf::from(r"\\?\C:\Users\a")), PathBuf::from(r"C:\Users\a"));
+        assert_eq!(plain_path(PathBuf::from("/tmp/x")), PathBuf::from("/tmp/x"));
     }
 
     #[test]

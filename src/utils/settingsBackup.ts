@@ -1,3 +1,4 @@
+import { migrateStudioEnhancements } from './studioLogic';
 import type {
   AudioLimiterConfig,
   AudioQualityConfig,
@@ -69,7 +70,6 @@ export interface StudioBackupSection {
   cropConfig: VideoCropConfig;
   facecamConfig: FacecamConfig;
   hotkeyBindings: HotkeyBindings;
-  telemetrySidebarOpen: boolean;
   perfOverlayVisible: boolean;
   /** Tradução de jogos: glossário pessoal, estilo da legenda, região e frequência. */
   translationConfig?: TranslationConfig;
@@ -255,7 +255,7 @@ function sanitizeStudioSection(raw: unknown): StudioBackupSection | undefined {
     studioEnhancements: isPlainObject(raw.studioEnhancements)
       ? {
           ...DEFAULT_STUDIO_ENHANCEMENTS,
-          ...(raw.studioEnhancements as Partial<StudioEnhancementsConfig>),
+          ...migrateStudioEnhancements(raw.studioEnhancements as Partial<StudioEnhancementsConfig>),
         }
       : { ...DEFAULT_STUDIO_ENHANCEMENTS },
     consoleProfiles:
@@ -274,8 +274,6 @@ function sanitizeStudioSection(raw: unknown): StudioBackupSection | undefined {
     ...(isPlainObject(raw.translationConfig)
       ? { translationConfig: sanitizeTranslationConfig(raw.translationConfig) }
       : {}),
-    telemetrySidebarOpen:
-      typeof raw.telemetrySidebarOpen === 'boolean' ? raw.telemetrySidebarOpen : true,
     perfOverlayVisible:
       typeof raw.perfOverlayVisible === 'boolean' ? raw.perfOverlayVisible : true,
   };

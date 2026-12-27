@@ -106,9 +106,9 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
         }
       }}
     >
-      <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl bg-[#0B1018] border border-white/[0.12] shadow-2xl overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl bg-[#111827] border border-white/[0.12] shadow-2xl overflow-hidden">
         {/* Cabeçalho */}
-        <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-white/[0.08] bg-[#080C12] shrink-0">
+        <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-white/[0.08] bg-[#0b101a] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-9 h-9 rounded-lg bg-amber-400/12 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
               <Keyboard className="w-4.5 h-4.5" aria-hidden="true" />
@@ -135,7 +135,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
                 setNotice(null);
                 onResetHotkeys();
               }}
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md bg-[#111622] border border-white/[0.1] text-xs font-medium text-zinc-300 hover:text-white hover:border-white/25 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md bg-[#1a2334] border border-white/[0.1] text-xs font-medium text-zinc-300 hover:text-white hover:border-white/25 transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Redefinir Padrão</span>
@@ -146,7 +146,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
               data-testid="shortcuts-modal-close"
               onClick={onClose}
               aria-label="Fechar guia de atalhos"
-              className="w-8 h-8 rounded-md bg-[#111622] border border-white/[0.1] text-zinc-400 hover:text-white hover:border-white/25 flex items-center justify-center transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-md bg-[#1a2334] border border-white/[0.1] text-zinc-400 hover:text-white hover:border-white/25 flex items-center justify-center transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -222,7 +222,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
               return (
                 <section
                   key={category.id}
-                  className="rounded-xl bg-[#080C12] border border-white/[0.07] p-3.5 space-y-2.5"
+                  className="rounded-xl bg-[#0b101a] border border-white/[0.07] p-3.5 space-y-2.5"
                 >
                   <h3 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 pb-1.5 border-b border-white/[0.06]">
                     {category.label}
@@ -277,7 +277,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
         </div>
 
         {/* Rodapé informativo */}
-        <div className="px-5 py-2.5 border-t border-white/[0.08] bg-[#080C12] flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 shrink-0">
+        <div className="px-5 py-2.5 border-t border-white/[0.08] bg-[#0b101a] flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 shrink-0">
           <span>
             Dica: pressione <kbd className="px-1.5 py-0.5 rounded bg-[#141B28] border border-white/10 font-mono text-zinc-200">F1</kbd> ou{' '}
             <kbd className="px-1.5 py-0.5 rounded bg-[#141B28] border border-white/10 font-mono text-zinc-200">Shift+?</kbd> em qualquer tela para abrir este guia.
