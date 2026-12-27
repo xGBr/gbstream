@@ -228,14 +228,35 @@ pub fn save_media_finish(token: u64, discard: bool) -> Result<(), String> {
             }
         }
     }
-    // Ainda em uso depois de ~1 s: conclui pela trava (no descarte, esvazia o arquivo)
+    if discard {
+        // Uma escrita lenta (disco externo, por exemplo) ainda segura o arquivo. Esvazia agora, para não
+        // sobrar conteúdo, e apaga de verdade assim que a escrita soltar o arquivo (no Windows não dá
+        // para apagar um arquivo aberto). Quem chamou não precisa esperar por isso.
+        // try_lock: se a escrita lenta ainda segura a trava, não espera por ela (a thread abaixo apaga depois)
+        if let Ok(writer) = current.try_lock() {
+            let _ = writer.file.set_len(0);
+        }
+        std::thread::spawn(move || {
+            let mut pending = current;
+            for _ in 0..3000 {
+                match Arc::try_unwrap(pending) {
+                    Ok(mutex) => {
+                        let _ = close_writer(mutex, true);
+                        return;
+                    }
+                    Err(back) => {
+                        pending = back;
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                }
+            }
+        });
+        return Ok(());
+    }
+    // Ainda em uso depois de ~1 s: conclui pela trava
     let mut writer = current
         .lock()
         .map_err(|_| "Falha ao acessar o arquivo.".to_string())?;
-    if discard {
-        let _ = writer.file.set_len(0);
-        return Ok(());
-    }
     finish_file(&mut writer.file)
 }
 
@@ -271,10 +292,21 @@ pub fn close_orphan_media() -> usize {
 
 /// Espaço livre do disco onde fica `path`: usa o disco cujo ponto de montagem é o prefixo mais
 /// longo do caminho (assim `D:\Capturas` pega o D:, e uma pasta montada em outro disco pega o dela).
+/// `path` está dentro de `mount`? No Windows maiúsculas e minúsculas não contam (`c:\jogos` = `C:\Jogos`).
+fn path_starts_with(path: &Path, mount: &Path) -> bool {
+    if cfg!(windows) {
+        let path = path.to_string_lossy().to_lowercase();
+        let mount = mount.to_string_lossy().to_lowercase();
+        Path::new(&path).starts_with(Path::new(&mount))
+    } else {
+        path.starts_with(mount)
+    }
+}
+
 fn pick_free_space(path: &Path, mounts: &[(PathBuf, u64)]) -> Option<u64> {
     mounts
         .iter()
-        .filter(|(mount, _)| path.starts_with(mount))
+        .filter(|(mount, _)| path_starts_with(path, mount))
         .max_by_key(|(mount, _)| mount.as_os_str().len())
         .map(|(_, free)| *free)
 }
@@ -378,7 +410,15 @@ fn scan_media_dir(dir: &Path) -> Vec<MediaFileInfo> {
 #[tauri::command(async)]
 pub fn list_media(app: tauri::AppHandle, dir: Option<String>) -> Result<Vec<MediaFileInfo>, String> {
     let resolved = resolve_media_dir(&app, dir.as_deref())?;
-    std::fs::create_dir_all(&resolved).map_err(|e| format!("Não foi possível criar a pasta: {e}"))?;
+    // Só a pasta padrão é criada ao abrir o app. Uma pasta personalizada que ainda não existe fica como está:
+    // quem digita o caminho letra por letra não pode deixar pastas parciais (D:\C, D:\Ca...) para trás.
+    // A pasta é criada de verdade na primeira gravação (save_media_begin).
+    if !resolved.is_dir() {
+        if resolved != default_media_dir(&app)? {
+            return Ok(Vec::new());
+        }
+        std::fs::create_dir_all(&resolved).map_err(|e| format!("Não foi possível criar a pasta: {e}"))?;
+    }
     app.asset_protocol_scope()
         .allow_directory(&resolved, false)
         .map_err(|e| format!("Não foi possível liberar a pasta para exibição: {e}"))?;
@@ -469,6 +509,14 @@ mod tests {
         assert_eq!(pick_free_space(Path::new("/mnt/jogos/capturas"), &mounts), Some(99));
         assert_eq!(pick_free_space(Path::new("/home/user/Videos"), &mounts), Some(10));
         assert_eq!(pick_free_space(Path::new("relativo"), &[]), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn free_space_ignores_case_on_windows() {
+        let mounts = vec![(PathBuf::from(r"C:\"), 5), (PathBuf::from(r"D:\Jogos"), 7)];
+        assert_eq!(pick_free_space(Path::new(r"c:\users\x"), &mounts), Some(5));
+        assert_eq!(pick_free_space(Path::new(r"d:\jogos\capturas"), &mounts), Some(7));
     }
 
     #[test]

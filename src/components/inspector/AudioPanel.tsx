@@ -238,7 +238,7 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
                 )}
                 <span>
                   {!micConfig.enabled
-                    ? 'Off'
+                    ? 'Desligado'
                     : micConfig.muted
                     ? 'Mudo'
                     : `${micConfig.gain}%`}

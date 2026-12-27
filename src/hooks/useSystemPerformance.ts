@@ -62,7 +62,9 @@ async function fetchHostMetrics(): Promise<HostMetricsPayload | null> {
 export function useSystemPerformance(
   enabled: boolean,
   targetFps: number,
-  monitorFps = 60
+  monitorFps = 60,
+  /** Amostragem de CPU/RAM do host (a cada 2 s, barata). Fica ligada em todas as abas para o cabeçalho; o loop de FPS do canvas só roda com `enabled`. */
+  hostSampling = enabled
 ) {
   const initialFps = Math.max(1, Math.min(targetFps || 60, monitorFps || 60));
   const [metrics, setMetrics] = useState<SystemPerformanceMetrics>({
@@ -165,7 +167,7 @@ export function useSystemPerformance(
 
   // Coleta CPU e RAM reais do host (/api/system/metrics) com fallback conservador do navegador
   useEffect(() => {
-    if (!enabled) return;
+    if (!hostSampling) return;
     let active = true;
     let smoothedFallbackCpu = 0;
     // Última CPU real lida do sistema; a primeira leitura nativa pode vir sem média ainda
@@ -255,7 +257,7 @@ export function useSystemPerformance(
       active = false;
       window.clearInterval(timer);
     };
-  }, [enabled]);
+  }, [hostSampling]);
 
   return { metrics, cpuHistory };
 }

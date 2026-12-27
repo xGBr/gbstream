@@ -228,13 +228,13 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                 ? 'Adaptativo'
                 : enhancements.antiAliasing === 'subtle'
                 ? 'Suave'
-                : 'Off'}
+                : 'Desligado'}
             </span>
           </div>
           <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#0b111c] p-1 border border-white/[0.06]">
             {(
               [
-                { id: 'off', label: 'Off' },
+                { id: 'off', label: 'Desligado' },
                 { id: 'subtle', label: 'Suave' },
                 { id: 'smart', label: 'Smart' },
                 { id: 'strong', label: 'Forte' },

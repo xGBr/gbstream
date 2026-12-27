@@ -147,7 +147,7 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
             Predefinições
           </div>
           <div className="px-4 pb-1.5 text-[11px] text-zinc-400">
-            Predefinições de lista
+            Filtros de imagem
           </div>
 
           <div className="px-2 pb-2 space-y-0.5 overflow-y-auto">
@@ -186,7 +186,7 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
             {consoleProfiles.length > 0 && onSelectConsoleProfile && (
               <>
                 <div className="px-2 pt-2.5 pb-1 text-[11px] text-zinc-400">
-                  Predefinições de nós
+                  Perfis de console
                 </div>
                 <div className="space-y-0.5">
                   {consoleProfiles.slice(0, 4).map((profile) => {

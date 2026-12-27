@@ -19,6 +19,7 @@ import {
   type TranslationRegionPreset,
 } from '../utils/gameTranslation';
 import { getInvoke } from '../utils/tauri';
+import { SwitchControl } from './inspector/controls';
 import { useTranslationStatus } from '../utils/translationStore';
 
 const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
@@ -118,25 +119,7 @@ const Switch: React.FC<{
   onChange: () => void;
   label: string;
   testId?: string;
-}> = ({ checked, onChange, label, testId }) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={checked}
-    aria-label={label}
-    data-testid={testId}
-    onClick={onChange}
-    className={`relative w-9 h-5 rounded-full transition-colors cursor-pointer shrink-0 ${
-      checked ? 'bg-sky-400' : 'bg-zinc-700'
-    }`}
-  >
-    <span
-      className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
-        checked ? 'translate-x-4' : ''
-      }`}
-    />
-  </button>
-);
+}> = (props) => <SwitchControl {...props} />;
 
 function statusText(status: TranslationStatus): { tone: 'ok' | 'warn' | 'info'; text: string } {
   switch (status.kind) {
@@ -355,7 +338,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
             type="button"
             onClick={() => onUpdate({ subtitleStyle: { ...DEFAULT_SUBTITLE_STYLE } })}
             data-testid="translation-style-reset"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-900 border border-white/[0.08] hover:bg-zinc-800 text-[11px] text-zinc-300 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#0c1220] border border-white/[0.08] hover:bg-[#1a2334] text-[11px] text-zinc-300 cursor-pointer"
           >
             <RotateCcw className="w-3 h-3" aria-hidden="true" />
             <span>Padrão</span>
@@ -403,8 +386,8 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
         />
 
         <div className="flex items-center gap-2">
-          <label htmlFor="translation-style-opacity" className="text-[11px] text-zinc-400 w-12 shrink-0">
-            Fundo
+          <label htmlFor="translation-style-opacity" className="text-[11px] text-zinc-400 w-16 shrink-0">
+            Opacidade
           </label>
           <input
             id="translation-style-opacity"
@@ -502,7 +485,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
                       type="button"
                       onClick={handleOpenGlossaryFolder}
                       data-testid="translation-glossary-builtin-open"
-                      className="px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
+                      className="px-2 py-1 rounded-md bg-[#1a2334] hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
                     >
                       Abrir pasta
                     </button>
@@ -510,7 +493,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
                       type="button"
                       onClick={handleCopyGlossaryPath}
                       data-testid="translation-glossary-builtin-copy"
-                      className="px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
+                      className="px-2 py-1 rounded-md bg-[#1a2334] hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
                     >
                       Copiar caminho
                     </button>
@@ -546,7 +529,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             data-testid="translation-glossary-import"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#1a2334] hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
           >
             <Upload className="w-3 h-3" aria-hidden="true" />
             <span>Importar</span>
@@ -555,7 +538,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
             type="button"
             onClick={() => handleExport('txt')}
             data-testid="translation-glossary-export-txt"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#1a2334] hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
           >
             <Download className="w-3 h-3" aria-hidden="true" />
             <span>Exportar .txt</span>
@@ -564,7 +547,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
             type="button"
             onClick={() => handleExport('csv')}
             data-testid="translation-glossary-export-csv"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#1a2334] hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
           >
             <Download className="w-3 h-3" aria-hidden="true" />
             <span>Exportar .csv</span>
@@ -573,7 +556,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
             type="button"
             onClick={handleClear}
             data-testid="translation-glossary-clear"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] hover:bg-zinc-800 text-[11px] font-medium text-zinc-300 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0c1220] border border-white/[0.08] hover:bg-[#1a2334] text-[11px] font-medium text-zinc-300 cursor-pointer"
           >
             <Trash2 className="w-3 h-3" aria-hidden="true" />
             <span>Limpar</span>
@@ -598,7 +581,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
                 type="button"
                 onClick={() => setConfirmingClear(false)}
                 data-testid="translation-glossary-clear-no"
-                className="px-2 py-0.5 rounded-md bg-zinc-800 border border-white/[0.08] text-zinc-200 cursor-pointer"
+                className="px-2 py-0.5 rounded-md bg-[#1a2334] border border-white/[0.08] text-zinc-200 cursor-pointer"
               >
                 Cancelar
               </button>

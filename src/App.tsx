@@ -5,6 +5,7 @@ import { StatusBar } from './components/StatusBar';
 import { useFreeStorage } from './hooks/useFreeStorage';
 import { describeAudioFormat, formatSignalShort } from './utils/headerStatus';
 import { HeaderReadout, TopBar } from './components/TopBar';
+import { useDebouncedValue } from './hooks/useDebouncedValue';
 import { useSystemPerformance } from './hooks/useSystemPerformance';
 import { useAppUpdater } from './hooks/useAppUpdater';
 import AppVersionBadge from './components/AppVersionBadge';
@@ -678,14 +679,17 @@ export default function App() {
 
   translationVisibleRef.current = { studio: activeTab === 'studio', recording: isRecording };
 
-  // Só mede CPU/RAM quando alguém vê o resultado (cabeçalho, overlay sobre o vídeo ou Configurações)
+  // CPU/RAM do host alimentam o cabeçalho em todas as abas; o loop de FPS só roda onde o resultado é visto (Captura e Configurações)
   const { metrics: perfMetrics, cpuHistory } = useSystemPerformance(
     activeTab === 'studio' || activeTab === 'settings',
     effectiveFps,
-    monitorFps
+    monitorFps,
+    true
   );
 
-  const freeStorageBytes = useFreeStorage(recordingConfig.outputDir, isRecording ? 10000 : 30000);
+  // O campo da pasta é digitado tecla a tecla: espaço livre e Galeria só consultam o disco quando o caminho assenta
+  const settledOutputDir = useDebouncedValue(recordingConfig.outputDir, 700);
+  const freeStorageBytes = useFreeStorage(settledOutputDir, isRecording ? 10000 : 30000);
 
   const finalizeRecordingSession = useCallback(
     (blob?: Blob) => {
@@ -799,25 +803,27 @@ export default function App() {
     ]
   );
 
-  const handleToggleRecording = useCallback(() => {
+  /** Alterna a gravação. Devolve `false` quando a configuração é inválida e nada começou. */
+  const handleToggleRecording = useCallback((): boolean => {
     setAppError(null);
     if (isRecording) {
       // O gravador do Estúdio (sempre montado, mesmo escondido em outra aba) fecha a sessão
       // ao parar e já entrega o arquivo: fechar aqui também criaria uma sessão duplicada.
       setIsRecording(false);
-      return;
+      return true;
     }
 
     const check = validateRecordingConfig(recordingConfig);
     if (!check.valid) {
       setAppError(check.error ?? 'Configuração de gravação inválida.');
       setActiveTab('recording');
-      return;
+      return false;
     }
 
     setRecordingDurationSec(0);
     recordingStartedAtRef.current = Date.now();
     setIsRecording(true);
+    return true;
   }, [isRecording, recordingConfig]);
 
   // Perfis por Console / Jogo
@@ -934,7 +940,7 @@ export default function App() {
   useEffect(() => {
     if (!canSaveToDisk()) return;
     let cancelled = false;
-    void listMediaFiles(recordingConfig.outputDir).then((files) => {
+    void listMediaFiles(settledOutputDir).then((files) => {
       if (cancelled || !files) return;
       setGalleryItems((prev) =>
         mergeDiskMedia(prev, files, getHiddenGalleryKeys(), fileToAssetUrl)
@@ -943,7 +949,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [recordingConfig.outputDir, getHiddenGalleryKeys]);
+  }, [settledOutputDir, getHiddenGalleryKeys]);
 
   const handleRenameGalleryItem = useCallback(
     (id: string, nextFileName: string) => {
@@ -1058,10 +1064,12 @@ export default function App() {
           showHotkeyNotice('Atalho: Reconectando placa de captura...');
           break;
         case 'toggleRecording':
-          handleToggleRecording();
-          showHotkeyNotice(
-            isRecording ? 'Atalho: Gravação finalizada' : 'Atalho: Gravação iniciada'
-          );
+          // Só avisa quando a gravação mudou de fato: com a configuração inválida o erro já aparece na aba Gravação
+          if (handleToggleRecording()) {
+            showHotkeyNotice(
+              isRecording ? 'Atalho: Gravação finalizada' : 'Atalho: Gravação iniciada'
+            );
+          }
           break;
         case 'takeScreenshot':
           studioActionsRef.current?.takeScreenshot();
@@ -1372,7 +1380,8 @@ export default function App() {
   return (
     <div
       className={`min-h-screen flex flex-col bg-[#0d121e] text-zinc-100 ${
-        activeTab === 'studio' ? 'lg:h-screen lg:overflow-hidden' : ''
+        // A janela nunca rola: o cabeçalho e o rodapé ficam fixos e só o conteúdo de cada aba rola.
+        activeTab === 'studio' ? 'lg:h-screen lg:overflow-hidden' : 'h-screen overflow-hidden'
       }`}
     >
       <TopBar
@@ -1380,7 +1389,7 @@ export default function App() {
         onSelectTab={handleSelectTab}
         galleryCount={galleryItems.length}
         readout={
-          activeTab === 'studio' || activeTab === 'settings' ? (
+          (
             <HeaderReadout
               hasSignal={hasCaptureSignal}
               fps={measuredSourceFps > 0 ? measuredSourceFps : Math.round(signalInfo?.fps ?? 0)}
@@ -1399,7 +1408,7 @@ export default function App() {
               }
               signalSize={signalInfo ? `${signalInfo.width}x${signalInfo.height}` : ''}
             />
-          ) : null
+          )
         }
       />
 
@@ -1590,6 +1599,10 @@ export default function App() {
         </div>
 
         {activeTab !== 'studio' && (
+          <div
+            data-testid="tab-scroll-area"
+            className="flex-1 min-h-0 flex flex-col overflow-y-auto"
+          >
           <Suspense fallback={<ViewLoadingFallback />}>
         {activeTab === 'settings' && (
           <SettingsView
@@ -1849,6 +1862,7 @@ export default function App() {
           />
         )}
           </Suspense>
+          </div>
         )}
       </main>
 

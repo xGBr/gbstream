@@ -52,27 +52,23 @@ describe('atualização automática', () => {
 });
 
 describe('medição do sistema', () => {
-  test('só mede CPU/RAM nas telas que mostram o resultado (Captura e Configurações)', async () => {
-    const hidden = await openApp(browser, preview.url, {
-      init: () => {
-        localStorage.setItem('pulsecast.perfOverlay.v1', 'false');
-      },
-    });
-    // fora da Captura e das Configurações ninguém vê o número: não mede
-    await hidden.page.locator('[data-testid="nav-tab-gallery"]').dispatchEvent('click');
-    const visible = await openApp(browser, preview.url);
+  test('o cabeçalho mostra CPU em todas as abas e a leitura do host continua em 2 s', async () => {
+    const { page, context } = await openApp(browser, preview.url);
     try {
-      await hidden.page.waitForTimeout(3500);
-      await visible.page.waitForTimeout(3500);
-      const count = (page) =>
+      for (const tab of ['studio', 'audio', 'recording', 'gallery', 'settings']) {
+        await page.locator(`[data-testid="nav-tab-${tab}"]`).dispatchEvent('click');
+        await page.waitForSelector('[data-testid="header-readout"]', { timeout: 5000 });
+        const text = await page.locator('[data-testid="header-readout"]').textContent();
+        assert.match(text, /CPU:/, `aba ${tab}: cabeçalho com CPU`);
+      }
+      const count = () =>
         page.evaluate(() => window.__calls.filter((c) => /get_system_metrics/i.test(c.cmd)).length);
-      const afterLeaving = await count(hidden.page);
-      await hidden.page.waitForTimeout(3500);
-      assert.equal(await count(hidden.page), afterLeaving, 'na Galeria: sem novas leituras');
-      assert.ok((await count(visible.page)) >= 1, 'visível: lê o sistema');
+      const before = await count();
+      await page.waitForTimeout(4500);
+      const delta = (await count()) - before;
+      assert.ok(delta >= 1 && delta <= 4, `leitura do host a cada ~2 s (leituras em 4,5 s: ${delta})`);
     } finally {
-      await hidden.context.close();
-      await visible.context.close();
+      await context.close();
     }
   });
 });

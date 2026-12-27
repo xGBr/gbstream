@@ -446,7 +446,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
             aria-label="Percentual de uso da CPU"
             value={hostMetrics ? metrics.cpuPercent : 0}
             max={100}
-            className={`w-full h-1.5 rounded-full overflow-hidden [&::-webkit-progress-bar]:bg-zinc-800 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:rounded-full ${cpuBarTone}`}
+            className={`w-full h-1.5 rounded-full overflow-hidden [&::-webkit-progress-bar]:bg-[#1a2334] [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:rounded-full ${cpuBarTone}`}
           />
 
           <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -499,7 +499,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
             aria-label="Percentual de uso da Memória RAM"
             value={hostMetrics ? metrics.memoryPercent : 0}
             max={100}
-            className={`w-full h-1.5 rounded-full overflow-hidden [&::-webkit-progress-bar]:bg-zinc-800 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:rounded-full ${memBarTone}`}
+            className={`w-full h-1.5 rounded-full overflow-hidden [&::-webkit-progress-bar]:bg-[#1a2334] [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:rounded-full ${memBarTone}`}
           />
 
           <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-zinc-400">

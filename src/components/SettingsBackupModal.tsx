@@ -52,7 +52,7 @@ const CATEGORY_META: Array<{
   {
     id: 'studio',
     title: 'Vídeo, Filtros & Atalhos',
-    description: 'Perfis de console, filtros de cor e nitidez, Frame Gen, crop e atalhos',
+    description: 'Perfis de console, filtros de cor e nitidez, Frame Gen, crop, tradução e atalhos',
     Icon: SlidersHorizontal,
   },
 ];
@@ -341,7 +341,7 @@ export const SettingsBackupModal: React.FC<SettingsBackupModalProps> = ({
                           onChange={() =>
                             toggleCategory(exportCategories, setExportCategories, id)
                           }
-                          className="mt-0.5 rounded border-zinc-600 bg-zinc-900 text-sky-400 focus:ring-sky-400"
+                          className="mt-0.5 rounded border-zinc-600 bg-[#0c1220] text-sky-400 focus:ring-sky-400"
                         />
                         <Icon
                           className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5"
@@ -493,7 +493,7 @@ export const SettingsBackupModal: React.FC<SettingsBackupModalProps> = ({
                               onChange={() =>
                                 toggleCategory(importCategories, setImportCategories, id)
                               }
-                              className="rounded border-emerald-500/50 bg-zinc-900 text-emerald-400 focus:ring-emerald-400"
+                              className="rounded border-emerald-500/50 bg-[#0c1220] text-emerald-400 focus:ring-emerald-400"
                             />
                             <span>{title}</span>
                           </label>

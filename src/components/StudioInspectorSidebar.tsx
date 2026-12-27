@@ -8,8 +8,6 @@ import type { InspectorPanelContext } from './inspector/context';
 import type { TranslationConfig } from '../utils/gameTranslation';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Eye,
-  EyeOff,
   Gauge,
   Headphones,
   Languages,
@@ -492,59 +490,6 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
         {/* ================= ABA: TELA & TELEMETRIA ================= */}
         {activeTab === 'display' && <DisplayPanel ctx={ctx} />}
           </div>
-        </div>
-      </div>
-
-      {/* Rodapé compacto de telemetria sempre visível em todas as abas */}
-      <div className="shrink-0 border-t border-white/[0.08] bg-[#0f1625] px-3 py-2 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => onSelectTab('display')}
-          title="Abrir aba Tela & Telemetria detalhada"
-          className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-zinc-300 hover:text-white min-w-0 truncate cursor-pointer"
-        >
-          <span>CPU {cpuLabel}</span>
-          <span aria-hidden="true" className="text-zinc-600">·</span>
-          <span>RAM {memLabel}</span>
-          <span aria-hidden="true" className="text-zinc-600">·</span>
-          <span title="Taxa de redesenho do preview, não o FPS do jogo">
-            {isCaptureActive ? `tela ${metrics.renderFps}fps` : 'sem sinal'}
-          </span>
-        </button>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onSelectTab('display')}
-            className={`text-[10px] font-mono px-1.5 py-0.5 rounded border cursor-pointer ${badgeTone}`}
-          >
-            {load.label}
-          </button>
-          <button
-            type="button"
-            onClick={onTogglePerfOverlay}
-            aria-label={
-              perfOverlayVisible
-                ? 'Ocultar overlay de performance no vídeo'
-                : 'Exibir overlay de performance no vídeo'
-            }
-            title={
-              perfOverlayVisible
-                ? 'Overlay de performance ativo no vídeo'
-                : 'Ativar overlay de performance no vídeo'
-            }
-            className={`p-1 rounded border transition-colors cursor-pointer ${
-              perfOverlayVisible
-                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                : 'bg-[#0c1220] border-white/[0.08] text-zinc-400 hover:text-zinc-100'
-            }`}
-          >
-            {perfOverlayVisible ? (
-              <Eye className="w-3 h-3" aria-hidden="true" />
-            ) : (
-              <EyeOff className="w-3 h-3" aria-hidden="true" />
-            )}
-          </button>
         </div>
       </div>
     </div>

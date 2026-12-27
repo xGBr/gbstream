@@ -128,8 +128,8 @@ export const FILTER_PRESETS: FilterPresetOption[] = [
   },
   {
     id: 'vanilla',
-    label: 'VANILLA',
-    shortLabel: 'VANILLA',
+    label: 'Sinal puro',
+    shortLabel: 'SINAL PURO',
     description: 'Sinal bruto direto da placa sem sharpening, antiserrilhado ou Frame Gen.',
     badge: 'PURO',
     sharpness: 0,
@@ -419,8 +419,8 @@ export const HOTKEY_ACTION_LABELS: Array<{
   {
     id: 'toggleInspectorSidebar',
     category: 'studio',
-    label: 'Abrir / Ocultar Painel Lateral',
-    description: 'Expande ou recolhe o inspetor lateral do Studio (padrão IDE).',
+    label: 'Abrir / fechar Configurações',
+    description: 'Alterna entre a tela de Configurações (Qualidade, Frame Gen, Cor, Áudio, Tela e Tradução) e a Captura USB.',
   },
   {
     id: 'toggleTranslation',
