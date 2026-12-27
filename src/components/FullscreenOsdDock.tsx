@@ -249,16 +249,19 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
       <div className="rounded-[22px] bg-[#181922]/92 backdrop-blur-xl border border-white/[0.11] shadow-[0_22px_54px_rgba(0,0,0,0.72)] px-3.5 py-2.5 flex items-center justify-between gap-3">
         {/* Esquerda: Miniatura da placa, nome, resolução e botão de lista */}
         <div className="flex items-center gap-2.5 min-w-0 shrink-0">
-          <div className="relative w-11 h-9 rounded-lg bg-[#090B11] border border-white/[0.1] overflow-hidden flex items-center justify-center shrink-0">
+          <div className="relative w-10 h-10 shrink-0">
+            {/* Ícone inteiro, sem recorte: já tem o próprio fundo e cantos arredondados */}
             <img
-              src="/assets/aistudio/image_3f451ef9.png"
+              src="/assets/capiview-icon.svg"
               alt="CapiView"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-top scale-[2.35] -translate-y-[8%] opacity-90"
+              width={40}
+              height={40}
+              data-testid="osd-app-icon"
+              className="w-full h-full object-contain"
             />
             <span
               aria-hidden="true"
-              className={`absolute bottom-1 right-1 w-2 h-2 rounded-full border border-[#090B11] ${
+              className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#181922] ${
                 hasSignal ? 'bg-emerald-400' : 'bg-zinc-500'
               }`}
             />

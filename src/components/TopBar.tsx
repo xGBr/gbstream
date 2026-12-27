@@ -53,12 +53,13 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
         }}
         className="relative z-10 inline-flex items-center gap-2.5 font-display text-lg font-extrabold tracking-tight text-zinc-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-md"
       >
-        <span className="w-9 h-9 rounded-lg overflow-hidden bg-[#04060A] border border-amber-400/30 flex items-center justify-center shrink-0">
+        <span className="w-9 h-9 flex items-center justify-center shrink-0">
           <img
-            src="/assets/aistudio/image_3f451ef9.png"
+            src="/assets/capiview-icon.svg"
             alt="Mascote Capivara CapiView"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover object-top origin-top scale-[1.88] -translate-y-[7%]"
+            width={36}
+            height={36}
+            className="w-full h-full object-contain"
           />
         </span>
         <span className="tracking-wide uppercase">
