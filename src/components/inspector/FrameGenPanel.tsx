@@ -34,7 +34,7 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
             className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
               frameGenConfig.enabled
                 ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                : 'bg-zinc-900 border-white/[0.08] text-zinc-400'
+                : 'bg-[#0c1220] border-white/[0.08] text-zinc-400'
             }`}
           >
             <Layers className="w-4 h-4" aria-hidden="true" />
@@ -102,6 +102,9 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
         )}
       </div>
 
+      {/* No modo externo o CapiView não gera quadros: multiplicador, switches e qualidade não têm efeito e ficam ocultos */}
+      {frameGenConfig.method !== 'external_lossless' && (
+        <>
       {/* Multiplicador + Aviso dinâmico de taxa do monitor */}
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
@@ -227,6 +230,8 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
           </div>
         </div>
       </div>
+        </>
+      )}
 
       {/* Ação Redefinir Frame Gen */}
       <div className="flex items-center justify-between pt-1 border-t border-white/[0.08]">

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { PageHeader } from './PageHeader';
 import { useAudioMeterLevels } from '../utils/audioMeterStore';
 import {
   AlertTriangle,
@@ -98,7 +99,7 @@ async function playTestTone(sinkId: string): Promise<boolean> {
 }
 
 const LevelBar: React.FC<{ pct: number; clipping?: boolean; active: boolean }> = ({ pct, clipping, active }) => (
-  <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden" aria-hidden="true">
+  <div className="h-1.5 rounded-full bg-[#1a2334] overflow-hidden" aria-hidden="true">
     <div
       className={`h-full rounded-full transition-[width] duration-100 ${
         clipping ? 'bg-rose-500' : 'bg-emerald-400'
@@ -138,7 +139,7 @@ const Card: React.FC<{ title: string; icon: React.ReactNode; actions?: React.Rea
 );
 
 const SELECT_CLASS =
-  'w-full bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400';
+  'w-full bg-[#0c1220] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400';
 
 export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
   hdmiGain,
@@ -191,18 +192,16 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
   };
 
   return (
-    <div className="max-w-3xl mx-auto px-6 py-8 flex flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-5">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-100">Som</h1>
-          <p className="text-sm text-zinc-400 mt-1">Escolha onde você ouve e ajuste o som do jogo e do microfone.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+    <>
+      <PageHeader
+        title="Som"
+        subtitle="Escolha onde você ouve e ajuste o som do jogo e do microfone."
+        actions={<>
           <button
             type="button"
             data-testid="reset-all-audio-btn"
             onClick={onResetAllAudio}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 border border-white/[0.1] text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0c1220] border border-white/[0.1] text-xs font-medium text-zinc-300 hover:text-white hover:bg-[#1a2334] cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Redefinir tudo</span>
@@ -212,13 +211,14 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
             data-testid="verify-audio-devices-btn"
             onClick={onVerifyAudioOutputs}
             disabled={isScanningOutputs}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-zinc-900 border border-white/[0.1] text-xs font-semibold text-zinc-100 hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0c1220] border border-white/[0.1] text-xs font-semibold text-zinc-100 hover:bg-[#1a2334] disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isScanningOutputs ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>{isScanningOutputs ? 'Procurando…' : 'Atualizar dispositivos'}</span>
           </button>
-        </div>
-      </div>
+        </>}
+      />
+      <div className="w-full max-w-3xl mx-auto px-6 py-6 flex flex-col gap-5">
 
       <Card
         title="Onde você escuta"
@@ -227,7 +227,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
           <button
             type="button"
             onClick={handleTest}
-            className="px-3 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+            className="px-3 py-1 rounded-md bg-[#0c1220] border border-white/[0.08] text-xs text-zinc-200 hover:bg-[#1a2334] cursor-pointer"
           >
             {testNote ?? 'Testar som'}
           </button>
@@ -247,7 +247,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                 className={`flex items-center gap-3 px-3 py-2.5 rounded-lg border text-left text-xs transition-colors cursor-pointer ${
                   selected
                     ? 'bg-sky-400/15 border-sky-400/45 text-sky-100'
-                    : 'bg-zinc-900/70 border-white/[0.08] text-zinc-200 hover:bg-zinc-800/80'
+                    : 'bg-[#0c1220]/70 border-white/[0.08] text-zinc-200 hover:bg-[#1a2334]/80'
                 }`}
               >
                 <span className={selected ? 'text-sky-300' : 'text-zinc-400'}>{OUTPUT_ICON[choice.kind]}</span>
@@ -277,7 +277,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
                 hdmiMonitor
                   ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                  : 'bg-zinc-900 border-white/[0.08] text-zinc-400 hover:text-zinc-200'
+                  : 'bg-[#0c1220] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
               }`}
             >
               <Headphones className="w-3.5 h-3.5" aria-hidden="true" />
@@ -290,7 +290,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
               className={`p-1.5 rounded-md border cursor-pointer ${
                 hdmiMuted
                   ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
-                  : 'bg-zinc-900 border-white/[0.08] text-zinc-300 hover:text-white'
+                  : 'bg-[#0c1220] border-white/[0.08] text-zinc-300 hover:text-white'
               }`}
             >
               {hdmiMuted ? <VolumeX className="w-3.5 h-3.5" aria-hidden="true" /> : <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -359,7 +359,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
               className={`px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
                 micConfig.enabled
                   ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                  : 'bg-zinc-900 border-white/[0.08] text-zinc-300 hover:text-white'
+                  : 'bg-[#0c1220] border-white/[0.08] text-zinc-300 hover:text-white'
               }`}
             >
               {micConfig.enabled ? 'Ligado' : 'Ligar microfone'}
@@ -372,7 +372,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
               className={`p-1.5 rounded-md border cursor-pointer disabled:opacity-45 ${
                 micConfig.muted
                   ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
-                  : 'bg-zinc-900 border-white/[0.08] text-zinc-300 hover:text-white'
+                  : 'bg-[#0c1220] border-white/[0.08] text-zinc-300 hover:text-white'
               }`}
             >
               {micConfig.muted ? <MicOff className="w-3.5 h-3.5" aria-hidden="true" /> : <Mic className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -404,7 +404,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
           <div className="flex items-center justify-between text-xs">
             <span className="text-zinc-400">Volume</span>
             <span className="font-mono tabular-nums text-zinc-200">
-              {!micConfig.enabled || micConfig.muted ? 'Off' : `${micConfig.gain}%`}
+              {!micConfig.enabled || micConfig.muted ? 'Desligado' : `${micConfig.gain}%`}
             </span>
           </div>
           <input
@@ -487,7 +487,7 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
                   className={`px-2 py-2 rounded-lg border text-xs font-medium cursor-pointer ${
                     qualityChoice === choice.id
                       ? 'bg-sky-400/15 border-sky-400/45 text-sky-100'
-                      : 'bg-zinc-900/70 border-white/[0.08] text-zinc-300 hover:bg-zinc-800/80'
+                      : 'bg-[#0c1220]/70 border-white/[0.08] text-zinc-300 hover:bg-[#1a2334]/80'
                   }`}
                 >
                   {choice.label}
@@ -517,5 +517,6 @@ export const AudioSettingsView: React.FC<AudioSettingsViewProps> = ({
         </div>
       </details>
     </div>
+    </>
   );
 };

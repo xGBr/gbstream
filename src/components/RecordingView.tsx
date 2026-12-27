@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { PageHeader } from './PageHeader';
 import {
   AlertTriangle,
   AudioLines,
@@ -192,18 +193,11 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-6 py-8 flex flex-col gap-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-6">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-100">
-            Gravação Local &amp; Perfil da Placa
-          </h1>
-          <p className="text-sm text-zinc-400 mt-1">
-            Configure a pasta de destino, formato do arquivo e resolução/taxa de quadros da placa de captura.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
+    <>
+      <PageHeader
+        title="Gravação Local & Perfil da Placa"
+        subtitle="Configure a pasta de destino, formato do arquivo e resolução/taxa de quadros da placa de captura."
+        actions={<>
           {isRecording && (
             <div className="text-right">
               <span className="block text-xs font-mono tabular-nums text-rose-400">
@@ -220,7 +214,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
             data-testid="reset-all-recording-btn"
             disabled={isRecording}
             onClick={onResetAllRecording}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 border border-white/[0.1] text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0c1220] border border-white/[0.1] text-xs font-medium text-zinc-300 hover:text-white hover:bg-[#1a2334] disabled:opacity-40 transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Redefinir Tudo</span>
@@ -232,8 +226,8 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
             onClick={onToggleRecording}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 ${
               isRecording
-                ? 'bg-rose-600/20 hover:bg-rose-600/30 text-rose-200 border border-rose-500/40'
-                : 'bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950'
+                ? 'bg-rose-500/25 hover:bg-rose-500/35 text-rose-50 border border-rose-500/70 shadow-[0_0_14px_rgba(242,56,88,0.25)]'
+                : 'bg-rose-500 hover:bg-rose-400 text-white border border-rose-400/60'
             }`}
           >
             {isRecording ? (
@@ -243,13 +237,14 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
               </>
             ) : (
               <>
-                <Circle className="w-3.5 h-3.5 fill-rose-600 text-rose-600" aria-hidden="true" />
+                <Circle className="w-3.5 h-3.5 fill-white text-white" aria-hidden="true" />
                 <span>Iniciar Gravação ({config.format.toUpperCase()})</span>
               </>
             )}
           </button>
-        </div>
-      </div>
+        </>}
+      />
+      <div className="w-full max-w-6xl mx-auto px-6 py-6 flex flex-col gap-8">
 
       {!validation.valid && (
         <div
@@ -274,7 +269,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
             data-testid="reset-capture-profile-btn"
             disabled={isRecording}
             onClick={onResetCaptureProfile}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0c1220] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-[#1a2334] disabled:opacity-40 cursor-pointer"
           >
             <RotateCcw className="w-3 h-3" aria-hidden="true" />
             <span>Redefinir</span>
@@ -292,7 +287,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                 resolution: e.target.value as CaptureProfile['resolution'],
               })
             }
-            className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100"
+            className="bg-[#0c1220] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100"
           >
             <option value="native">Nativa do Monitor (Auto)</option>
             <option value="2560x1440">2560×1440 (QuadHD)</option>
@@ -313,7 +308,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                 fps: raw === 'auto' ? 'auto' : (Number(raw) as 30 | 60 | 120 | 144),
               });
             }}
-            className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100"
+            className="bg-[#0c1220] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100"
           >
             <option value="auto">Taxa do Monitor (Auto)</option>
             <option value="60">60 fps</option>
@@ -333,7 +328,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                 pixelFormat: e.target.value as CapturePixelFormat,
               })
             }
-            className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100"
+            className="bg-[#0c1220] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100"
           >
             <option value="NV12">NV12 (Recomendado USB 3.0)</option>
             <option value="YUY2">YUY2 (Sem compressão)</option>
@@ -358,7 +353,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
               data-testid="reset-recording-paths-btn"
               disabled={isRecording}
               onClick={onResetRecordingPaths}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0c1220] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-[#1a2334] disabled:opacity-40 cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" />
               <span>Redefinir</span>
@@ -381,13 +376,13 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                     ? `Automática: ${effectiveDir}`
                     : 'Ex: C:\\Users\\Gabriel\\Videos\\CapiView'
                 }
-                className="flex-1 min-w-0 bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:opacity-60"
+                className="flex-1 min-w-0 bg-[#0c1220] border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:opacity-60"
               />
               {isInstalledApp ? (
                 <button
                   type="button"
                   onClick={handleOpenFolder}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1a2334] hover:bg-zinc-700 text-xs font-medium text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Abrir pasta</span>
@@ -397,7 +392,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                   type="button"
                   disabled={isRecording}
                   onClick={handleSelectDirectory}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-xs font-medium text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1a2334] hover:bg-zinc-700 disabled:opacity-50 text-xs font-medium text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Selecionar Pasta</span>
@@ -431,7 +426,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
               onChange={(e) =>
                 onUpdateConfig({ filenamePattern: e.target.value })
               }
-              className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:opacity-60"
+              className="bg-[#0c1220] border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:opacity-60"
             />
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
               <span>
@@ -481,7 +476,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                 data-testid="reset-recording-quality-btn"
                 disabled={isRecording}
                 onClick={onResetRecordingQuality}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0c1220] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-[#1a2334] disabled:opacity-40 cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" aria-hidden="true" />
                 <span>Redefinir</span>
@@ -500,7 +495,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                     className={`text-left rounded-lg p-3.5 border transition-colors cursor-pointer disabled:opacity-60 ${
                       active
                         ? 'bg-sky-500/10 border-sky-400/55'
-                        : 'bg-zinc-900/50 border-white/[0.08] hover:border-white/20'
+                        : 'bg-[#0c1220]/50 border-white/[0.08] hover:border-white/20'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-1">
@@ -529,7 +524,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                 onChange={(e) =>
                   handlePresetChange(e.target.value as RecordingQualityPreset)
                 }
-                className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100"
+                className="bg-[#0c1220] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-zinc-100"
               >
                 <option value="standard">Padrão (8.000 kbps · arquivos leves)</option>
                 <option value="high_bitrate">
@@ -559,7 +554,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                     bitrateKbps: Number(e.target.value) || 16000,
                   })
                 }
-                className="bg-zinc-900 border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-zinc-100 disabled:opacity-50"
+                className="bg-[#0c1220] border border-white/[0.08] rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-zinc-100 disabled:opacity-50"
               />
             </label>
 
@@ -577,7 +572,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                   type="button"
                   disabled={isRecording}
                   onClick={onResetAudioQuality}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white disabled:opacity-40 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0c1220] border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white disabled:opacity-40 cursor-pointer"
                 >
                   <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
                   <span>Redefinir</span>
@@ -596,7 +591,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                         channelLayout: e.target.value as AudioChannelLayout,
                       })
                     }
-                    className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100"
+                    className="bg-[#0c1220] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100"
                   >
                     <option value="auto">Auto (Placa)</option>
                     <option value="stereo_2_0">2.0 Estéreo</option>
@@ -616,7 +611,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                         sampleRateHz: Number(e.target.value) as AudioSampleRateHz,
                       })
                     }
-                    className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100"
+                    className="bg-[#0c1220] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100"
                   >
                     <option value={48000}>48 kHz</option>
                     <option value={96000}>96 kHz Hi-Res</option>
@@ -636,7 +631,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
                       recordingCodec: e.target.value as AudioRecordingCodec,
                     })
                   }
-                  className="bg-zinc-900 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100"
+                  className="bg-[#0c1220] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-100"
                 >
                   <option value="opus">Opus (Alta Eficiência / Surround)</option>
                   <option value="aac">AAC (Compatível MP4)</option>
@@ -677,7 +672,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
             <p className="text-xs text-zinc-400 mb-3">
               Nenhuma gravação registrada nesta sessão ainda. Clique em{' '}
               <strong className="text-zinc-200">Iniciar Gravação</strong> acima ou em{' '}
-              <strong className="text-zinc-200">Gravar {config.format.toUpperCase()}</strong> na barra superior.
+              <strong className="text-zinc-200">Gravar {config.format.toUpperCase()}</strong> na barra de ferramentas da Captura USB.
             </p>
           </div>
         ) : (
@@ -685,7 +680,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
             {sessions.map((item) => (
               <div
                 key={item.id}
-                className="px-4 py-3 flex flex-wrap items-center justify-between gap-4 hover:bg-zinc-900/40"
+                className="px-4 py-3 flex flex-wrap items-center justify-between gap-4 hover:bg-[#0c1220]/40"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 text-xs">
@@ -735,5 +730,6 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
         )}
       </section>
     </div>
+    </>
   );
 };

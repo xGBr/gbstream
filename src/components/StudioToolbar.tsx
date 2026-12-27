@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Camera,
   Check,
@@ -102,6 +102,8 @@ const VolumeMeter: React.FC<{ muted: boolean }> = ({ muted }) => {
   );
 };
 
+const FILTERS_MENU_WIDTH = 320;
+
 /** Menu de Filtros: correção de cor da imagem e filtro de imagem, com atalho para os ajustes avançados. */
 const FiltersMenu: React.FC<{
   applyImagePreset: StudioToolbarProps['applyImagePreset'];
@@ -112,6 +114,30 @@ const FiltersMenu: React.FC<{
 }> = ({ applyImagePreset, imageConfig, activeFilterPreset, onSelectFilterPreset, onOpenColorSettings }) => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
+
+  // O menu é posicionado em coordenadas da janela (fixed) para nunca sair da tela, mesmo quando
+  // a barra quebra de linha e o botão Filtros fica perto da borda esquerda.
+  useLayoutEffect(() => {
+    if (!open) {
+      setPos(null);
+      return;
+    }
+    const place = () => {
+      const btn = buttonRef.current;
+      if (!btn) return;
+      const r = btn.getBoundingClientRect();
+      const margin = 8;
+      const width = Math.min(FILTERS_MENU_WIDTH, window.innerWidth - margin * 2);
+      const left = Math.max(margin, Math.min(r.right - width, window.innerWidth - width - margin));
+      const top = r.bottom + 8;
+      setPos({ left, top, maxHeight: Math.max(160, window.innerHeight - top - margin) });
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -137,6 +163,7 @@ const FiltersMenu: React.FC<{
   return (
     <div ref={rootRef} className="relative shrink-0">
       <button
+        ref={buttonRef}
         type="button"
         data-testid="studio-filters-btn"
         aria-expanded={open}
@@ -149,11 +176,12 @@ const FiltersMenu: React.FC<{
         <span>Filtros</span>
       </button>
 
-      {open && (
+      {open && pos && (
         <div
           role="menu"
           data-testid="studio-filters-menu"
-          className="absolute right-0 top-full mt-2 z-40 w-[320px] max-h-[70vh] overflow-y-auto rounded-xl bg-[#141c2c] border border-white/[0.1] shadow-2xl p-2 space-y-2"
+          style={{ left: pos.left, top: pos.top, maxHeight: pos.maxHeight, width: FILTERS_MENU_WIDTH }}
+          className="fixed z-40 max-w-[calc(100vw-16px)] overflow-y-auto rounded-xl bg-[#141c2c] border border-white/[0.1] shadow-2xl p-2 space-y-2"
         >
           <div>
             <div className="px-2.5 pt-1 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">

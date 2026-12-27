@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { PageHeader } from './PageHeader';
 import {
   Camera,
   Check,
@@ -324,32 +325,26 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
   };
 
   return (
-    <div
-      data-testid="media-gallery-view"
-      className="max-w-6xl mx-auto px-6 py-8 flex flex-col gap-6"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-100">
-            Galeria de Gravações &amp; Screenshots
-          </h1>
-          <p className="text-sm text-zinc-400 mt-1">
-            Reveja gravações e screenshots, renomeie arquivos e apare início/fim antes de exportar.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+    <>
+      <PageHeader
+        title="Galeria de Gravações & Screenshots"
+        subtitle="Reveja gravações e screenshots, renomeie arquivos e apare início/fim antes de exportar."
+        actions={<>
           <button
             type="button"
             data-testid="gallery-open-folder-btn"
             onClick={() => handleOpenOrCopyFolder(outputDir)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 border border-white/[0.1] text-xs font-medium text-zinc-200 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0c1220] border border-white/[0.1] text-xs font-medium text-zinc-200 hover:text-white hover:bg-[#1a2334] transition-colors cursor-pointer"
           >
             <FolderOpen className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
             <span>Abrir / Copiar Pasta</span>
           </button>
-        </div>
-      </div>
+        </>}
+      />
+      <div
+        data-testid="media-gallery-view"
+        className="w-full max-w-6xl mx-auto px-6 py-6 flex flex-col gap-6"
+      >
 
       {galleryToast && (
         <div
@@ -549,7 +544,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                         if (e.key === 'Enter') commitRename(selectedItem);
                         if (e.key === 'Escape') setEditingNameId(null);
                       }}
-                      className="flex-1 min-w-0 bg-zinc-900 border border-amber-400/50 rounded-lg px-3 py-1.5 text-xs font-mono text-zinc-100 focus-visible:outline-none"
+                      className="flex-1 min-w-0 bg-[#0c1220] border border-amber-400/50 rounded-lg px-3 py-1.5 text-xs font-mono text-zinc-100 focus-visible:outline-none"
                     />
                     <button
                       type="button"
@@ -563,7 +558,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setEditingNameId(null)}
-                      className="p-1.5 rounded-lg bg-zinc-800 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                      className="p-1.5 rounded-lg bg-[#1a2334] text-zinc-400 hover:text-zinc-100 cursor-pointer"
                       aria-label="Cancelar renomeação"
                     >
                       <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -665,7 +660,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                     <button
                       type="button"
                       onClick={handlePlayTrimPreview}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/[0.1] text-xs font-medium text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0c1220] border border-white/[0.1] text-xs font-medium text-zinc-200 hover:bg-[#1a2334] cursor-pointer"
                     >
                       <Play className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
                       <span>Testar Trecho</span>
@@ -728,5 +723,6 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
         </div>
       )}
     </div>
+    </>
   );
 };
