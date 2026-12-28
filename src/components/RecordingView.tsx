@@ -672,7 +672,7 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
             <p className="text-xs text-zinc-400 mb-3">
               Nenhuma gravação registrada nesta sessão ainda. Clique em{' '}
               <strong className="text-zinc-200">Iniciar Gravação</strong> acima ou em{' '}
-              <strong className="text-zinc-200">Gravar {config.format.toUpperCase()}</strong> na barra de ferramentas da Captura USB.
+              <strong className="text-zinc-200">Gravar</strong> na barra de ferramentas da Captura USB.
             </p>
           </div>
         ) : (
