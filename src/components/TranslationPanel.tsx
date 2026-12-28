@@ -424,7 +424,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
             className="flex-1 accent-sky-400"
             aria-label="Tamanho do texto da legenda"
           />
-          <span className="text-[11px] text-zinc-300 w-24 text-right tabular-nums">
+          <span className="text-[11px] text-zinc-300 w-28 shrink-0 whitespace-nowrap text-right tabular-nums">
             {style.fontScale}% {style.fontScale === 100 ? '(automático)' : ''}
           </span>
         </div>

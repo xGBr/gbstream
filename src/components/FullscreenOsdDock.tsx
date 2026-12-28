@@ -234,7 +234,7 @@ export const FullscreenOsdDock: React.FC<FullscreenOsdDockProps> = ({
                   aria-hidden="true"
                 />
                 <span className="leading-snug">
-                  Gerenciar predefinições no modo Pro...
+                  Gerenciar perfis em Configurações...
                 </span>
               </button>
             </div>

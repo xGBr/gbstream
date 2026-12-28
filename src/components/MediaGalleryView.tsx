@@ -336,7 +336,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
             onClick={() => handleOpenOrCopyFolder(outputDir)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0c1220] border border-white/[0.1] text-xs font-medium text-zinc-200 hover:text-white hover:bg-[#1a2334] transition-colors cursor-pointer"
           >
-            <FolderOpen className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+            <FolderOpen className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
             <span>Abrir / Copiar Pasta</span>
           </button>
         </>}
@@ -375,7 +375,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                 onClick={() => setFilterKind(kind)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                   active
-                    ? 'bg-amber-500/15 border-amber-400/50 text-amber-200'
+                    ? 'bg-sky-500/15 border-sky-400/50 text-sky-200'
                     : 'bg-[#151d2c] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
                 }`}
               >
@@ -397,15 +397,15 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Buscar arquivo..."
             aria-label="Buscar na galeria"
-            className="w-full bg-[#151d2c] border border-white/[0.08] rounded-lg pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="w-full bg-[#151d2c] border border-white/[0.08] rounded-lg pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
           />
         </label>
       </div>
 
       {items.length === 0 ? (
         <div className="rounded-xl bg-[#151d2c] border border-white/[0.08] p-10 text-center flex flex-col items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-400/25 flex items-center justify-center">
-            <Film className="w-6 h-6 text-amber-400" aria-hidden="true" />
+          <div className="w-12 h-12 rounded-xl bg-sky-500/10 border border-sky-400/25 flex items-center justify-center">
+            <Film className="w-6 h-6 text-sky-400" aria-hidden="true" />
           </div>
           <h2 className="font-display text-base font-semibold text-zinc-100">
             Sua galeria ainda está vazia
@@ -417,7 +417,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
           <button
             type="button"
             onClick={onOpenStudio}
-            className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 text-xs font-bold cursor-pointer"
+            className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-bold cursor-pointer"
           >
             <Camera className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Ir para Captura USB</span>
@@ -437,7 +437,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                   onClick={() => setSelectedId(item.id)}
                   className={`w-full text-left rounded-xl p-2.5 border transition-colors flex items-center gap-3 cursor-pointer ${
                     isSelected
-                      ? 'bg-amber-500/10 border-amber-400/50'
+                      ? 'bg-sky-500/10 border-sky-400/50'
                       : 'bg-[#151d2c] border-white/[0.08] hover:border-white/20'
                   }`}
                 >
@@ -472,7 +472,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                       ) : item.kind === 'replay_clip' ? (
                         <History className="w-3 h-3 text-emerald-400" aria-hidden="true" />
                       ) : (
-                        <Film className="w-3 h-3 text-amber-400" aria-hidden="true" />
+                        <Film className="w-3 h-3 text-sky-400" aria-hidden="true" />
                       )}
                       <span>{KIND_LABELS[item.kind]}</span>
                       <span aria-hidden="true" className="text-zinc-600">·</span>
@@ -544,7 +544,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                         if (e.key === 'Enter') commitRename(selectedItem);
                         if (e.key === 'Escape') setEditingNameId(null);
                       }}
-                      className="flex-1 min-w-0 bg-[#0c1220] border border-amber-400/50 rounded-lg px-3 py-1.5 text-xs font-mono text-zinc-100 focus-visible:outline-none"
+                      className="flex-1 min-w-0 bg-[#0c1220] border border-sky-400/50 rounded-lg px-3 py-1.5 text-xs font-mono text-zinc-100 focus-visible:outline-none"
                     />
                     <button
                       type="button"
@@ -577,7 +577,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                       data-testid="gallery-rename-btn"
                       onClick={() => startRename(selectedItem)}
                       title="Renomear arquivo"
-                      className="p-1 rounded text-zinc-400 hover:text-amber-300 hover:bg-white/[0.06] cursor-pointer"
+                      className="p-1 rounded text-zinc-400 hover:text-sky-300 hover:bg-white/[0.06] cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -600,10 +600,10 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
-                      <Scissors className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                      <Scissors className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
                       Aparar Clipe (Início e Fim)
                     </span>
-                    <span className="text-[11px] font-mono tabular-nums text-amber-300">
+                    <span className="text-[11px] font-mono tabular-nums text-sky-300">
                       {trimBounds.startSec.toFixed(1)}s → {trimBounds.endSec.toFixed(1)}s ({trimBounds.clippedDurationSec.toFixed(1)}s)
                     </span>
                   </div>
@@ -628,7 +628,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                           );
                           onUpdateTrim(selectedItem.id, next.startSec, next.endSec);
                         }}
-                        className="w-full accent-amber-400 cursor-pointer"
+                        className="w-full accent-sky-400 cursor-pointer"
                       />
                     </label>
 
@@ -651,7 +651,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                           );
                           onUpdateTrim(selectedItem.id, next.startSec, next.endSec);
                         }}
-                        className="w-full accent-amber-400 cursor-pointer"
+                        className="w-full accent-sky-400 cursor-pointer"
                       />
                     </label>
                   </div>
@@ -671,7 +671,7 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                       data-testid="gallery-export-trim-btn"
                       disabled={isExportingTrim}
                       onClick={handleExportTrimmedClip}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/45 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500/15 border border-sky-400/45 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-50 cursor-pointer"
                     >
                       <Scissors className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>

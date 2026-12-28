@@ -155,6 +155,7 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
 
       {/* Switches granulares de Frame Gen */}
       <div className="space-y-2.5 border-t border-white/[0.08] pt-3">
+        {frameGenConfig.method === 'optical_flow_gpu' && (
         <ToggleRow
           title="Modo Performance"
           description="Usa a busca de movimento mais leve (qualidade Baixa) para poupar a GPU."
@@ -165,8 +166,7 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
             })
           }
         />
-
-        
+        )}
 
         <ToggleRow
           title="Multiplicador Adaptativo"
@@ -187,22 +187,23 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
         
       </div>
 
-      {/* Sub-bloco Estimativa de Movimento */}
+      {/* Qualidade da interpolação só existe no Fluxo Óptico GPU; na mistura simples não tem o que ajustar */}
+      {frameGenConfig.method === 'optical_flow_gpu' && (
       <div className="rounded-xl bg-[#0f1625] border border-white/[0.08] p-3 space-y-2.5">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-semibold text-zinc-200">
             Estimativa de Movimento
           </span>
           <span className="text-[10px] font-mono text-zinc-500">
-            {frameGenConfig.method === 'optical_flow_gpu'
-              ? 'Compensação de movimento'
-              : 'Mistura simples'}
+            Compensação de movimento
           </span>
         </div>
 
         <div className="space-y-1.5">
           <span className="text-[11px] text-zinc-400">
-            Qualidade da interpolação
+            {frameGenConfig.performanceMode
+              ? 'Qualidade da interpolação: o Modo Performance usa Baixa'
+              : 'Qualidade da interpolação'}
           </span>
           <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#0b111c] p-1 border border-white/[0.06]">
             {(
@@ -215,11 +216,16 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
               <button
                 key={opt.id}
                 type="button"
+                disabled={frameGenConfig.performanceMode}
                 onClick={() =>
                   onUpdateFrameGen({ motionQuality: opt.id })
                 }
-                className={`py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
-                  frameGenConfig.motionQuality === opt.id
+                className={`py-1 rounded text-[11px] font-medium transition-colors ${
+                  frameGenConfig.performanceMode
+                    ? 'cursor-not-allowed opacity-40 text-zinc-400'
+                    : 'cursor-pointer'
+                } ${
+                  frameGenConfig.motionQuality === opt.id && !frameGenConfig.performanceMode
                     ? 'bg-[#243049] text-zinc-50 border border-white/[0.1]'
                     : 'text-zinc-400 hover:text-zinc-200'
                 }`}
@@ -230,6 +236,7 @@ export const FrameGenPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx })
           </div>
         </div>
       </div>
+      )}
         </>
       )}
 

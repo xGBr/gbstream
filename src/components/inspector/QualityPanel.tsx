@@ -52,7 +52,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Gamepad2
-              className="w-3.5 h-3.5 text-amber-400 shrink-0"
+              className="w-3.5 h-3.5 text-sky-400 shrink-0"
               aria-hidden="true"
             />
             <h2 className="text-xs font-semibold text-zinc-100">
@@ -78,7 +78,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                 key={prof.id}
                 className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 transition-colors ${
                   active
-                    ? 'bg-amber-500/12 border-amber-400/50 text-amber-100'
+                    ? 'bg-sky-500/12 border-sky-400/50 text-sky-100'
                     : 'bg-[#0c1220] border-white/[0.06] text-zinc-300 hover:border-white/20'
                 }`}
               >
@@ -124,13 +124,13 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
             value={newProfileName}
             onChange={(e) => setNewProfileName(e.target.value)}
             placeholder="Novo perfil (ex: PS5, Zelda)..."
-            className="flex-1 min-w-0 bg-[#0c1220] border border-white/[0.08] rounded-md px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
+            className="flex-1 min-w-0 bg-[#0c1220] border border-white/[0.08] rounded-md px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
           />
           <button
             type="submit"
             data-testid="save-console-profile-btn"
             disabled={!newProfileName.trim()}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-500/15 border border-amber-400/40 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-40 cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-sky-500/15 border border-sky-400/40 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40 cursor-pointer shrink-0"
           >
             <Plus className="w-3 h-3" aria-hidden="true" />
             <span>Salvar</span>
@@ -141,7 +141,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Sparkles
-            className="w-4 h-4 text-amber-400 shrink-0"
+            className="w-4 h-4 text-sky-400 shrink-0"
             aria-hidden="true"
           />
           <h2 className="text-xs font-semibold text-zinc-100">
@@ -167,14 +167,14 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Sparkles
-              className="w-3.5 h-3.5 text-teal-400 shrink-0"
+              className="w-3.5 h-3.5 text-sky-400 shrink-0"
               aria-hidden="true"
             />
             <h2 className="text-xs font-semibold text-zinc-100">
               Filtros de Imagem &amp; Nitidez
             </h2>
           </div>
-          <span className="text-[10px] font-mono text-teal-300">
+          <span className="text-[10px] font-mono text-sky-300">
             {FILTER_PRESETS.find((p) => p.id === enhancements.filterPreset)?.badge ?? '60 FPS'}
           </span>
         </div>
@@ -191,7 +191,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                 title={preset.description}
                 className={`w-full px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
                   active
-                    ? 'bg-teal-500/12 border-teal-400/45 text-zinc-50'
+                    ? 'bg-sky-500/12 border-sky-400/45 text-zinc-50'
                     : 'bg-[#0c1220] border-white/[0.06] text-zinc-300 hover:border-white/20 hover:text-white'
                 }`}
               >
@@ -201,7 +201,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                     {preset.badge}
                   </span>
                   {active && (
-                    <Check className="w-3.5 h-3.5 text-teal-300" aria-hidden="true" />
+                    <Check className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
                   )}
                 </span>
               </button>
@@ -220,7 +220,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
             </span>
             <span
               data-testid="sidebar-aa-value"
-              className="font-mono text-teal-300"
+              className="font-mono text-sky-300"
             >
               {enhancements.antiAliasing === 'strong'
                 ? 'Forte'
@@ -247,7 +247,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                 onClick={() => onUpdateEnhancements({ antiAliasing: opt.id })}
                 className={`py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                   enhancements.antiAliasing === opt.id
-                    ? 'bg-[#1D2432] text-teal-200 border border-teal-400/35'
+                    ? 'bg-[#1D2432] text-sky-200 border border-sky-400/35'
                     : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
@@ -275,7 +275,7 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
             onChange={(e) =>
               onUpdateEnhancements({ clarityBoost: Number(e.target.value) })
             }
-            className="w-full accent-teal-400 cursor-pointer"
+            className="w-full accent-sky-400 cursor-pointer"
           />
         </div>
       </div>

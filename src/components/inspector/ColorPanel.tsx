@@ -24,7 +24,7 @@ export const ColorPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <SlidersHorizontal
-              className="w-3.5 h-3.5 text-emerald-400 shrink-0"
+              className="w-3.5 h-3.5 text-sky-400 shrink-0"
               aria-hidden="true"
             />
             <h2 className="text-xs font-semibold text-zinc-100">
@@ -51,7 +51,7 @@ export const ColorPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
               onClick={() => applyPreset(preset.id)}
               className={`w-full text-left px-2.5 py-2 rounded-lg border text-xs transition-colors flex items-center justify-between gap-2 cursor-pointer ${
                 active
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200 font-medium'
+                  ? 'bg-sky-500/15 border-sky-500/40 text-sky-200 font-medium'
                   : 'bg-[#0c1220] border-white/[0.06] text-zinc-300 hover:border-white/15 hover:text-white'
               }`}
             >
