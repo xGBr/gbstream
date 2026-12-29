@@ -195,6 +195,39 @@ pub async fn check_app_update(app: tauri::AppHandle) -> Result<Option<AppUpdateI
     }))
 }
 
+static UPDATE_DOWNLOADED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static UPDATE_TOTAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Quanto da atualização já foi baixado. `total` é 0 quando o servidor não informou o tamanho.
+#[derive(serde::Serialize)]
+pub struct UpdateProgress {
+    pub downloaded: u64,
+    pub total: u64,
+    /// 0 a 100; ausente enquanto o tamanho total é desconhecido.
+    pub percent: Option<u8>,
+}
+
+/// Porcentagem (0 a 100) do download, ou `None` enquanto o tamanho total é desconhecido.
+fn update_percent(downloaded: u64, total: u64) -> Option<u8> {
+    if total == 0 {
+        return None;
+    }
+    Some((downloaded.min(total) * 100 / total) as u8)
+}
+
+/// Andamento do download da atualização, lido pela barra de progresso a cada fração de segundo.
+#[tauri::command]
+pub fn get_update_progress() -> UpdateProgress {
+    use std::sync::atomic::Ordering;
+    let downloaded = UPDATE_DOWNLOADED.load(Ordering::Relaxed);
+    let total = UPDATE_TOTAL.load(Ordering::Relaxed);
+    UpdateProgress {
+        downloaded,
+        total,
+        percent: update_percent(downloaded, total),
+    }
+}
+
 /// Baixa a atualização, confere a assinatura, instala e reinicia o app.
 /// O front-end só deve chamar isto sem live nem gravação em andamento.
 #[tauri::command]
@@ -211,8 +244,19 @@ pub async fn install_app_update(app: tauri::AppHandle) -> Result<(), String> {
             update
         }
     };
+    use std::sync::atomic::Ordering;
+    UPDATE_DOWNLOADED.store(0, Ordering::Relaxed);
+    UPDATE_TOTAL.store(0, Ordering::Relaxed);
     update
-        .download_and_install(|_, _| {}, || {})
+        .download_and_install(
+            |chunk, total| {
+                UPDATE_DOWNLOADED.fetch_add(chunk as u64, Ordering::Relaxed);
+                if let Some(total) = total {
+                    UPDATE_TOTAL.store(total, Ordering::Relaxed);
+                }
+            },
+            || {},
+        )
         .await
         .map_err(|e| e.to_string())?;
     app.restart()
@@ -222,6 +266,19 @@ pub async fn install_app_update(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn get_app_version(app: tauri::AppHandle) -> String {
     app.package_info().version.to_string()
+}
+
+#[cfg(test)]
+mod update_progress_tests {
+    use super::update_percent;
+
+    #[test]
+    fn porcentagem_do_download() {
+        assert_eq!(update_percent(0, 0), None);
+        assert_eq!(update_percent(50, 200), Some(25));
+        assert_eq!(update_percent(200, 200), Some(100));
+        assert_eq!(update_percent(300, 200), Some(100));
+    }
 }
 
 #[cfg(test)]

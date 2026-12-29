@@ -6,6 +6,11 @@ import { hasVideoFrameCounter, readSourceFrames } from '../utils/sourceFrames';
 import { canSkipPreviewDraw } from '../utils/previewDraw';
 import { drawStandbyScreen } from '../utils/standbyScreen';
 import { drawFacecamPip } from '../utils/facecamPip';
+import { useFullscreenCursor } from '../hooks/useFullscreenCursor';
+import { useFacecam } from '../hooks/useFacecam';
+import { useAudioMeter } from '../hooks/useAudioMeter';
+import { useFrameClock } from '../hooks/useFrameClock';
+import { useCanvasRecorder } from '../hooks/useCanvasRecorder';
 import { buildDiagnosticReport, copyTextToClipboard } from '../utils/diagnostics';
 import { playShutterSound } from '../utils/shutter';
 import {
@@ -24,7 +29,7 @@ import {
   saveMediaBlob,
 } from '../utils/mediaSave';
 import { joinDiskPath } from '../utils/mediaLibrary';
-import { hasAudioMeterListeners, publishAudioMeterLevels } from '../utils/audioMeterStore';
+import { publishAudioMeterLevels } from '../utils/audioMeterStore';
 import {
   AlertTriangle,
   Check,
@@ -62,12 +67,8 @@ import {
 import {
   buildCanvasFilterString,
   buildImageFilterPipeline,
-  buildRecordingFileName,
-  computeAudioMeterLevel,
   computeCroppedSourceRect,
-  computeMasterMixLevel,
   detectNativeDisplayResolution,
-  evaluateAudioCapturePlan,
   evaluateFrameGenPlan,
   formatAudioSampleRate,
   formatCaptureDeviceLabel,
@@ -153,8 +154,6 @@ interface PreviewCanvasProps {
 
 type DeviceOption = CaptureDeviceOption;
 
-/** Tempo com o mouse parado, em tela cheia, até o ponteiro sumir. */
-const FULLSCREEN_CURSOR_IDLE_MS = 2500;
 
 export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   translationStyle,
@@ -244,8 +243,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const fallbackAudioStreamRef = useRef<MediaStream | null>(null);
   const recordDestStreamRef = useRef<MediaStream | null>(null);
   const recordAudioDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const recordedChunksRef = useRef<Blob[]>([]);
   const capyLogoImgRef = useRef<HTMLImageElement | null>(null);
   const sourceCountRef = useRef(0);
   const sourceCountLastTimeRef = useRef(-1);
@@ -376,42 +373,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showFullscreenHud, setShowFullscreenHud] = useState(true);
-  // Em tela cheia o ponteiro some depois de um tempo parado e volta assim que o mouse se mexe
-  const [cursorHidden, setCursorHidden] = useState(false);
-  const cursorTimerRef = useRef<number | null>(null);
-  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
-  const scheduleCursorHide = useCallback(() => {
-    if (cursorTimerRef.current) window.clearTimeout(cursorTimerRef.current);
-    cursorTimerRef.current = window.setTimeout(() => setCursorHidden(true), FULLSCREEN_CURSOR_IDLE_MS);
-  }, []);
-  const handleStagePointerMove = useCallback(
-    (event: React.MouseEvent) => {
-      // O navegador dispara "mousemove" falsos quando a tela muda sob um mouse parado: só vale se moveu de verdade
-      const last = lastPointerRef.current;
-      lastPointerRef.current = { x: event.clientX, y: event.clientY };
-      if (last && Math.abs(last.x - event.clientX) < 2 && Math.abs(last.y - event.clientY) < 2) return;
-      setCursorHidden(false);
-      scheduleCursorHide();
-    },
-    [scheduleCursorHide]
-  );
-  const handleStagePointerDown = useCallback(() => {
-    setCursorHidden(false);
-    scheduleCursorHide();
-  }, [scheduleCursorHide]);
-  useEffect(() => {
-    if (!isFullscreen) {
-      if (cursorTimerRef.current) window.clearTimeout(cursorTimerRef.current);
-      cursorTimerRef.current = null;
-      lastPointerRef.current = null;
-      setCursorHidden(false);
-      return;
-    }
-    scheduleCursorHide();
-    return () => {
-      if (cursorTimerRef.current) window.clearTimeout(cursorTimerRef.current);
-    };
-  }, [isFullscreen, scheduleCursorHide]);
+  const { cursorHidden, handleStagePointerMove, handleStagePointerDown } = useFullscreenCursor(isFullscreen);
   const [nativeDisplay, setNativeDisplay] = useState(() =>
     detectNativeDisplayResolution(
       typeof window !== 'undefined' ? window.screen.width : 1920,
@@ -1279,134 +1241,26 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     }
   }, [micConfig.enabled, micConfig.muted, micConfig.gain]);
 
-  // Medidor de Áudio (VU Meter) em tempo real — roda apenas quando há sinal HDMI ou Mic ativo
-  useEffect(() => {
-    if (!hasSignal && !micConfig.enabled) {
-      publishAudioMeterLevels(INITIAL_AUDIO_METER_LEVELS);
-      return;
-    }
+  const audioMeterRefs = useMemo(
+    () => ({
+      hdmiAnalyser: hdmiAnalyserRef,
+      micAnalyser: micAnalyserRef,
+      hdmiLimiter: hdmiLimiterNodeRef,
+      micLimiter: micLimiterNodeRef,
+    }),
+    []
+  );
+  useAudioMeter(hasSignal, hdmiMuted, micConfig, audioMeterRefs);
 
-    const hdmiBuf = new Float32Array(256);
-    const micBuf = new Float32Array(256);
-
-    const timer = window.setInterval(() => {
-      // Sem nenhuma barra de áudio na tela (painel fechado, outra aba), não há o que medir
-      if (document.hidden || !hasAudioMeterListeners()) return;
-      const hdmiAn = hdmiAnalyserRef.current;
-      const micAn = micAnalyserRef.current;
-      if (!hdmiAn && !micAn) {
-        publishAudioMeterLevels(INITIAL_AUDIO_METER_LEVELS);
-        return;
-      }
-
-      let hdmiRes = { rmsPct: 0, peakPct: 0, db: -60, clipping: false };
-      if (hdmiAn && !hdmiMuted) {
-        hdmiAn.getFloatTimeDomainData(hdmiBuf);
-        hdmiRes = computeAudioMeterLevel(hdmiBuf);
-      }
-      let micRes = { rmsPct: 0, peakPct: 0, db: -60, clipping: false };
-      if (micAn && micConfig.enabled && !micConfig.muted) {
-        micAn.getFloatTimeDomainData(micBuf);
-        micRes = computeAudioMeterLevel(micBuf);
-      }
-
-      const masterRes = computeMasterMixLevel({
-        hdmiPeakPct: hdmiRes.peakPct,
-        hdmiDb: hdmiRes.db,
-        hdmiMuted,
-        micPeakPct: micRes.peakPct,
-        micDb: micRes.db,
-        micActive: micConfig.enabled,
-        micMuted: micConfig.muted,
-      });
-
-      const hdmiRed = hdmiLimiterNodeRef.current ? Math.abs(hdmiLimiterNodeRef.current.reduction || 0) : 0;
-      const micRed = micLimiterNodeRef.current ? Math.abs(micLimiterNodeRef.current.reduction || 0) : 0;
-
-      publishAudioMeterLevels({
-        hdmiPeakPct: hdmiRes.peakPct,
-        hdmiRmsPct: hdmiRes.rmsPct,
-        hdmiDb: hdmiRes.db,
-        hdmiClipping: hdmiRes.clipping,
-        micPeakPct: micRes.peakPct,
-        micRmsPct: micRes.rmsPct,
-        micDb: micRes.db,
-        micClipping: micRes.clipping,
-        masterPeakPct: masterRes.masterPeakPct,
-        masterDb: masterRes.masterDb,
-        masterClipping: masterRes.masterClipping,
-        limiterReductionDb: Number(Math.max(hdmiRed, micRed).toFixed(1)),
-        active: true,
-      });
-    }, 85);
-
-    return () => window.clearInterval(timer);
-  }, [hasSignal, hdmiMuted, micConfig.enabled, micConfig.muted]);
-
-  // Câmera Picture-in-Picture (Facecam) independente da placa de captura
-  useEffect(() => {
-    const stopFacecam = () => {
-      if (facecamStreamRef.current) {
-        facecamStreamRef.current.getTracks().forEach((t) => t.stop());
-        facecamStreamRef.current = null;
-      }
-      if (facecamVideoRef.current) {
-        facecamVideoRef.current.srcObject = null;
-      }
-      facecamActiveRef.current = false;
-    };
-
-    if (!facecamConfig.enabled || !navigator.mediaDevices?.getUserMedia) {
-      stopFacecam();
-      onFacecamStatus?.(null);
-      return;
-    }
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const camStream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            deviceId: facecamConfig.deviceId ? { exact: facecamConfig.deviceId } : undefined,
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-            frameRate: { ideal: 30 },
-          },
-          audio: false,
-        });
-        if (cancelled) {
-          camStream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        stopFacecam();
-        facecamStreamRef.current = camStream;
-        if (facecamVideoRef.current) {
-          facecamVideoRef.current.srcObject = camStream;
-          facecamVideoRef.current.muted = true;
-          await facecamVideoRef.current.play().catch(() => undefined);
-        }
-        facecamActiveRef.current = true;
-        forceStandbyRedrawRef.current = true;
-        const camLabel = formatCaptureDeviceLabel(
-          camStream.getVideoTracks()[0]?.label || '',
-          0
-        );
-        onFacecamStatus?.(`Facecam ativa: ${camLabel}`);
-      } catch {
-        if (!cancelled) {
-          stopFacecam();
-          onFacecamStatus?.(
-            'Webcam indisponível ou permissão negada — prévia de posicionamento exibida no palco.'
-          );
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      stopFacecam();
-    };
-  }, [facecamConfig.enabled, facecamConfig.deviceId, onFacecamStatus]);
+  useFacecam({
+    config: facecamConfig,
+    onStatus: onFacecamStatus,
+    videoRef: facecamVideoRef,
+    streamRef: facecamStreamRef,
+    activeRef: facecamActiveRef,
+    forceRedrawRef: forceStandbyRedrawRef,
+    isStudioTabActive,
+  });
 
   const startPhysicalCapture = useCallback(
     async (deviceId?: string): Promise<{ connected: boolean; label: string }> => {
@@ -1610,17 +1464,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     };
   }, []);
 
-  // Garante retomada do vídeo da facecam ao voltar para a aba Captura USB
-  useEffect(() => {
-    if (!isStudioTabActive) return;
-    if (facecamActiveRef.current && facecamVideoRef.current?.srcObject) {
-      if (facecamVideoRef.current.paused) {
-        facecamVideoRef.current.play().catch(() => undefined);
-      }
-      forceStandbyRedrawRef.current = true;
-    }
-  }, [isStudioTabActive]);
-
   // Troca entrada de áudio USB ao vivo se o usuário mudar o dispositivo no Mixer
   const prevAudioInputRef = useRef(selectedAudioInputId);
   useEffect(() => {
@@ -1818,157 +1661,24 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     hdrSupport.supported,
   ]);
 
-  // Clock Web Worker sem throttling para manter 60 fps constantes mesmo quando o CapiView
-  // fica atrás de um jogo em tela cheia durante a gravação.
-  useEffect(() => {
-    if (!isRecording) return;
-    const targetFps = Math.min(120, Math.max(30, effectiveFpsRef.current || 60));
-    const intervalMs = Math.max(8, Math.floor(1000 / targetFps));
-    const minGapMs = Math.max(7, 1000 / targetFps - 2);
+  useFrameClock(isRecording, effectiveFpsRef, lastDrawMsRef, drawFrameRef);
 
-    const onTick = () => {
-      const now = performance.now();
-      if (now - lastDrawMsRef.current >= minGapMs) {
-        drawFrameRef.current?.(now);
-      }
-    };
-
-    let worker: Worker | null = null;
-    let workerUrl: string | null = null;
-    let fallbackTimer: number | null = null;
-
-    try {
-      const workerCode = `
-        let timer = null;
-        self.onmessage = (e) => {
-          if (e.data && e.data.type === 'start') {
-            if (timer) clearInterval(timer);
-            const ms = Math.max(8, Math.min(66, Number(e.data.intervalMs) || 16));
-            timer = setInterval(() => self.postMessage(0), ms);
-          } else if (e.data && e.data.type === 'stop') {
-            if (timer) { clearInterval(timer); timer = null; }
-          }
-        };
-      `;
-      const blob = new Blob([workerCode], { type: 'application/javascript' });
-      workerUrl = URL.createObjectURL(blob);
-      worker = new Worker(workerUrl);
-      worker.onmessage = onTick;
-      worker.postMessage({ type: 'start', intervalMs });
-    } catch {
-      fallbackTimer = window.setInterval(onTick, intervalMs);
-    }
-
-    return () => {
-      if (worker) {
-        try {
-          worker.postMessage({ type: 'stop' });
-          worker.terminate();
-        } catch {
-          // ignore
-        }
-      }
-      if (workerUrl) {
-        URL.revokeObjectURL(workerUrl);
-      }
-      if (fallbackTimer !== null) {
-        window.clearInterval(fallbackTimer);
-      }
-    };
-  }, [isRecording]);
-
-  const recordedUrlRef = useRef<string | null>(null);
-  // Sempre a versão mais recente: o fim da gravação (onstop) acontece muito depois de ela começar
-  const onRecordingBlobRef = useRef(onRecordingBlob);
-  onRecordingBlobRef.current = onRecordingBlob;
-
-  useEffect(() => {
-    if (!isRecording) {
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-        mediaRecorderRef.current.stop();
-      }
-      return;
-    }
-
-    const canvas = canvasRef.current;
-    if (!canvas || typeof MediaRecorder === 'undefined') return;
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') return;
-
-    try {
-      const videoStream = canvas.captureStream(effectiveFps);
-      const combinedTracks = [...videoStream.getVideoTracks()];
-      const audioTracks =
-        recordDestStreamRef.current?.getAudioTracks() ??
-        destAudioStreamRef.current?.getAudioTracks() ??
-        [];
-      if (audioTracks.length > 0) {
-        combinedTracks.push(audioTracks[0]);
-      }
-      const stream = new MediaStream(combinedTracks);
-
-      const audioPlan = evaluateAudioCapturePlan(
-        audioQuality,
-        audioCapabilities,
-        recordingConfig.format
-      );
-      const preferredMime =
-        recordingConfig.format === 'mp4' &&
-        !audioPlan.isLosslessCodec &&
-        MediaRecorder.isTypeSupported('video/mp4;codecs=avc1,mp4a.40.2')
-          ? 'video/mp4;codecs=avc1,mp4a.40.2'
-          : recordingConfig.format === 'mp4' &&
-            MediaRecorder.isTypeSupported('video/mp4;codecs=avc1')
-          ? 'video/mp4;codecs=avc1'
-          : MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
-          ? 'video/webm;codecs=vp9,opus'
-          : MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-          ? 'video/webm;codecs=vp9'
-          : 'video/webm';
-
-      const targetAudioBps = Math.min(
-        510000,
-        Math.max(128000, audioPlan.estimatedAudioBitrateKbps * 1000)
-      );
-      const recorder = new MediaRecorder(stream, {
-        mimeType: preferredMime,
-        audioBitsPerSecond: targetAudioBps,
-        videoBitsPerSecond: recordingConfig.bitrateKbps * 1000,
-      });
-      recordedChunksRef.current = [];
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) recordedChunksRef.current.push(e.data);
-      };
-      recorder.onstop = () => {
-        const blob = new Blob(recordedChunksRef.current, { type: preferredMime });
-        if (recordedUrlRef.current) URL.revokeObjectURL(recordedUrlRef.current);
-        // O captureStream do canvas não precisa mais produzir quadros (o áudio é compartilhado: fica)
-        videoStream.getVideoTracks().forEach((t) => t.stop());
-        // No app instalado o arquivo já vai para o disco: não mantém uma cópia do vídeo na memória
-        const url = canSaveToDisk() ? null : URL.createObjectURL(blob);
-        recordedUrlRef.current = url;
-        setRecordedUrl(url);
-        setLastFileName(
-          buildRecordingFileName(
-            recordingConfig.filenamePattern,
-            recordingConfig.format
-          )
-        );
-        onRecordingBlobRef.current(blob);
-      };
-      recorder.start();
-      mediaRecorderRef.current = recorder;
-    } catch {
-      setDeviceStatus('Gravação local via navegador indisponível neste ambiente.');
-    }
-  }, [
+  useCanvasRecorder({
     isRecording,
+    canvasRef,
     effectiveFps,
-    recordingConfig.format,
-    recordingConfig.filenamePattern,
-    recordingConfig.bitrateKbps,
+    recordingConfig,
     audioQuality,
     audioCapabilities,
-  ]);
+    recordAudioStreamRef: recordDestStreamRef,
+    liveAudioStreamRef: destAudioStreamRef,
+    onBlob: onRecordingBlob,
+    onFinished: (url, fileName) => {
+      setRecordedUrl(url);
+      setLastFileName(fileName);
+    },
+    onUnavailable: () => setDeviceStatus('Gravação local via navegador indisponível neste ambiente.'),
+  });
 
   const handleTakeScreenshot = useCallback(() => {
     const canvas = canvasRef.current;

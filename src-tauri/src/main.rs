@@ -51,6 +51,7 @@ fn main() {
             commands::show_main_window,
             commands::check_app_update,
             commands::install_app_update,
+            commands::get_update_progress,
         ])
         .run(tauri::generate_context!())
         .expect("Falha ao iniciar o CapiView");
