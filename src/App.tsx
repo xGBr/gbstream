@@ -3,6 +3,8 @@ import { checkForUpdate, RELEASES_PAGE, type UpdateInfo } from './utils/updateCh
 import { PreviewCanvas } from './components/PreviewCanvas';
 import { StatusBar } from './components/StatusBar';
 import { useFreeStorage } from './hooks/useFreeStorage';
+import { useMediaGallery } from './hooks/useMediaGallery';
+import { useHotkeys } from './hooks/useHotkeys';
 import { describeAudioFormat, formatSignalShort } from './utils/headerStatus';
 import { HeaderReadout, TopBar } from './components/TopBar';
 import { useDebouncedValue } from './hooks/useDebouncedValue';
@@ -14,17 +16,10 @@ import {
   canSaveToDisk,
   describeSavedFolder,
   fileToAssetUrl,
-  listMediaFiles,
-  renameMediaFile,
   saveMediaBlob,
 } from './utils/mediaSave';
 import {
-  itemDiskPath,
   joinDiskPath,
-  loadHiddenMediaKeys,
-  mediaKey,
-  mergeDiskMedia,
-  saveHiddenMediaKeys,
 } from './utils/mediaLibrary';
 import { useGameTranslation, type TranslationFrameGrabber } from './hooks/useGameTranslation';
 import {
@@ -59,7 +54,6 @@ import type {
   FilterPresetId,
   FacecamConfig,
   FrameGenConfig,
-  GalleryMediaItem,
   HotkeyActionId,
   HotkeyBindings,
   HotkeyPresetId,
@@ -100,7 +94,6 @@ import {
   isElgatoAudioDevice,
   isLoopbackAudioInput,
   isVirtualAudioCableDevice,
-  matchHotkeyEvent,
   normalizeAudioCapabilities,
   resolveFilterPresetPatch,
   snapRefreshRateHz,
@@ -382,7 +375,16 @@ export default function App() {
   const [hotkeyBindings, setHotkeyBindings] = useState<HotkeyBindings>(() =>
     sanitizeHotkeyBindings(loadSaved<unknown>(STORAGE_KEYS.hotkeyBindings, {}))
   );
-  const [galleryItems, setGalleryItems] = useState<GalleryMediaItem[]>([]);
+  // O campo da pasta é digitado tecla a tecla: espaço livre e Galeria só consultam o disco quando o caminho assenta
+  const settledOutputDir = useDebouncedValue(recordingConfig.outputDir, 700);
+  const {
+    galleryItems,
+    setGalleryItems,
+    handleAddGalleryItem,
+    handleRenameGalleryItem,
+    handleUpdateGalleryTrim,
+    handleDeleteGalleryItem,
+  } = useMediaGallery(settledOutputDir, setAppError);
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [lastBackupSavedAt, setLastBackupSavedAt] = useState<string | null>(() =>
@@ -687,8 +689,6 @@ export default function App() {
     true
   );
 
-  // O campo da pasta é digitado tecla a tecla: espaço livre e Galeria só consultam o disco quando o caminho assenta
-  const settledOutputDir = useDebouncedValue(recordingConfig.outputDir, 700);
   const freeStorageBytes = useFreeStorage(settledOutputDir, isRecording ? 10000 : 30000);
 
   const finalizeRecordingSession = useCallback(
@@ -921,243 +921,115 @@ export default function App() {
     setActiveConsoleProfileId(DEFAULT_CONSOLE_PROFILES[0].id);
   }, []);
 
-  // Galeria Integrada de Clipes e Screenshots
-  const handleAddGalleryItem = useCallback((item: GalleryMediaItem) => {
-    setGalleryItems((prev) => [item, ...prev]);
-  }, []);
-
-  // Galeria persistente: ao abrir (e ao trocar a pasta de capturas), traz o que já está salvo no disco.
-  const hiddenGalleryKeysRef = useRef<Set<string> | null>(null);
-  const getHiddenGalleryKeys = useCallback(() => {
-    if (!hiddenGalleryKeysRef.current) {
-      hiddenGalleryKeysRef.current = loadHiddenMediaKeys(
-        typeof localStorage !== 'undefined' ? localStorage : null
-      );
-    }
-    return hiddenGalleryKeysRef.current;
-  }, []);
-
-  useEffect(() => {
-    if (!canSaveToDisk()) return;
-    let cancelled = false;
-    void listMediaFiles(settledOutputDir).then((files) => {
-      if (cancelled || !files) return;
-      setGalleryItems((prev) =>
-        mergeDiskMedia(prev, files, getHiddenGalleryKeys(), fileToAssetUrl)
-      );
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [settledOutputDir, getHiddenGalleryKeys]);
-
-  const handleRenameGalleryItem = useCallback(
-    (id: string, nextFileName: string) => {
-      const target = galleryItems.find((item) => item.id === id);
-      const diskPath = target ? itemDiskPath(target) : null;
-      const applyName = (fileName: string) =>
-        setGalleryItems((prev) =>
-          prev.map((item) =>
-            item.id === id
-              ? {
-                  ...item,
-                  fileName,
-                  // Arquivo no disco (da pasta ou capturado nesta sessão): o endereço acompanha o novo nome.
-                  // Só fica como está o que existe apenas em memória (blob:/data:).
-                  url:
-                    !diskPath || item.url.startsWith('blob:') || item.url.startsWith('data:')
-                      ? item.url
-                      : fileToAssetUrl(joinDiskPath(item.outputDir, fileName)),
-                }
-              : item
-          )
+  // Atalhos do teclado: a mesma função serve a qualquer origem de atalho (janela agora, sistema inteiro depois)
+  const runHotkeyAction = useCallback(
+    (action: HotkeyActionId) => {
+    switch (action) {
+      case 'toggleCaptureConnection':
+        studioActionsRef.current?.toggleCaptureConnection();
+        showHotkeyNotice(
+          hasCaptureSignal
+            ? 'Atalho: Desconectando placa de captura...'
+            : 'Atalho: Conectando placa de captura...'
         );
-      if (!target || !diskPath || !canSaveToDisk()) {
-        applyName(nextFileName);
-        return;
-      }
-      // Arquivo no disco: renomeia o arquivo de verdade, para o nome valer também na próxima abertura.
-      renameMediaFile(target.outputDir, target.fileName, nextFileName)
-        .then(applyName)
-        .catch((error: unknown) => {
-          setAppError(
-            `Não foi possível renomear o arquivo: ${error instanceof Error ? error.message : String(error)}`
-          );
-        });
-    },
-    [galleryItems]
-  );
-
-  const handleUpdateGalleryTrim = useCallback(
-    (id: string, trimStartSec: number, trimEndSec: number) => {
-      setGalleryItems((prev) =>
-        prev.map((item) =>
-          item.id === id ? { ...item, trimStartSec, trimEndSec } : item
-        )
-      );
-    },
-    []
-  );
-
-  const handleDeleteGalleryItem = useCallback((id: string) => {
-    setGalleryItems((prev) => {
-      const target = prev.find((item) => item.id === id);
-      if (target && itemDiskPath(target)) {
-        // Só tira da Galeria: o arquivo continua na pasta, e fica oculto nas próximas aberturas.
-        const hidden = getHiddenGalleryKeys();
-        hidden.add(mediaKey(target.outputDir, target.fileName));
-        saveHiddenMediaKeys(typeof localStorage !== 'undefined' ? localStorage : null, hidden);
-      }
-      if (target && target.url.startsWith('blob:') && target.kind !== 'recording') {
-        URL.revokeObjectURL(target.url);
-      }
-      return prev.filter((item) => item.id !== id);
-    });
-  }, [getHiddenGalleryKeys]);
-
-  // Atalhos Globais de Teclado (Hotkeys)
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || shortcutsModalOpen) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable ||
-          target.closest('[data-hotkey-capture="true"]'))
-      ) {
-        return;
-      }
-
-      // Guia de Atalhos (F1 ou Shift+?)
-      if (
-        !e.ctrlKey &&
-        !e.altKey &&
-        !e.metaKey &&
-        ((e.key === 'F1' && !e.shiftKey) || e.key === '?')
-      ) {
-        e.preventDefault();
-        setShortcutsModalOpen(true);
-        return;
-      }
-
-      const actions = Object.keys(hotkeyBindings) as HotkeyActionId[];
-      const matched = actions.find((actionId) =>
-        matchHotkeyEvent(hotkeyBindings[actionId], e)
-      );
-      if (!matched) return;
-
-      e.preventDefault();
-      switch (matched) {
-        case 'toggleCaptureConnection':
-          studioActionsRef.current?.toggleCaptureConnection();
+        break;
+      case 'forceReconnect':
+        studioActionsRef.current?.forceReconnect();
+        showHotkeyNotice('Atalho: Reconectando placa de captura...');
+        break;
+      case 'toggleRecording':
+        // Só avisa quando a gravação mudou de fato: com a configuração inválida o erro já aparece na aba Gravação
+        if (handleToggleRecording()) {
           showHotkeyNotice(
-            hasCaptureSignal
-              ? 'Atalho: Desconectando placa de captura...'
-              : 'Atalho: Conectando placa de captura...'
+            isRecording ? 'Atalho: Gravação finalizada' : 'Atalho: Gravação iniciada'
           );
-          break;
-        case 'forceReconnect':
-          studioActionsRef.current?.forceReconnect();
-          showHotkeyNotice('Atalho: Reconectando placa de captura...');
-          break;
-        case 'toggleRecording':
-          // Só avisa quando a gravação mudou de fato: com a configuração inválida o erro já aparece na aba Gravação
-          if (handleToggleRecording()) {
-            showHotkeyNotice(
-              isRecording ? 'Atalho: Gravação finalizada' : 'Atalho: Gravação iniciada'
-            );
-          }
-          break;
-        case 'takeScreenshot':
-          studioActionsRef.current?.takeScreenshot();
-          showHotkeyNotice('Atalho: Screenshot capturado na Galeria');
-          break;
-        case 'toggleHdmiMute':
-          setHdmiMuted((prev) => {
-            showHotkeyNotice(
-              prev ? 'Atalho: Áudio HDMI ativado' : 'Atalho: Áudio HDMI silenciado'
-            );
-            return !prev;
-          });
-          break;
-        case 'toggleMicMute':
-          setMicConfig((prev) => {
-            showHotkeyNotice(
-              prev.muted ? 'Atalho: Microfone ativado' : 'Atalho: Microfone silenciado'
-            );
-            return { ...prev, muted: !prev.muted };
-          });
-          break;
-        case 'toggleZeroLatency':
-          setAudioQuality((prev) => {
-            const next = !prev.zeroLatencyMode;
-            showHotkeyNotice(
-              next
-                ? 'Atalho: Modo Latência Zero ativado'
-                : 'Atalho: Modo Latência Zero desativado'
-            );
-            return { ...prev, zeroLatencyMode: next };
-          });
-          break;
-        case 'toggleFullscreen':
-          studioActionsRef.current?.toggleFullscreen();
-          break;
-        case 'toggleFitMode':
-          setFitMode((prev) => {
-            const next = prev === 'cover' ? 'contain' : 'cover';
-            showHotkeyNotice(
-              next === 'cover'
-                ? 'Atalho: Tela em modo Preencher (Cover)'
-                : 'Atalho: Tela em modo Ajustar (Contain)'
-            );
-            return next;
-          });
-          break;
-        case 'toggleInspectorSidebar':
-          setActiveTab((prev) => {
-            const next = prev === 'settings' ? 'studio' : 'settings';
-            showHotkeyNotice(
-              next === 'settings' ? 'Atalho: Configurações abertas' : 'Atalho: Voltou para a Captura USB'
-            );
-            return next;
-          });
-          break;
-        case 'toggleFrameGen':
-          setFrameGenConfig((prev) => {
-            const next = !prev.enabled;
-            showHotkeyNotice(
-              next
-                ? `Atalho: Frame Gen (${prev.multiplier}X) ativado`
-                : 'Atalho: Frame Gen desativado'
-            );
-            return { ...prev, enabled: next };
-          });
-          break;
-        case 'toggleTranslation':
-          setTranslationConfig((prev) => {
-            const next = !prev.enabled;
-            showHotkeyNotice(
-              next ? 'Atalho: Tradução do jogo ativada' : 'Atalho: Tradução do jogo desativada'
-            );
-            return { ...prev, enabled: next };
-          });
-          break;
-      }
-    };
+        }
+        break;
+      case 'takeScreenshot':
+        studioActionsRef.current?.takeScreenshot();
+        showHotkeyNotice('Atalho: Screenshot capturado na Galeria');
+        break;
+      case 'toggleHdmiMute':
+        setHdmiMuted((prev) => {
+          showHotkeyNotice(
+            prev ? 'Atalho: Áudio HDMI ativado' : 'Atalho: Áudio HDMI silenciado'
+          );
+          return !prev;
+        });
+        break;
+      case 'toggleMicMute':
+        setMicConfig((prev) => {
+          showHotkeyNotice(
+            prev.muted ? 'Atalho: Microfone ativado' : 'Atalho: Microfone silenciado'
+          );
+          return { ...prev, muted: !prev.muted };
+        });
+        break;
+      case 'toggleZeroLatency':
+        setAudioQuality((prev) => {
+          const next = !prev.zeroLatencyMode;
+          showHotkeyNotice(
+            next
+              ? 'Atalho: Modo Latência Zero ativado'
+              : 'Atalho: Modo Latência Zero desativado'
+          );
+          return { ...prev, zeroLatencyMode: next };
+        });
+        break;
+      case 'toggleFullscreen':
+        studioActionsRef.current?.toggleFullscreen();
+        break;
+      case 'toggleFitMode':
+        setFitMode((prev) => {
+          const next = prev === 'cover' ? 'contain' : 'cover';
+          showHotkeyNotice(
+            next === 'cover'
+              ? 'Atalho: Tela em modo Preencher (Cover)'
+              : 'Atalho: Tela em modo Ajustar (Contain)'
+          );
+          return next;
+        });
+        break;
+      case 'toggleInspectorSidebar':
+        setActiveTab((prev) => {
+          const next = prev === 'settings' ? 'studio' : 'settings';
+          showHotkeyNotice(
+            next === 'settings' ? 'Atalho: Configurações abertas' : 'Atalho: Voltou para a Captura USB'
+          );
+          return next;
+        });
+        break;
+      case 'toggleFrameGen':
+        setFrameGenConfig((prev) => {
+          const next = !prev.enabled;
+          showHotkeyNotice(
+            next
+              ? `Atalho: Frame Gen (${prev.multiplier}X) ativado`
+              : 'Atalho: Frame Gen desativado'
+          );
+          return { ...prev, enabled: next };
+        });
+        break;
+      case 'toggleTranslation':
+        setTranslationConfig((prev) => {
+          const next = !prev.enabled;
+          showHotkeyNotice(
+            next ? 'Atalho: Tradução do jogo ativada' : 'Atalho: Tradução do jogo desativada'
+          );
+          return { ...prev, enabled: next };
+        });
+        break;
+    }
+    },
+    [hasCaptureSignal, handleToggleRecording, isRecording, showHotkeyNotice]
+  );
 
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    shortcutsModalOpen,
-    hotkeyBindings,
-    hasCaptureSignal,
-    handleToggleRecording,
-    isRecording,
-    showHotkeyNotice,
-  ]);
+  useHotkeys({
+    bindings: hotkeyBindings,
+    disabled: shortcutsModalOpen,
+    onAction: runHotkeyAction,
+    onHelp: () => setShortcutsModalOpen(true),
+  });
 
   const appUpdater = useAppUpdater(isRecording);
 
@@ -1422,11 +1294,31 @@ export default function App() {
         >
           <span>
             {appUpdater.state.kind === 'installing'
-              ? 'Baixando e instalando… o CapiView reinicia sozinho.'
+              ? appUpdater.installPercent !== null && appUpdater.installPercent < 100
+                ? `Baixando a atualização… ${appUpdater.installPercent}%`
+                : appUpdater.installPercent === 100
+                ? 'Instalando… o CapiView reinicia sozinho.'
+                : 'Baixando e instalando… o CapiView reinicia sozinho.'
               : isRecording
               ? `Versão ${formatVersion(appUpdater.state.version)} disponível. Instale depois da gravação.`
               : `Nova versão disponível (${formatVersion(appUpdater.state.version)})`}
           </span>
+          {appUpdater.state.kind === 'installing' && appUpdater.installPercent !== null && (
+            <div
+              role="progressbar"
+              aria-label="Progresso do download da atualização"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={appUpdater.installPercent}
+              data-testid="update-progress"
+              className="h-1.5 w-28 rounded-full bg-white/10 overflow-hidden"
+            >
+              <div
+                className="h-full rounded-full bg-sky-400 transition-[width] duration-300"
+                style={{ width: `${appUpdater.installPercent}%` }}
+              />
+            </div>
+          )}
           {appUpdater.state.kind !== 'installing' && (
             <button
               type="button"

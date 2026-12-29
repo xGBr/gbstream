@@ -51,6 +51,45 @@ describe('atualização automática', () => {
   });
 });
 
+describe('progresso do download da atualização', () => {
+  test('mostra a barra e a porcentagem enquanto baixa', async () => {
+    const { page, context } = await openApp(browser, preview.url, {
+      init: () => {
+        window.__percent = 0;
+        window.__tauriOverrides = {
+          check_app_update: () => Promise.resolve({ version: '9.9.9' }),
+          // A instalação "demora": o teste controla o andamento pelo get_update_progress
+          install_app_update: () => new Promise(() => undefined),
+          get_update_progress: () =>
+            Promise.resolve({ downloaded: window.__percent, total: 100, percent: window.__percent }),
+        };
+      },
+    });
+    try {
+      await page.locator('[data-testid="update-install-btn"]').waitFor({ timeout: 15000 });
+      await page.locator('[data-testid="update-install-btn"]').click();
+      await page.evaluate(() => { window.__percent = 42; });
+      const bar = page.locator('[data-testid="update-progress"]');
+      await bar.waitFor({ timeout: 5000 });
+      await page.waitForFunction(
+        () => document.querySelector('[data-testid="update-progress"]')?.getAttribute('aria-valuenow') === '42',
+        null,
+        { timeout: 5000 }
+      );
+      const banner = await page.locator('[data-testid="update-banner"]').textContent();
+      assert.match(banner, /42%/);
+      await page.evaluate(() => { window.__percent = 100; });
+      await page.waitForFunction(
+        () => /Instalando/.test(document.querySelector('[data-testid="update-banner"]')?.textContent ?? ''),
+        null,
+        { timeout: 5000 }
+      );
+    } finally {
+      await context.close();
+    }
+  });
+});
+
 describe('medição do sistema', () => {
   test('o cabeçalho mostra CPU em todas as abas e a leitura do host continua em 2 s', async () => {
     const { page, context } = await openApp(browser, preview.url);

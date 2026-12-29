@@ -33,6 +33,8 @@ export interface AppUpdater {
   installError: string | null;
   /** Versão anterior, quando o app acabou de ser atualizado. */
   updatedFrom: string | null;
+  /** Porcentagem do download (0 a 100) durante a instalação; null se ainda não há número. */
+  installPercent: number | null;
   bannerDismissed: boolean;
   dismissBanner: () => void;
   check: () => void;
@@ -51,6 +53,7 @@ export function useAppUpdater(busy: boolean): AppUpdater {
   const [installError, setInstallError] = useState<string | null>(null);
   const [updatedFrom, setUpdatedFrom] = useState<string | null>(null);
   const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [installPercent, setInstallPercent] = useState<number | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
   const busyRef = useRef(busy);
@@ -87,6 +90,7 @@ export function useAppUpdater(busy: boolean): AppUpdater {
     if (!invoke || busyRef.current || current.kind !== 'available') return;
     setInstallFailed(false);
     setInstallError(null);
+    setInstallPercent(null);
     setState({ kind: 'installing', version: current.version });
     // Em caso de sucesso o app reinicia sozinho
     invoke('install_app_update').catch((e: unknown) => {
@@ -116,7 +120,21 @@ export function useAppUpdater(busy: boolean): AppUpdater {
     };
   }, [check]);
 
+  // Durante a instalação pergunta ao app, a cada 400 ms, quanto do download já chegou
+  const installing = state.kind === 'installing';
+  useEffect(() => {
+    if (!installing) return;
+    const invoke = getInvoke();
+    if (!invoke) return;
+    const timer = window.setInterval(() => {
+      invoke<{ percent: number | null }>('get_update_progress')
+        .then((p) => setInstallPercent(typeof p?.percent === 'number' ? p.percent : null))
+        .catch(() => undefined);
+    }, 400);
+    return () => window.clearInterval(timer);
+  }, [installing]);
+
   const dismissBanner = useCallback(() => setBannerDismissed(true), []);
 
-  return { supported, version, state, installFailed, installError, updatedFrom, bannerDismissed, dismissBanner, check, install };
+  return { supported, version, state, installFailed, installError, updatedFrom, installPercent, bannerDismissed, dismissBanner, check, install };
 }
