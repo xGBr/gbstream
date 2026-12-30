@@ -6,6 +6,8 @@ mod media;
 mod metrics;
 mod ocr;
 
+use tauri::webview::{PermissionKind, PermissionResponse};
+
 /// Impede que o WebView2 reduza timers e quadros quando o CapiView fica em segundo plano
 /// atrás de um jogo em tela cheia durante a gravação.
 #[cfg(target_os = "windows")]
@@ -20,11 +22,23 @@ fn disable_webview_background_throttling() {
     std::env::set_var(VARIABLE, merged);
 }
 
+/// O CapiView só carrega a própria interface local e precisa de microfone e câmera (entrada
+/// da placa de captura). Aprova esses dois pedidos direto, sem depender do aviso do WebView2,
+/// que com a janela ainda oculta ou com vários pedidos juntos quase nunca aparecia.
+/// Qualquer outra permissão segue o comportamento padrão.
+fn media_permission_response(kind: PermissionKind) -> PermissionResponse {
+    match kind {
+        PermissionKind::Microphone | PermissionKind::Camera => PermissionResponse::Allow,
+        _ => PermissionResponse::Default,
+    }
+}
+
 fn main() {
     #[cfg(target_os = "windows")]
     disable_webview_background_throttling();
 
     tauri::Builder::default()
+        .on_permission_request(|_, kind| media_permission_response(kind))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             metrics::prime();
@@ -55,4 +69,25 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("Falha ao iniciar o CapiView");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aprova_somente_microfone_e_camera() {
+        assert!(matches!(
+            media_permission_response(PermissionKind::Microphone),
+            PermissionResponse::Allow
+        ));
+        assert!(matches!(
+            media_permission_response(PermissionKind::Camera),
+            PermissionResponse::Allow
+        ));
+        assert!(matches!(
+            media_permission_response(PermissionKind::Geolocation),
+            PermissionResponse::Default
+        ));
+    }
 }
