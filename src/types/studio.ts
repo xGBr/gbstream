@@ -265,7 +265,11 @@ export type HotkeyActionId =
   | 'toggleFitMode'
   | 'toggleInspectorSidebar'
   | 'toggleFrameGen'
-  | 'toggleTranslation';
+  | 'toggleTranslation'
+  | 'toggleAlwaysOnTop'
+  | 'toggleCompactMode'
+  | 'volumeUp'
+  | 'volumeDown';
 
 export type HotkeyBindings = Record<HotkeyActionId, string>;
 

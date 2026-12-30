@@ -124,6 +124,11 @@ interface PreviewCanvasProps {
   micConfig: MicInputConfig;
   onMicStatus?: (status: string | null) => void;
   isStudioTabActive?: boolean;
+  /** Mini-player: só o vídeo, sem barra de ferramentas, ocupando a janela inteira. */
+  compactMode?: boolean;
+  onExitCompact?: () => void;
+  /** Roda do mouse sobre o vídeo (tela cheia e mini-player): +5 ou -5 no volume. */
+  onVolumeDelta?: (delta: number) => void;
   perfMetrics?: SystemPerformanceMetrics;
   perfOverlayVisible?: boolean;
   /** Itens na Galeria (selo do botão Galeria da barra de ferramentas). */
@@ -189,6 +194,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   micConfig,
   onMicStatus,
   isStudioTabActive = true,
+  compactMode = false,
+  onExitCompact,
+  onVolumeDelta,
   perfMetrics,
   perfOverlayVisible = false,
   galleryCount = 0,
@@ -1870,6 +1878,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         </defs>
       </svg>
 
+      {!compactMode && (
       <StudioToolbar
         applyImagePreset={applyImagePreset}
         devices={devices}
@@ -1907,6 +1916,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         toggleCaptureConnection={toggleCaptureConnection}
         toggleFullscreen={toggleFullscreen}
       />
+      )}
       {/* Vídeo mudo dentro da viewport (opacidade mínima 0.01 evita pausa/throttling do decodificador no Chromium) */}
       <video
         ref={videoRef}
@@ -1936,10 +1946,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             : undefined
         }
         onMouseDown={isFullscreen ? handleStagePointerDown : undefined}
-        onDoubleClick={toggleFullscreen}
+        onDoubleClick={compactMode ? onExitCompact : toggleFullscreen}
+        onWheel={
+          (isFullscreen || compactMode) && onVolumeDelta
+            ? (event) => onVolumeDelta(event.deltaY < 0 ? 5 : -5)
+            : undefined
+        }
         data-cursor-hidden={isFullscreen && cursorHidden ? 'true' : undefined}
         className={
-          isFullscreen
+          isFullscreen || compactMode
             ? `fixed inset-0 z-50 bg-black flex items-center justify-center overflow-hidden${
                 cursorHidden ? ' capiview-cursor-hidden' : ''
               }`
@@ -2034,6 +2049,26 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         )}
 
         {/* Barra flutuante estilo player + menu de Predefinições em Tela Cheia */}
+        {compactMode && (
+          <div
+            data-tauri-drag-region
+            data-testid="compact-bar"
+            className="absolute inset-x-0 top-0 z-10 flex h-8 items-center justify-between px-2 bg-gradient-to-b from-black/80 to-transparent opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity"
+          >
+            <span data-tauri-drag-region className="text-[10px] font-medium tracking-wide text-white/70 select-none">
+              CapiView • mini-player
+            </span>
+            <button
+              type="button"
+              data-testid="compact-restore-btn"
+              onClick={onExitCompact}
+              title="Voltar à janela normal (duplo clique no vídeo)"
+              className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-[11px] text-white cursor-pointer"
+            >
+              Voltar
+            </button>
+          </div>
+        )}
         {isFullscreen && (
           <FullscreenOsdDock
             visible={showFullscreenHud}

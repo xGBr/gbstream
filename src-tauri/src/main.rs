@@ -26,6 +26,7 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             metrics::prime();
             commands::show_main_window_after(app.handle().clone(), 5);
@@ -52,6 +53,9 @@ fn main() {
             commands::check_app_update,
             commands::install_app_update,
             commands::get_update_progress,
+            commands::set_global_hotkeys,
+            commands::set_always_on_top,
+            commands::set_compact_window,
         ])
         .run(tauri::generate_context!())
         .expect("Falha ao iniciar o CapiView");

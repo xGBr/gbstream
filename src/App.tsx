@@ -5,6 +5,14 @@ import { StatusBar } from './components/StatusBar';
 import { useFreeStorage } from './hooks/useFreeStorage';
 import { useMediaGallery } from './hooks/useMediaGallery';
 import { useHotkeys } from './hooks/useHotkeys';
+import { useWakeLock } from './hooks/useWakeLock';
+import { useGlobalHotkeys } from './hooks/useGlobalHotkeys';
+import { useWindowMode } from './hooks/useWindowMode';
+import {
+  sanitizeSystemOptions,
+  stepVolume,
+  type SystemOptions,
+} from './utils/systemOptions';
 import { describeAudioFormat, formatSignalShort } from './utils/headerStatus';
 import { HeaderReadout, TopBar } from './components/TopBar';
 import { useDebouncedValue } from './hooks/useDebouncedValue';
@@ -131,6 +139,7 @@ const STORAGE_KEYS = {
   audioLimiter: 'capiview.audioLimiter.v1',
   hotkeyBindings: 'capiview.hotkeyBindings.v2',
   hdmiGain: 'capiview.hdmiGain.v1',
+  systemOptions: 'capiview.systemOptions.v1',
   lastBackupSavedAt: 'capiview.lastBackupSavedAt.v1',
 };
 
@@ -315,6 +324,16 @@ export default function App() {
     loadSaved<ImageAdjustmentConfig>(STORAGE_KEYS.imageConfig, DEFAULT_IMAGE_CONFIG)
   );
   const [measuredSourceFps, setMeasuredSourceFps] = useState(0);
+  const [systemOptions, setSystemOptions] = useState<SystemOptions>(() =>
+    sanitizeSystemOptions(loadSaved<unknown>(STORAGE_KEYS.systemOptions, null))
+  );
+  const handleUpdateSystemOptions = useCallback(
+    (patch: Partial<SystemOptions>) => setSystemOptions((prev) => ({ ...prev, ...patch })),
+    []
+  );
+  // Mini-player: a janela encolhe para só o vídeo (não é salvo: o app sempre abre na janela normal)
+  const [compactMode, setCompactMode] = useState(false);
+  const [globalHotkeyStatus, setGlobalHotkeyStatus] = useState<string | null>(null);
   const [perfOverlayVisible, setPerfOverlayVisible] = useState<boolean>(() =>
     loadSaved<boolean>(STORAGE_KEYS.perfOverlay, true)
   );
@@ -491,6 +510,7 @@ export default function App() {
   usePersistToStorage(STORAGE_KEYS.translation, translationConfig);
   usePersistToStorage(STORAGE_KEYS.studioEnhancements, studioEnhancements);
   usePersistToStorage(STORAGE_KEYS.hdmiGain, hdmiGain);
+  usePersistToStorage(STORAGE_KEYS.systemOptions, systemOptions);
 
   const scanAudioDevices = useCallback(async (unlockLabels = false) => {
     setIsScanningOutputs(true);
@@ -922,8 +942,13 @@ export default function App() {
   }, []);
 
   // Atalhos do teclado: a mesma função serve a qualquer origem de atalho (janela agora, sistema inteiro depois)
+  const lastHotkeyRef = useRef<{ id: HotkeyActionId | null; at: number }>({ id: null, at: 0 });
   const runHotkeyAction = useCallback(
     (action: HotkeyActionId) => {
+    // O mesmo atalho pode chegar pela janela e pelo sistema ao mesmo tempo: vale uma vez só
+    const now = Date.now();
+    if (lastHotkeyRef.current.id === action && now - lastHotkeyRef.current.at < 150) return;
+    lastHotkeyRef.current = { id: action, at: now };
     switch (action) {
       case 'toggleCaptureConnection':
         studioActionsRef.current?.toggleCaptureConnection();
@@ -1010,6 +1035,28 @@ export default function App() {
           return { ...prev, enabled: next };
         });
         break;
+      case 'toggleAlwaysOnTop':
+        setSystemOptions((prev) => {
+          const next = !prev.alwaysOnTop;
+          showHotkeyNotice(next ? 'Atalho: Janela sempre no topo' : 'Atalho: Janela volta ao normal');
+          return { ...prev, alwaysOnTop: next };
+        });
+        break;
+      case 'toggleCompactMode':
+        setCompactMode((prev) => {
+          showHotkeyNotice(prev ? 'Atalho: Janela normal' : 'Atalho: Mini-player');
+          return !prev;
+        });
+        break;
+      case 'volumeUp':
+      case 'volumeDown':
+        setHdmiGain((prev) => {
+          const next = stepVolume(prev, action === 'volumeUp' ? 5 : -5);
+          showHotkeyNotice(`Volume: ${next}%`);
+          return next;
+        });
+        if (action === 'volumeUp') setHdmiMuted(false);
+        break;
       case 'toggleTranslation':
         setTranslationConfig((prev) => {
           const next = !prev.enabled;
@@ -1023,6 +1070,32 @@ export default function App() {
     },
     [hasCaptureSignal, handleToggleRecording, isRecording, showHotkeyNotice]
   );
+
+  useWakeLock(systemOptions.keepAwake && hasCaptureSignal);
+  useWindowMode(systemOptions.alwaysOnTop, compactMode);
+  useGlobalHotkeys({
+    enabled: systemOptions.globalHotkeys,
+    bindings: hotkeyBindings,
+    onAction: runHotkeyAction,
+    onStatus: setGlobalHotkeyStatus,
+  });
+  // O mini-player só mostra a captura: sai de qualquer outra aba
+  useEffect(() => {
+    if (compactMode) setActiveTab('studio');
+  }, [compactMode]);
+  const handleVolumeDelta = useCallback(
+    (delta: number) => {
+      setHdmiGain((prev) => {
+        const next = stepVolume(prev, delta);
+        showHotkeyNotice(`Volume: ${next}%`);
+        return next;
+      });
+      if (delta > 0) setHdmiMuted(false);
+    },
+    [showHotkeyNotice]
+  );
+  const handleEnterCompactMode = useCallback(() => setCompactMode(true), []);
+  const handleExitCompactMode = useCallback(() => setCompactMode(false), []);
 
   useHotkeys({
     bindings: hotkeyBindings,
@@ -1256,6 +1329,7 @@ export default function App() {
         activeTab === 'studio' ? 'lg:h-screen lg:overflow-hidden' : 'h-screen overflow-hidden'
       }`}
     >
+      {!compactMode && (
       <TopBar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
@@ -1283,8 +1357,10 @@ export default function App() {
           )
         }
       />
+      )}
 
-      {(appUpdater.state.kind === 'available' || appUpdater.state.kind === 'installing') &&
+      {!compactMode &&
+      (appUpdater.state.kind === 'available' || appUpdater.state.kind === 'installing') &&
       !appUpdater.installFailed &&
       !appUpdater.bannerDismissed ? (
         <div
@@ -1425,6 +1501,9 @@ export default function App() {
         >
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
             <PreviewCanvas
+              compactMode={compactMode}
+              onExitCompact={handleExitCompactMode}
+              onVolumeDelta={handleVolumeDelta}
               captureProfile={captureProfile}
               effectiveFps={effectiveFps}
               monitorFps={monitorFps}
@@ -1578,6 +1657,10 @@ export default function App() {
             hasCaptureSignal={hasCaptureSignal}
             perfOverlayVisible={perfOverlayVisible}
             onTogglePerfOverlay={() => setPerfOverlayVisible((v) => !v)}
+            systemOptions={systemOptions}
+            onUpdateSystemOptions={handleUpdateSystemOptions}
+            globalHotkeyStatus={globalHotkeyStatus}
+            onEnterCompactMode={handleEnterCompactMode}
             consoleProfiles={consoleProfiles}
             activeConsoleProfileId={activeConsoleProfileId}
             onApplyConsoleProfile={handleApplyConsoleProfile}
@@ -1758,6 +1841,7 @@ export default function App() {
         )}
       </main>
 
+      {!compactMode && (
       <StatusBar
         hasSignal={hasCaptureSignal}
         isRecording={isRecording}
@@ -1766,6 +1850,7 @@ export default function App() {
         audioLabel={describeAudioFormat(audioQuality, audioCapabilities)}
         versionSlot={<AppVersionBadge updater={appUpdater} busy={isRecording} />}
       />
+      )}
 
       {shortcutsModalOpen && (
         <Suspense fallback={null}>

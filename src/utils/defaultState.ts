@@ -278,6 +278,10 @@ export const DEFAULT_HOTKEY_BINDINGS: HotkeyBindings = {
   toggleInspectorSidebar: 'Alt+B',
   toggleFrameGen: 'Alt+G',
   toggleTranslation: 'Alt+T',
+  toggleAlwaysOnTop: 'Alt+P',
+  toggleCompactMode: 'Alt+C',
+  volumeUp: 'Alt+ArrowUp',
+  volumeDown: 'Alt+ArrowDown',
 };
 
 export const HOTKEY_PRESETS: Array<{
@@ -309,6 +313,10 @@ export const HOTKEY_PRESETS: Array<{
       toggleInspectorSidebar: 'Alt+B',
       toggleFrameGen: 'Alt+G',
       toggleTranslation: 'Alt+T',
+      toggleAlwaysOnTop: 'Alt+P',
+      toggleCompactMode: 'Alt+C',
+      volumeUp: 'Alt+ArrowUp',
+      volumeDown: 'Alt+ArrowDown',
     },
   },
   {
@@ -328,6 +336,10 @@ export const HOTKEY_PRESETS: Array<{
       toggleInspectorSidebar: 'Alt+B',
       toggleFrameGen: 'Alt+G',
       toggleTranslation: 'Alt+T',
+      toggleAlwaysOnTop: 'Alt+P',
+      toggleCompactMode: 'Alt+C',
+      volumeUp: 'Alt+ArrowUp',
+      volumeDown: 'Alt+ArrowDown',
     },
   },
 ];
@@ -427,6 +439,30 @@ export const HOTKEY_ACTION_LABELS: Array<{
     category: 'studio',
     label: 'Ligar/desligar tradução do jogo',
     description: 'Liga ou desliga a tradução em tempo real do texto do jogo (inglês → português).',
+  },
+  {
+    id: 'toggleAlwaysOnTop',
+    category: 'studio',
+    label: 'Janela sempre no topo',
+    description: 'Mantém o CapiView por cima das outras janelas.',
+  },
+  {
+    id: 'toggleCompactMode',
+    category: 'studio',
+    label: 'Mini-player (janela compacta)',
+    description: 'Reduz a janela para só o vídeo, sempre no topo. Repita o atalho para voltar.',
+  },
+  {
+    id: 'volumeUp',
+    category: 'audio',
+    label: 'Aumentar volume do jogo',
+    description: 'Sobe 5% o volume do som da placa.',
+  },
+  {
+    id: 'volumeDown',
+    category: 'audio',
+    label: 'Diminuir volume do jogo',
+    description: 'Desce 5% o volume do som da placa.',
   },
 ];
 

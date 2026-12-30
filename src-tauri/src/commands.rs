@@ -268,6 +268,105 @@ pub fn get_app_version(app: tauri::AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
+/// Uma tecla de atalho global: o `id` volta ao app pelo evento `capiview-hotkey`.
+#[derive(serde::Deserialize)]
+pub struct GlobalHotkeyEntry {
+    pub id: String,
+    pub accelerator: String,
+}
+
+/// Troca os atalhos que funcionam com qualquer programa em foco. Lista vazia = desliga todos.
+/// Devolve as teclas que não puderam ser reservadas (outro programa já usa, ou texto inválido).
+#[tauri::command]
+pub fn set_global_hotkeys(
+    app: tauri::AppHandle,
+    entries: Vec<GlobalHotkeyEntry>,
+) -> Result<Vec<String>, String> {
+    use tauri::Emitter;
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+    let manager = app.global_shortcut();
+    manager.unregister_all().map_err(|e| e.to_string())?;
+
+    let mut failed = Vec::new();
+    for entry in entries {
+        let Ok(shortcut) = entry.accelerator.parse::<Shortcut>() else {
+            failed.push(entry.accelerator);
+            continue;
+        };
+        let id = entry.id;
+        let registered = manager.on_shortcut(shortcut, move |app, _shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                let _ = app.emit("capiview-hotkey", id.clone());
+            }
+        });
+        if registered.is_err() {
+            failed.push(entry.accelerator);
+        }
+    }
+    Ok(failed)
+}
+
+/// Deixa a janela do app sempre por cima das outras (ou volta ao normal).
+#[tauri::command]
+pub fn set_always_on_top(window: tauri::WebviewWindow, value: bool) -> Result<(), String> {
+    window.set_always_on_top(value).map_err(|e| e.to_string())
+}
+
+/// Tamanho, posição e estado da janela antes de virar mini-player.
+struct SavedWindow {
+    size: tauri::PhysicalSize<u32>,
+    position: tauri::PhysicalPosition<i32>,
+    maximized: bool,
+}
+
+fn saved_window() -> &'static std::sync::Mutex<Option<SavedWindow>> {
+    static SAVED: std::sync::OnceLock<std::sync::Mutex<Option<SavedWindow>>> = std::sync::OnceLock::new();
+    SAVED.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+const COMPACT_WIDTH: f64 = 480.0;
+const COMPACT_HEIGHT: f64 = 270.0;
+const NORMAL_MIN_WIDTH: f64 = 1024.0;
+const NORMAL_MIN_HEIGHT: f64 = 680.0;
+
+/// Mini-player: encolhe a janela, tira a borda e guarda o tamanho de antes. `enabled = false` restaura.
+#[tauri::command]
+pub fn set_compact_window(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
+    use tauri::{LogicalSize, Size};
+
+    let mut saved = saved_window().lock().map_err(|_| "Falha ao acessar o estado da janela.".to_string())?;
+    if enabled {
+        if saved.is_none() {
+            let maximized = window.is_maximized().unwrap_or(false);
+            if maximized {
+                window.unmaximize().map_err(|e| e.to_string())?;
+            }
+            let size = window.outer_size().map_err(|e| e.to_string())?;
+            let position = window.outer_position().map_err(|e| e.to_string())?;
+            *saved = Some(SavedWindow { size, position, maximized });
+        }
+        window.set_min_size(None::<Size>).map_err(|e| e.to_string())?;
+        window.set_decorations(false).map_err(|e| e.to_string())?;
+        window
+            .set_size(LogicalSize::new(COMPACT_WIDTH, COMPACT_HEIGHT))
+            .map_err(|e| e.to_string())?;
+    } else {
+        window.set_decorations(true).map_err(|e| e.to_string())?;
+        window
+            .set_min_size(Some(LogicalSize::new(NORMAL_MIN_WIDTH, NORMAL_MIN_HEIGHT)))
+            .map_err(|e| e.to_string())?;
+        if let Some(previous) = saved.take() {
+            window.set_size(previous.size).map_err(|e| e.to_string())?;
+            window.set_position(previous.position).map_err(|e| e.to_string())?;
+            if previous.maximized {
+                window.maximize().map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod update_progress_tests {
     use super::update_percent;
