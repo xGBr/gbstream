@@ -39,6 +39,10 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
     hasCaptureSignal,
     perfOverlayVisible,
     onTogglePerfOverlay,
+    systemOptions,
+    onUpdateSystemOptions,
+    globalHotkeyStatus,
+    onEnterCompactMode,
     facecamConfig,
     facecamStatus,
     videoDevices,
@@ -142,6 +146,52 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
           onChange={onTogglePerfOverlay}
           testId="toggle-perf-overlay-btn"
         />
+      </div>
+
+      {/* Janela e sistema */}
+      <div
+        data-testid="system-options-section"
+        className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-2.5"
+      >
+        <span className="text-xs font-semibold text-zinc-100">Janela e sistema</span>
+
+        <ToggleRow
+          title="Manter a tela ligada"
+          description="Impede o monitor de apagar enquanto a placa entrega imagem, mesmo sem mexer no mouse ou teclado."
+          checked={systemOptions.keepAwake}
+          onChange={() => onUpdateSystemOptions({ keepAwake: !systemOptions.keepAwake })}
+          testId="toggle-keep-awake"
+        />
+
+        <ToggleRow
+          title="Janela sempre no topo"
+          description="Mantém o CapiView por cima das outras janelas."
+          checked={systemOptions.alwaysOnTop}
+          onChange={() => onUpdateSystemOptions({ alwaysOnTop: !systemOptions.alwaysOnTop })}
+          testId="toggle-always-on-top"
+        />
+
+        <ToggleRow
+          title="Atalhos globais"
+          description="Gravar, screenshot, mudo, volume, tradução, mini-player e sempre no topo funcionam com qualquer programa em foco. Só no app instalado."
+          checked={systemOptions.globalHotkeys}
+          onChange={() => onUpdateSystemOptions({ globalHotkeys: !systemOptions.globalHotkeys })}
+          testId="toggle-global-hotkeys"
+        />
+        {globalHotkeyStatus ? (
+          <p data-testid="global-hotkey-status" className="text-[11px] text-rose-300 leading-snug">
+            {globalHotkeyStatus}
+          </p>
+        ) : null}
+
+        <button
+          type="button"
+          data-testid="enter-compact-btn"
+          onClick={onEnterCompactMode}
+          className="w-full px-3 py-2 rounded-lg bg-[#1a2334] hover:bg-[#243049] border border-white/[0.08] text-xs font-medium text-zinc-100 cursor-pointer"
+        >
+          Abrir mini-player ({hotkeyBindings.toggleCompactMode})
+        </button>
       </div>
 
       {/* Facecam Picture-in-Picture */}

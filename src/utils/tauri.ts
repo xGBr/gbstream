@@ -12,6 +12,7 @@ export type TauriInvoke = <T>(
 interface TauriInternals {
   invoke?: TauriInvoke;
   convertFileSrc?: (path: string, protocol?: string) => string;
+  transformCallback?: (callback: (event: never) => void, once?: boolean) => number;
 }
 
 export function getTauriInternals(): TauriInternals | null {
@@ -25,4 +26,25 @@ export function getInvoke(): TauriInvoke | null {
 
 export function isTauriApp(): boolean {
   return getInvoke() !== null;
+}
+
+/**
+ * Escuta um evento emitido pelo Rust (sem depender do pacote @tauri-apps/api).
+ * Devolve a função que para de escutar, ou null fora do app instalado.
+ */
+export async function listenTauriEvent<T>(
+  event: string,
+  handler: (payload: T) => void
+): Promise<(() => void) | null> {
+  const internals = getTauriInternals();
+  if (!internals?.invoke || !internals.transformCallback) return null;
+  const invoke = internals.invoke;
+  const eventId = await invoke<number>('plugin:event|listen', {
+    event,
+    target: { kind: 'Any' },
+    handler: internals.transformCallback(((e: { payload: T }) => handler(e.payload)) as (event: never) => void),
+  });
+  return () => {
+    void invoke('plugin:event|unlisten', { event, eventId }).catch(() => undefined);
+  };
 }

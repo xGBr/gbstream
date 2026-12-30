@@ -1,3 +1,4 @@
+import type { SystemOptions } from '../utils/systemOptions';
 import TranslationPanel from './TranslationPanel';
 import { FrameGenPanel } from './inspector/FrameGenPanel';
 import { QualityPanel } from './inspector/QualityPanel';
@@ -109,6 +110,13 @@ export interface StudioInspectorSidebarProps {
   perfOverlayVisible: boolean;
   onTogglePerfOverlay: () => void;
 
+  // Janela e sistema
+  systemOptions: SystemOptions;
+  onUpdateSystemOptions: (patch: Partial<SystemOptions>) => void;
+  /** Texto quando alguma tecla global não pôde ser reservada. */
+  globalHotkeyStatus: string | null;
+  onEnterCompactMode: () => void;
+
   // Perfis por Console / Jogo
   consoleProfiles: ConsoleGameProfile[];
   activeConsoleProfileId: string | null;
@@ -201,6 +209,10 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   hasCaptureSignal,
   perfOverlayVisible,
   onTogglePerfOverlay,
+  systemOptions,
+  onUpdateSystemOptions,
+  globalHotkeyStatus,
+  onEnterCompactMode,
   consoleProfiles,
   activeConsoleProfileId,
   onApplyConsoleProfile,
@@ -382,6 +394,10 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
     hasCaptureSignal,
     perfOverlayVisible,
     onTogglePerfOverlay,
+    systemOptions,
+    onUpdateSystemOptions,
+    globalHotkeyStatus,
+    onEnterCompactMode,
     consoleProfiles,
     activeConsoleProfileId,
     onApplyConsoleProfile,
