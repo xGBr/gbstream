@@ -1,4 +1,5 @@
 import type { SystemOptions } from '../utils/systemOptions';
+import type { SignalClass } from '../types/studio';
 import TranslationPanel from './TranslationPanel';
 import { FrameGenPanel } from './inspector/FrameGenPanel';
 import { QualityPanel } from './inspector/QualityPanel';
@@ -63,6 +64,8 @@ export interface StudioInspectorSidebarProps {
   /** Perfil de console/jogo em uso, para ligar um pacote de glossário a ele. */
   activeProfileInfo?: { id: string; name: string; glossaryPackId?: string } | null;
   onLinkGlossaryPack?: (packId: string | null) => void;
+  /** Liga um perfil a uma faixa de resolução do sinal (ou desliga, com null). */
+  onSetProfileSignal?: (profileId: string, signalClass: SignalClass | null) => void;
   frameGenConfig: FrameGenConfig;
   onUpdateFrameGen: (patch: Partial<FrameGenConfig>) => void;
   onResetFrameGen: () => void;
@@ -175,6 +178,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   translateNowHotkey,
   activeProfileInfo,
   onLinkGlossaryPack,
+  onSetProfileSignal,
   frameGenConfig,
   onUpdateFrameGen,
   onResetFrameGen,
@@ -363,6 +367,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
     translateNowHotkey,
     activeProfileInfo,
     onLinkGlossaryPack,
+    onSetProfileSignal,
     frameGenConfig,
     onUpdateFrameGen,
     onResetFrameGen,

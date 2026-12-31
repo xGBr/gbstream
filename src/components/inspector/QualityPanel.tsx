@@ -17,6 +17,8 @@ import {
   FILTER_PRESETS,
 } from '../../utils/defaultState';
 
+import type { SignalClass } from '../../types/studio';
+import { SIGNAL_CLASSES, SIGNAL_CLASS_LABELS } from '../../utils/signalProfiles';
 import type { InspectorPanelContext } from './context';
 import { ToggleRow } from './controls';
 
@@ -40,6 +42,9 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
     onResetCropConfig,
     newProfileName,
     setNewProfileName,
+    systemOptions,
+    onUpdateSystemOptions,
+    onSetProfileSignal,
   } = ctx;
 
   return (
@@ -93,6 +98,25 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
                     {prof.tag}
                   </span>
                 </button>
+                {onSetProfileSignal && (
+                  <select
+                    data-testid={`profile-signal-${prof.id}`}
+                    aria-label={`Usar o perfil ${prof.name} quando o sinal for…`}
+                    title="Entra em uso sozinho quando a resolução do sinal mudar para esta"
+                    value={prof.signalMatch ?? ''}
+                    onChange={(e) =>
+                      onSetProfileSignal(prof.id, e.target.value ? (e.target.value as SignalClass) : null)
+                    }
+                    className="shrink-0 max-w-[7.5rem] rounded bg-[#111827] border border-white/[0.08] px-1 py-0.5 text-[10px] text-zinc-300"
+                  >
+                    <option value="">Sem auto</option>
+                    {SIGNAL_CLASSES.map((cls) => (
+                      <option key={cls} value={cls}>
+                        Auto: {SIGNAL_CLASS_LABELS[cls]}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 {!prof.builtIn && (
                   <button
                     type="button"
@@ -107,6 +131,14 @@ export const QualityPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
             );
           })}
         </div>
+
+        <ToggleRow
+          title="Trocar de perfil sozinho pelo sinal"
+          description="Quando a resolução que a placa entrega muda (por exemplo de 1080p para 720p), entra o perfil marcado com “Auto” para essa resolução e um aviso discreto aparece na tela."
+          checked={systemOptions.autoProfile}
+          onChange={() => onUpdateSystemOptions({ autoProfile: !systemOptions.autoProfile })}
+          testId="toggle-auto-profile"
+        />
 
         <form
           onSubmit={(e) => {

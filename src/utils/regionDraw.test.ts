@@ -26,3 +26,14 @@ test('arrasto vira fração da imagem, recortando o que cai fora dela', () => {
 
   assert.equal(dragToFractions({ x: 300, y: 100 }, { x: 305, y: 102 }, content), null, 'muito pequeno');
 });
+
+test('modo retrô: área desenhada na tela vira fração da imagem ampliada', async () => {
+  const { rectToContent } = await import('../components/RegionEditorOverlay');
+  const inner = { x: 0.25, y: 0.1, w: 0.5, h: 0.8 };
+  const r = rectToContent({ x: 0.25, y: 0.5, w: 0.5, h: 0.4 }, inner);
+  assert.ok(r);
+  assert.ok(Math.abs(r.x - 0) < 1e-9 && Math.abs(r.w - 1) < 1e-9);
+  assert.ok(Math.abs(r.y - 0.5) < 1e-9 && Math.abs(r.h - 0.5) < 1e-9);
+  // Arrastar só nas faixas pretas não marca nada
+  assert.equal(rectToContent({ x: 0, y: 0.2, w: 0.2, h: 0.5 }, inner), null);
+});

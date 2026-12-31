@@ -8,19 +8,27 @@ export interface SystemOptions {
   alwaysOnTop: boolean;
   /** Atalhos que funcionam mesmo com o jogo ou outro programa em foco. */
   globalHotkeys: boolean;
+  /** Troca de perfil de console/jogo sozinha quando a resolução do sinal muda. */
+  autoProfile: boolean;
 }
 
 export const DEFAULT_SYSTEM_OPTIONS: SystemOptions = {
   keepAwake: true,
   alwaysOnTop: false,
   globalHotkeys: false,
+  autoProfile: true,
 };
 
 export function sanitizeSystemOptions(raw: unknown): SystemOptions {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const pick = (key: keyof SystemOptions): boolean =>
     typeof obj[key] === 'boolean' ? (obj[key] as boolean) : DEFAULT_SYSTEM_OPTIONS[key];
-  return { keepAwake: pick('keepAwake'), alwaysOnTop: pick('alwaysOnTop'), globalHotkeys: pick('globalHotkeys') };
+  return {
+    keepAwake: pick('keepAwake'),
+    alwaysOnTop: pick('alwaysOnTop'),
+    globalHotkeys: pick('globalHotkeys'),
+    autoProfile: pick('autoProfile'),
+  };
 }
 
 /**
@@ -34,6 +42,8 @@ export const GLOBAL_HOTKEY_ACTIONS: readonly HotkeyActionId[] = [
   'toggleMicMute',
   'toggleTranslation',
   'translateNow',
+  'toggleCompareSplit',
+  'cycleConsoleProfile',
   'toggleAlwaysOnTop',
   'toggleCompactMode',
   'volumeUp',

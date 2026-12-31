@@ -31,6 +31,9 @@ import {
 } from './utils/mediaLibrary';
 import { useGameTranslation, type TranslationFrameGrabber } from './hooks/useGameTranslation';
 import { requestTranslateNow, setRegionEditing, useRegionEditing } from './utils/translationStore';
+import { setCompareHold, setCompareSplit, toggleCompareSplit } from './utils/compareStore';
+import { useAutoProfile } from './hooks/useAutoProfile';
+import { SIGNAL_CLASS_LABELS, assignSignalMatch, signalClassOf } from './utils/signalProfiles';
 import {
   MAX_FIXED_REGIONS,
   newLocalId,
@@ -63,6 +66,7 @@ import type {
   AudioQualityConfig,
   CaptureProfile,
   ConsoleGameProfile,
+  SignalClass,
   FilterPresetId,
   FacecamConfig,
   FrameGenConfig,
@@ -867,6 +871,9 @@ export default function App() {
   }, [isRecording, recordingConfig]);
 
   // Perfis por Console / Jogo
+  const handleSetProfileSignal = useCallback((profileId: string, signalClass: SignalClass | null) => {
+    setConsoleProfiles((prev) => assignSignalMatch(prev, profileId, signalClass));
+  }, []);
   const handleLinkGlossaryPack = useCallback(
     (packId: string | null) => {
       if (!activeConsoleProfileId) return;
@@ -881,7 +888,7 @@ export default function App() {
     [activeConsoleProfileId]
   );
   const handleApplyConsoleProfile = useCallback(
-    (profileId: string) => {
+    (profileId: string, detectedSignal?: SignalClass) => {
       const target = consoleProfiles.find((p) => p.id === profileId);
       if (!target) return;
       setCaptureProfile((prev) => ({
@@ -905,12 +912,25 @@ export default function App() {
           setTranslationConfig((prev) => ({ ...prev, activePackId: pack.id }));
         }
       }
+      const prefix = detectedSignal ? `Sinal ${SIGNAL_CLASS_LABELS[detectedSignal]} detectado · ` : '';
       showHotkeyNotice(
-        packName ? `Perfil aplicado: ${target.name} · glossário: ${packName}` : `Perfil aplicado: ${target.name}`
+        packName
+          ? `${prefix}Perfil aplicado: ${target.name} · glossário: ${packName}`
+          : `${prefix}Perfil aplicado: ${target.name}`
       );
     },
     [consoleProfiles, hdrSupport.supported, showHotkeyNotice]
   );
+  // Resolução do sinal mudou (ex.: 1080p para 720p): entra o perfil ligado a ela
+  const currentSignalClass =
+    hasCaptureSignal && signalInfo ? signalClassOf(signalInfo.width, signalInfo.height) : null;
+  useAutoProfile({
+    enabled: systemOptions.autoProfile,
+    signalClass: currentSignalClass,
+    profiles: consoleProfiles,
+    activeProfileId: activeConsoleProfileId,
+    onApply: handleApplyConsoleProfile,
+  });
 
   // Predefinições de nitidez e antisserrilhado (sincronizado entre Tela Cheia e Modo Pro)
   const handleApplyFilterPreset = useCallback(
@@ -1104,6 +1124,27 @@ export default function App() {
       case 'translateNow':
         requestTranslateNow();
         break;
+      case 'compareOriginal':
+        // Só na captura ao vivo e fora da gravação, que nunca leva o comparador
+        if (hasCaptureSignal && !isRecording) setCompareHold(true);
+        break;
+      case 'toggleCompareSplit':
+        if (!hasCaptureSignal) {
+          showHotkeyNotice('Atalho: sem imagem da placa para comparar');
+        } else if (isRecording) {
+          showHotkeyNotice('O comparador não funciona durante a gravação');
+        } else {
+          showHotkeyNotice(
+            toggleCompareSplit() ? 'Comparador: antes | depois ligado' : 'Comparador desligado'
+          );
+        }
+        break;
+      case 'cycleConsoleProfile': {
+        if (consoleProfiles.length === 0) break;
+        const index = consoleProfiles.findIndex((p) => p.id === activeConsoleProfileId);
+        handleApplyConsoleProfile(consoleProfiles[(index + 1) % consoleProfiles.length].id);
+        break;
+      }
       case 'toggleTranslation':
         setTranslationConfig((prev) => {
           const next = !prev.enabled;
@@ -1115,7 +1156,15 @@ export default function App() {
         break;
     }
     },
-    [hasCaptureSignal, handleToggleRecording, isRecording, showHotkeyNotice]
+    [
+      hasCaptureSignal,
+      handleToggleRecording,
+      isRecording,
+      showHotkeyNotice,
+      consoleProfiles,
+      activeConsoleProfileId,
+      handleApplyConsoleProfile,
+    ]
   );
 
   useWakeLock(systemOptions.keepAwake && hasCaptureSignal);
@@ -1131,6 +1180,13 @@ export default function App() {
     if (compactMode) setActiveTab('studio');
   }, [compactMode]);
   // Desenhar áreas de leitura acontece sobre o preview: vai para a Captura e, ao terminar, volta às Configurações
+  // Começou a gravar: o comparador sai de cena para nunca sujar o arquivo
+  useEffect(() => {
+    if (isRecording) {
+      setCompareHold(false);
+      setCompareSplit(false);
+    }
+  }, [isRecording]);
   const regionEditing = useRegionEditing();
   const regionEditReturnRef = useRef(false);
   useEffect(() => {
@@ -1165,6 +1221,9 @@ export default function App() {
     disabled: shortcutsModalOpen,
     onAction: runHotkeyAction,
     onHelp: () => setShortcutsModalOpen(true),
+    onRelease: (action) => {
+      if (action === 'compareOriginal') setCompareHold(false);
+    },
   });
 
   const appUpdater = useAppUpdater(isRecording);
@@ -1653,6 +1712,7 @@ export default function App() {
               consoleProfiles.find((p) => p.id === activeConsoleProfileId) ?? null
             }
             onLinkGlossaryPack={handleLinkGlossaryPack}
+            onSetProfileSignal={handleSetProfileSignal}
             frameGenConfig={frameGenConfig}
             onUpdateFrameGen={(patch) =>
               setFrameGenConfig((prev) => ({ ...prev, ...patch }))

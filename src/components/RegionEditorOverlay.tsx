@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { MIN_REGION_FRACTION, type FixedRegion } from '../utils/gameTranslation';
 import { setRegionEditing } from '../utils/translationStore';
 import type { VideoFitMode } from '../types/studio';
+import { screenFractionToContent } from '../utils/retroDisplay';
 
 interface Rect {
   x: number;
@@ -18,8 +19,13 @@ export function contentRect(
   stageW: number,
   stageH: number,
   contentAspect: number,
-  fit: VideoFitMode
+  fit: VideoFitMode,
+  /** Tamanho fixo (em pixels) quando a imagem é ampliada por fatores inteiros, sem esticar até as bordas. */
+  fixed?: { w: number; h: number } | null
 ): { left: number; top: number; width: number; height: number } {
+  if (fixed) {
+    return { left: (stageW - fixed.w) / 2, top: (stageH - fixed.h) / 2, width: fixed.w, height: fixed.h };
+  }
   const stageAspect = stageW / stageH;
   const wider = contentAspect > stageAspect;
   const useWidth = fit === 'contain' ? wider : !wider;
@@ -47,10 +53,26 @@ interface RegionEditorOverlayProps {
   regions: FixedRegion[];
   fitMode: VideoFitMode;
   contentAspect: number;
+  fixedContent?: { w: number; h: number } | null;
+  /**
+   * No modo retrô a imagem ocupa só uma parte da tela (frações da tela). As áreas guardadas são
+   * frações da imagem, então precisam ser convertidas nos dois sentidos.
+   */
+  innerRect?: Rect | null;
   onDrawn: (rect: Rect) => void;
 }
 
-const RegionEditorOverlay: React.FC<RegionEditorOverlayProps> = ({ regions, fitMode, contentAspect, onDrawn }) => {
+/** Retângulo em frações da tela → frações da imagem que está dentro de `inner`; null se ficar pequeno demais. */
+export function rectToContent(rect: Rect, inner: Rect): Rect | null {
+  const x1 = screenFractionToContent(rect.x, inner.x, inner.w);
+  const x2 = screenFractionToContent(rect.x + rect.w, inner.x, inner.w);
+  const y1 = screenFractionToContent(rect.y, inner.y, inner.h);
+  const y2 = screenFractionToContent(rect.y + rect.h, inner.y, inner.h);
+  if (x2 - x1 < MIN_REGION_FRACTION || y2 - y1 < MIN_REGION_FRACTION) return null;
+  return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+}
+
+const RegionEditorOverlay: React.FC<RegionEditorOverlayProps> = ({ regions, fitMode, contentAspect, fixedContent, innerRect, onDrawn }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ a: { x: number; y: number }; b: { x: number; y: number } } | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -72,10 +94,10 @@ const RegionEditorOverlay: React.FC<RegionEditorOverlayProps> = ({ regions, fitM
   };
   const content = () => {
     const box = ref.current?.getBoundingClientRect();
-    return contentRect(box?.width ?? 1, box?.height ?? 1, contentAspect, fitMode);
+    return contentRect(box?.width ?? 1, box?.height ?? 1, contentAspect, fitMode, fixedContent);
   };
 
-  const c = size.w > 0 && size.h > 0 ? contentRect(size.w, size.h, contentAspect, fitMode) : null;
+  const c = size.w > 0 && size.h > 0 ? contentRect(size.w, size.h, contentAspect, fitMode, fixedContent) : null;
 
   return (
     <div
@@ -90,7 +112,8 @@ const RegionEditorOverlay: React.FC<RegionEditorOverlayProps> = ({ regions, fitM
       onPointerMove={(e) => drag && setDrag({ a: drag.a, b: local(e) })}
       onPointerUp={() => {
         if (drag) {
-          const rect = dragToFractions(drag.a, drag.b, content());
+          const onScreen = dragToFractions(drag.a, drag.b, content());
+          const rect = onScreen && innerRect ? rectToContent(onScreen, innerRect) : onScreen;
           if (rect) onDrawn(rect);
         }
         setDrag(null);
@@ -99,22 +122,28 @@ const RegionEditorOverlay: React.FC<RegionEditorOverlayProps> = ({ regions, fitM
     >
       <div className="absolute inset-0 bg-black/35 pointer-events-none" />
       {c &&
-        regions.map((r) => (
+        regions.map((r) => {
+          const fx = innerRect ? innerRect.x + r.x * innerRect.w : r.x;
+          const fy = innerRect ? innerRect.y + r.y * innerRect.h : r.y;
+          const fw = innerRect ? r.w * innerRect.w : r.w;
+          const fh = innerRect ? r.h * innerRect.h : r.h;
+          return (
           <div
             key={r.id}
             className="absolute border-2 border-dashed border-sky-300 bg-sky-300/10 pointer-events-none"
             style={{
-              left: c.left + r.x * c.width,
-              top: c.top + r.y * c.height,
-              width: r.w * c.width,
-              height: r.h * c.height,
+              left: c.left + fx * c.width,
+              top: c.top + fy * c.height,
+              width: fw * c.width,
+              height: fh * c.height,
             }}
           >
             <span className="absolute -top-5 left-0 rounded bg-sky-300 px-1 text-[10px] font-semibold text-slate-900">
               {r.name}
             </span>
           </div>
-        ))}
+          );
+        })}
       {drag && (
         <div
           className="absolute border-2 border-amber-400 bg-amber-400/15 pointer-events-none"

@@ -15,12 +15,14 @@ describe('opções do sistema', () => {
       keepAwake: true,
       alwaysOnTop: true,
       globalHotkeys: false,
+      autoProfile: true,
     });
   });
 
   test('o Wake Lock vem ligado e os atalhos globais vêm desligados', () => {
     assert.equal(DEFAULT_SYSTEM_OPTIONS.keepAwake, true);
     assert.equal(DEFAULT_SYSTEM_OPTIONS.globalHotkeys, false);
+    assert.equal(DEFAULT_SYSTEM_OPTIONS.autoProfile, true, 'sem perfil marcado com Auto, não muda nada');
   });
 
   test('atalhos globais não incluem ações de tela cheia ou conexão', () => {

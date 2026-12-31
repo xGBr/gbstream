@@ -29,6 +29,7 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
   const {
     enhancements,
     onUpdateEnhancements,
+    frameGenConfig,
     fitMode,
     onChangeFitMode,
     hdrEnabled,
@@ -138,6 +139,48 @@ export const DisplayPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) 
           }
           testId="toggle-mirror-horizontal"
         />
+
+        <div className="rounded-lg bg-[#0c1220] border border-white/[0.06] p-2.5 space-y-2" data-testid="retro-section">
+          <div className="text-xs font-semibold text-zinc-100">Modo retrô</div>
+          <ToggleRow
+            title="Escala inteira (pixels nítidos)"
+            description="Amplia a imagem só por 2×, 3×, 4×… sem borrar os pixels. Sobram faixas pretas nas bordas. Ideal para consoles clássicos."
+            checked={enhancements.integerScaling}
+            onChange={() => onUpdateEnhancements({ integerScaling: !enhancements.integerScaling })}
+            testId="toggle-integer-scaling"
+          />
+          {enhancements.integerScaling && frameGenConfig.enabled && (
+            <p className="text-[11px] text-amber-300 leading-snug" data-testid="retro-framegen-note">
+              A geração de quadros está ligada e tem prioridade: a escala inteira só vale com ela desligada.
+            </p>
+          )}
+          <div className={enhancements.integerScaling ? '' : 'opacity-50'}>
+            <div className="flex items-center justify-between text-[11px]">
+              <label htmlFor="scanlines-slider" className="text-zinc-300">
+                Linhas de varredura
+              </label>
+              <span className="font-mono tabular-nums text-zinc-300">
+                {enhancements.scanlines === 0 ? 'desligadas' : `${enhancements.scanlines}%`}
+              </span>
+            </div>
+            <input
+              id="scanlines-slider"
+              data-testid="scanlines-slider"
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={enhancements.scanlines}
+              disabled={!enhancements.integerScaling}
+              onChange={(e) => onUpdateEnhancements({ scanlines: Number(e.target.value) })}
+              className="w-full accent-sky-400 cursor-pointer disabled:cursor-not-allowed"
+            />
+            <p className="text-[11px] text-zinc-500 leading-snug mt-1">
+              Linhas escuras sutis entre as linhas do jogo. Só aparecem quando cada linha da imagem
+              ganha 2 ou mais pixels na tela (sinais de 480p ou menos). Em 1080p não há o que marcar.
+            </p>
+          </div>
+        </div>
 
         <ToggleRow
           title="Overlay de Performance no Vídeo"
