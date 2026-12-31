@@ -68,6 +68,10 @@ export interface StudioEnhancementsConfig {
   lowLatencyMode: boolean;
   showSafeGrid: boolean;
   mirrorHorizontal: boolean;
+  /** Modo retrô: amplia a imagem só por fatores inteiros (pixels nítidos, com faixas pretas). */
+  integerScaling: boolean;
+  /** Linhas de varredura sobre a imagem ampliada, de 0 (desligadas) a 100. */
+  scanlines: number;
 }
 
 export type StudioInspectorTab =
@@ -232,6 +236,9 @@ export interface AudioMeterLevels {
   active: boolean;
 }
 
+/** Faixa de resolução do sinal da placa, usada para trocar de perfil sozinho. */
+export type SignalClass = '4k' | '1440p' | '1080p' | '720p' | 'sd';
+
 export interface ConsoleGameProfile {
   id: string;
   name: string;
@@ -245,6 +252,8 @@ export interface ConsoleGameProfile {
   hdrEnabled: boolean;
   /** Pacote de glossário (tradução) que entra em uso ao aplicar este perfil. */
   glossaryPackId?: string;
+  /** Entra em uso sozinho quando o sinal da placa muda para esta faixa de resolução. */
+  signalMatch?: SignalClass;
 }
 
 export type HotkeyCategory =
@@ -269,6 +278,9 @@ export type HotkeyActionId =
   | 'toggleFrameGen'
   | 'toggleTranslation'
   | 'translateNow'
+  | 'compareOriginal'
+  | 'toggleCompareSplit'
+  | 'cycleConsoleProfile'
   | 'toggleAlwaysOnTop'
   | 'toggleCompactMode'
   | 'volumeUp'

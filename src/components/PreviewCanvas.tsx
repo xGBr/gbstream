@@ -87,6 +87,16 @@ import {
 import { getInvoke } from '../utils/tauri';
 import { getTranslationBoxes, useRegionEditing } from '../utils/translationStore';
 import RegionEditorOverlay from './RegionEditorOverlay';
+import {
+  cssIntegerScale,
+  integerScaleRect,
+  remapBoxesToRect,
+  scanlineBackground,
+  scanlinePlan,
+  type ScaledRect,
+} from '../utils/retroDisplay';
+import { drawCompareOverlay } from '../utils/compareRenderer';
+import { getCompareState, isComparing, subscribeCompare } from '../utils/compareStore';
 import type { FixedRegion } from '../utils/gameTranslation';
 
 interface PreviewCanvasProps {
@@ -235,6 +245,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const lastDrawMsRef = useRef<number>(0);
   /** Marcado a cada render do React: a interface mudou e o canvas precisa ser redesenhado. */
   const drawDirtyRef = useRef<boolean>(true);
+  /** Onde a imagem foi desenhada no modo retrô (null quando ocupa a tela toda). */
+  const retroRectRef = useRef<ScaledRect | null>(null);
   useEffect(() => {
     drawDirtyRef.current = true;
   });
@@ -435,6 +447,48 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     return resolveCanvasDimensions(captureProfile.resolution, nativeDisplay);
   }, [isFullscreen, captureProfile.resolution, nativeDisplay, signalInfo]);
 
+  // Modo retrô no preview: o canvas cresce só por fatores inteiros e fica com pixels nítidos
+  const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = stageContainerRef.current;
+    if (!el) return;
+    const update = () => setStageSize({ w: el.clientWidth, h: el.clientHeight });
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const retroDisplay = useMemo(() => {
+    if (!enhancements.integerScaling) return null;
+    const k = cssIntegerScale(stageSize.w, stageSize.h, canvasDims.width, canvasDims.height);
+    if (!k) return null;
+    // Altura, em pixels da tela, de uma linha da imagem da placa (para alinhar as linhas de varredura)
+    let rowPx = k;
+    if (signalInfo) {
+      const src = computeCroppedSourceRect(signalInfo.width, signalInfo.height, cropConfig);
+      const drawScale = frameGenConfig.enabled
+        ? canvasDims.height / src.sh
+        : integerScaleRect(src.sw, src.sh, canvasDims.width, canvasDims.height).scale;
+      rowPx = k * drawScale;
+    }
+    return {
+      k,
+      width: canvasDims.width * k,
+      height: canvasDims.height * k,
+      plan: scanlinePlan(rowPx, enhancements.scanlines),
+    };
+  }, [
+    enhancements.integerScaling,
+    enhancements.scanlines,
+    stageSize.w,
+    stageSize.h,
+    canvasDims.width,
+    canvasDims.height,
+    signalInfo,
+    cropConfig,
+    frameGenConfig.enabled,
+  ]);
+
   const captureResolutionRef = useRef(captureProfile.resolution);
   useEffect(() => {
     captureResolutionRef.current = captureProfile.resolution;
@@ -573,6 +627,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   ]);
 
   const regionEditing = useRegionEditing();
+  // Mexer no comparador pede um novo desenho mesmo sem quadro novo da placa
+  useEffect(
+    () =>
+      subscribeCompare(() => {
+        drawDirtyRef.current = true;
+      }),
+    []
+  );
   const translationStyleRef = useRef<SubtitleStyle>(DEFAULT_SUBTITLE_STYLE);
   translationStyleRef.current = translationStyle ?? DEFAULT_SUBTITLE_STYLE;
 
@@ -1610,7 +1672,17 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             fg,
             effectiveFpsRef.current
           );
+          retroRectRef.current = null;
+        } else if (enh.integerScaling) {
+          // Modo retrô: ampliação inteira, pixels nítidos e faixas pretas nas sobras
+          const rect = integerScaleRect(cropRect.sw, cropRect.sh, w, h);
+          retroRectRef.current = rect;
+          ctx.fillStyle = '#000';
+          ctx.fillRect(0, 0, w, h);
+          ctx.imageSmoothingEnabled = !rect.integer;
+          ctx.drawImage(vid, cropRect.sx, cropRect.sy, cropRect.sw, cropRect.sh, rect.x, rect.y, rect.w, rect.h);
         } else {
+          retroRectRef.current = null;
           ctx.drawImage(
             vid,
             cropRect.sx,
@@ -1628,8 +1700,14 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           ctx.filter = 'none';
         }
         ctx.restore();
+        // Comparador antes/depois: não entra em gravações, para não sujar o arquivo
+        const compare = getCompareState();
+        if (isComparing(compare) && !isRecordingRef.current) {
+          drawCompareOverlay(ctx, vid, cropRect, w, h, enh.mirrorHorizontal, compare);
+        }
         ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
       } else {
+        retroRectRef.current = null;
         drawStandbyScreen(ctx, w, h, scaleX, scaleY, {
           logo: capyLogoImgRef.current,
           statusText: deviceStatusRef.current,
@@ -1637,7 +1715,16 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       }
 
       // Tradução do texto do jogo      // Tradução do texto do jogo (OCR + tradução offline)
-      const translationToDraw = getTranslationBoxes();
+      let translationToDraw = getTranslationBoxes();
+      const retroInner = retroRectRef.current;
+      if (retroInner && translationToDraw.length > 0) {
+        translationToDraw = remapBoxesToRect(translationToDraw, {
+          x: retroInner.x / w,
+          y: retroInner.y / h,
+          w: retroInner.w / w,
+          h: retroInner.h / h,
+        });
+      }
       if (translationToDraw.length > 0) {
         drawTranslationBoxes(ctx, translationToDraw, translationStyleRef.current);
       }
@@ -1970,15 +2057,30 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         }
       >
         <div className="relative w-full h-full flex items-center justify-center overflow-hidden">
-          <canvas
-            ref={canvasRef}
-            data-testid="broadcast-preview-canvas"
-            width={canvasDims.width}
-            height={canvasDims.height}
-            className={`w-full h-full block ${
-              fitMode === 'contain' ? 'object-contain' : 'object-cover'
-            } cursor-default`}
-          />
+          <div
+            className={retroDisplay ? 'relative shrink-0' : 'relative w-full h-full'}
+            style={retroDisplay ? { width: retroDisplay.width, height: retroDisplay.height } : undefined}
+          >
+            <canvas
+              ref={canvasRef}
+              data-testid="broadcast-preview-canvas"
+              data-integer-scale={retroDisplay ? retroDisplay.k : undefined}
+              width={canvasDims.width}
+              height={canvasDims.height}
+              style={retroDisplay ? { imageRendering: 'pixelated' } : undefined}
+              className={`w-full h-full block ${
+                retroDisplay ? '' : fitMode === 'contain' ? 'object-contain' : 'object-cover'
+              } cursor-default`}
+            />
+            {retroDisplay?.plan && (
+              <div
+                aria-hidden="true"
+                data-testid="scanlines-overlay"
+                className="pointer-events-none absolute inset-0"
+                style={{ background: scanlineBackground(retroDisplay.plan) }}
+              />
+            )}
+          </div>
         </div>
 
         {regionEditing && !compactMode && onTranslationRegionDrawn && (
@@ -1986,6 +2088,17 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             regions={translationRegions}
             fitMode={fitMode}
             contentAspect={canvasDims.width / canvasDims.height}
+            fixedContent={retroDisplay ? { w: retroDisplay.width, h: retroDisplay.height } : null}
+            innerRect={
+              retroRectRef.current
+                ? {
+                    x: retroRectRef.current.x / canvasDims.width,
+                    y: retroRectRef.current.y / canvasDims.height,
+                    w: retroRectRef.current.w / canvasDims.width,
+                    h: retroRectRef.current.h / canvasDims.height,
+                  }
+                : null
+            }
             onDrawn={onTranslationRegionDrawn}
           />
         )}

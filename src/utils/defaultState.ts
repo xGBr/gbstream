@@ -181,6 +181,8 @@ export const DEFAULT_STUDIO_ENHANCEMENTS: StudioEnhancementsConfig = {
   lowLatencyMode: true,
   showSafeGrid: false,
   mirrorHorizontal: false,
+  integerScaling: false,
+  scanlines: 0,
 };
 
 export const DEFAULT_RECORDING_CONFIG: RecordingConfig = {
@@ -279,6 +281,9 @@ export const DEFAULT_HOTKEY_BINDINGS: HotkeyBindings = {
   toggleFrameGen: 'Alt+G',
   toggleTranslation: 'Alt+T',
   translateNow: 'Alt+Shift+T',
+  compareOriginal: 'Alt+O',
+  toggleCompareSplit: 'Alt+D',
+  cycleConsoleProfile: 'Alt+Shift+P',
   toggleAlwaysOnTop: 'Alt+P',
   toggleCompactMode: 'Alt+C',
   volumeUp: 'Alt+ArrowUp',
@@ -315,6 +320,9 @@ export const HOTKEY_PRESETS: Array<{
       toggleFrameGen: 'Alt+G',
       toggleTranslation: 'Alt+T',
       translateNow: 'Alt+Shift+T',
+      compareOriginal: 'Alt+O',
+      toggleCompareSplit: 'Alt+D',
+      cycleConsoleProfile: 'Alt+Shift+P',
       toggleAlwaysOnTop: 'Alt+P',
       toggleCompactMode: 'Alt+C',
       volumeUp: 'Alt+ArrowUp',
@@ -339,6 +347,9 @@ export const HOTKEY_PRESETS: Array<{
       toggleFrameGen: 'Alt+G',
       toggleTranslation: 'Alt+T',
       translateNow: 'Alt+Shift+T',
+      compareOriginal: 'Alt+O',
+      toggleCompareSplit: 'Alt+D',
+      cycleConsoleProfile: 'Alt+Shift+P',
       toggleAlwaysOnTop: 'Alt+P',
       toggleCompactMode: 'Alt+C',
       volumeUp: 'Alt+ArrowUp',
@@ -449,6 +460,25 @@ export const HOTKEY_ACTION_LABELS: Array<{
     label: 'Traduzir a tela agora',
     description:
       'Lê e traduz a tela inteira uma única vez (menus, inventário, tutoriais) e deixa a tradução na tela por alguns segundos. Aperte de novo para limpar.',
+  },
+  {
+    id: 'compareOriginal',
+    category: 'studio',
+    label: 'Ver o original (segurar)',
+    description:
+      'Enquanto a tecla estiver apertada, mostra o sinal puro da placa, sem filtros nem ajustes. Solte para voltar. Não vale durante a gravação.',
+  },
+  {
+    id: 'toggleCompareSplit',
+    category: 'studio',
+    label: 'Dividir antes e depois',
+    description: 'Liga ou desliga a tela dividida: o original à esquerda e a imagem com ajustes à direita.',
+  },
+  {
+    id: 'cycleConsoleProfile',
+    category: 'studio',
+    label: 'Próximo perfil de console/jogo',
+    description: 'Passa para o próximo perfil da lista (imagem, corte e Frame Gen) e mostra o nome dele.',
   },
   {
     id: 'toggleAlwaysOnTop',

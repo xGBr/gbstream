@@ -28,6 +28,7 @@ import type {
 import { FILTER_PRESETS, IMAGE_PRESET_OPTIONS } from '../utils/defaultState';
 import { formatUptime, type evaluateFrameGenPlan } from '../utils/studioLogic';
 import { useAudioMeterLevels } from '../utils/audioMeterStore';
+import CompareControls from './CompareControls';
 
 export interface CaptureDeviceOption {
   deviceId: string;
@@ -111,7 +112,19 @@ const FiltersMenu: React.FC<{
   activeFilterPreset: FilterPresetId;
   onSelectFilterPreset: (presetId: FilterPresetId) => void;
   onOpenColorSettings: () => void;
-}> = ({ applyImagePreset, imageConfig, activeFilterPreset, onSelectFilterPreset, onOpenColorSettings }) => {
+  compareHoldHotkey?: string;
+  compareSplitHotkey?: string;
+  compareDisabledReason?: string | null;
+}> = ({
+  applyImagePreset,
+  imageConfig,
+  activeFilterPreset,
+  onSelectFilterPreset,
+  onOpenColorSettings,
+  compareHoldHotkey,
+  compareSplitHotkey,
+  compareDisabledReason,
+}) => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
@@ -236,6 +249,14 @@ const FiltersMenu: React.FC<{
                 </button>
               );
             })}
+          </div>
+
+          <div className="border-t border-white/[0.08] pt-1">
+            <CompareControls
+              holdHotkey={compareHoldHotkey}
+              splitHotkey={compareSplitHotkey}
+              disabledReason={compareDisabledReason}
+            />
           </div>
 
           <button
@@ -547,6 +568,15 @@ export const StudioToolbar: React.FC<StudioToolbarProps> = ({
           activeFilterPreset={activeFilterPreset}
           onSelectFilterPreset={onSelectFilterPreset}
           onOpenColorSettings={onOpenColorSettings}
+          compareHoldHotkey={hotkeyBindings.compareOriginal}
+          compareSplitHotkey={hotkeyBindings.toggleCompareSplit}
+          compareDisabledReason={
+            !hasSignal
+              ? 'Sem imagem da placa para comparar.'
+              : isRecording
+              ? 'O comparador fica desligado durante a gravação.'
+              : null
+          }
         />
       </div>
     </div>
