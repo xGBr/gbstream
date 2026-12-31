@@ -3,7 +3,7 @@
  * OCR (linhas) → blocos de texto → filtro → glossário → caixas desenhadas no canvas.
  */
 
-export type TranslationRegionPreset = 'full' | 'bottom' | 'top';
+export type TranslationRegionPreset = 'full' | 'bottom' | 'top' | 'custom';
 
 export interface TranslationConfig {
   enabled: boolean;
@@ -14,7 +14,34 @@ export interface TranslationConfig {
   glossary: string;
   /** Aparência da caixa de tradução desenhada sobre o jogo. */
   subtitleStyle: SubtitleStyle;
+  /** Glossários separados por jogo; o geral (`glossary`) vale para todos. */
+  gamePacks: GamePack[];
+  /** Pacote usado agora; as regras dele vencem as do glossário geral. */
+  activePackId: string | null;
+  /** Áreas fixas desenhadas pelo usuário (valem quando `region` é "custom"). */
+  regions: FixedRegion[];
 }
+
+/** Glossário de um jogo, no mesmo formato do glossário geral. */
+export interface GamePack {
+  id: string;
+  name: string;
+  glossary: string;
+}
+
+/** Retângulo fixo de leitura, em frações da imagem já cortada (0 a 1). */
+export interface FixedRegion {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export const MAX_GAME_PACKS = 30;
+export const MAX_FIXED_REGIONS = 4;
+export const MIN_REGION_FRACTION = 0.05;
 
 /** Aparência da legenda: cores, transparência do fundo e tamanho do texto. */
 export interface SubtitleStyle {
@@ -71,6 +98,9 @@ export const DEFAULT_TRANSLATION_CONFIG: TranslationConfig = {
   intervalMs: 1000,
   glossary: '',
   subtitleStyle: { ...DEFAULT_SUBTITLE_STYLE },
+  gamePacks: [],
+  activePackId: null,
+  regions: [],
 };
 
 export interface RegionFractions {
@@ -95,15 +125,125 @@ export function sanitizeTranslationConfig(raw: unknown): TranslationConfig {
   const base = DEFAULT_TRANSLATION_CONFIG;
   if (!raw || typeof raw !== 'object') return { ...base };
   const r = raw as Record<string, unknown>;
-  const region = r.region === 'full' || r.region === 'bottom' || r.region === 'top' ? r.region : base.region;
+  const gamePacks = sanitizeGamePacks(r.gamePacks);
+  const regions = sanitizeFixedRegions(r.regions);
+  const rawRegion =
+    r.region === 'full' || r.region === 'bottom' || r.region === 'top' || r.region === 'custom'
+      ? r.region
+      : base.region;
+  // Sem nenhuma área desenhada, "custom" não tem o que ler: volta ao padrão
+  const region = rawRegion === 'custom' && regions.length === 0 ? base.region : rawRegion;
   const interval = Number(r.intervalMs);
   return {
     enabled: r.enabled === true,
     region,
+    gamePacks,
+    activePackId:
+      typeof r.activePackId === 'string' && gamePacks.some((p) => p.id === r.activePackId)
+        ? r.activePackId
+        : null,
+    regions,
     intervalMs: Number.isFinite(interval) ? Math.min(3000, Math.max(500, Math.round(interval))) : base.intervalMs,
     glossary: typeof r.glossary === 'string' ? r.glossary.slice(0, GLOSSARY_MAX_CHARS) : '',
     subtitleStyle: sanitizeSubtitleStyle(r.subtitleStyle),
   };
+}
+
+function clampFraction(value: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+function cleanName(value: unknown, fallback: string): string {
+  const text = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+  return text || fallback;
+}
+
+export function sanitizeGamePacks(raw: unknown): GamePack[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const packs: GamePack[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    const id = typeof r.id === 'string' ? r.id.trim().slice(0, 48) : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    packs.push({
+      id,
+      name: cleanName(r.name, 'Jogo'),
+      glossary: typeof r.glossary === 'string' ? r.glossary.slice(0, GLOSSARY_MAX_CHARS) : '',
+    });
+    if (packs.length >= MAX_GAME_PACKS) break;
+  }
+  return packs;
+}
+
+export function sanitizeFixedRegions(raw: unknown): FixedRegion[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const regions: FixedRegion[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    const id = typeof r.id === 'string' ? r.id.trim().slice(0, 48) : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const x = clampFraction(r.x, 0, 1 - MIN_REGION_FRACTION, 0);
+    const y = clampFraction(r.y, 0, 1 - MIN_REGION_FRACTION, 0);
+    regions.push({
+      id,
+      name: cleanName(r.name, `Área ${regions.length + 1}`),
+      x,
+      y,
+      w: clampFraction(r.w, MIN_REGION_FRACTION, 1 - x, MIN_REGION_FRACTION),
+      h: clampFraction(r.h, MIN_REGION_FRACTION, 1 - y, MIN_REGION_FRACTION),
+    });
+    if (regions.length >= MAX_FIXED_REGIONS) break;
+  }
+  return regions;
+}
+
+export function newLocalId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/** Glossário que vale agora: o geral mais o do jogo ativo (as regras do jogo vencem). */
+export function effectiveGlossaryText(config: Pick<TranslationConfig, 'glossary' | 'gamePacks' | 'activePackId'>): string {
+  const pack = config.activePackId ? config.gamePacks.find((p) => p.id === config.activePackId) : undefined;
+  return pack ? `${config.glossary}\n${pack.glossary}` : config.glossary;
+}
+
+/** Trechos da tela que o OCR lê: as áreas fixas ou, sem elas, a região escolhida. */
+export function translationReadAreas(
+  config: Pick<TranslationConfig, 'region' | 'regions'>
+): Array<{ key: string; fractions: RegionFractions }> {
+  if (config.region === 'custom' && config.regions.length > 0) {
+    return config.regions.map((r) => ({
+      key: `area:${r.id}`,
+      fractions: { x: r.x, y: r.y, w: r.w, h: r.h },
+    }));
+  }
+  const preset = config.region === 'custom' ? 'bottom' : config.region;
+  return [{ key: preset, fractions: regionForPreset(preset) }];
+}
+
+export type AddRuleStatus = 'added' | 'updated' | 'same' | 'invalid';
+
+/** Soma uma regra "original = tradução" a um glossário em texto. */
+export function addGlossaryRule(
+  currentRaw: string,
+  source: string,
+  target: string
+): { text: string; status: AddRuleStatus } {
+  const clean = (v: string) => v.replace(/[\r\n;]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const src = clean(source);
+  const tgt = clean(target);
+  if (!src || !tgt || src.includes('=') || tgt.includes('=')) return { text: currentRaw, status: 'invalid' };
+  const merged = mergeGlossary(currentRaw, [{ source: src, target: tgt }]);
+  if (merged.text.length > GLOSSARY_MAX_CHARS) return { text: currentRaw, status: 'invalid' };
+  const status: AddRuleStatus = merged.added > 0 ? 'added' : merged.updated > 0 ? 'updated' : 'same';
+  return { text: status === 'same' ? currentRaw : merged.text, status };
 }
 
 /** Linha reconhecida pelo OCR, em pixels da imagem enviada. */
@@ -477,6 +617,8 @@ export interface TranslationBox {
   width: number;
   height: number;
   text: string;
+  /** Texto original em inglês que gerou esta tradução (usado no histórico). */
+  source?: string;
 }
 
 /** Converte um bloco da imagem do OCR (recorte da região) para o espaço lógico do canvas. */

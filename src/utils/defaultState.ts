@@ -278,6 +278,7 @@ export const DEFAULT_HOTKEY_BINDINGS: HotkeyBindings = {
   toggleInspectorSidebar: 'Alt+B',
   toggleFrameGen: 'Alt+G',
   toggleTranslation: 'Alt+T',
+  translateNow: 'Alt+Shift+T',
   toggleAlwaysOnTop: 'Alt+P',
   toggleCompactMode: 'Alt+C',
   volumeUp: 'Alt+ArrowUp',
@@ -313,6 +314,7 @@ export const HOTKEY_PRESETS: Array<{
       toggleInspectorSidebar: 'Alt+B',
       toggleFrameGen: 'Alt+G',
       toggleTranslation: 'Alt+T',
+      translateNow: 'Alt+Shift+T',
       toggleAlwaysOnTop: 'Alt+P',
       toggleCompactMode: 'Alt+C',
       volumeUp: 'Alt+ArrowUp',
@@ -336,6 +338,7 @@ export const HOTKEY_PRESETS: Array<{
       toggleInspectorSidebar: 'Alt+B',
       toggleFrameGen: 'Alt+G',
       toggleTranslation: 'Alt+T',
+      translateNow: 'Alt+Shift+T',
       toggleAlwaysOnTop: 'Alt+P',
       toggleCompactMode: 'Alt+C',
       volumeUp: 'Alt+ArrowUp',
@@ -439,6 +442,13 @@ export const HOTKEY_ACTION_LABELS: Array<{
     category: 'studio',
     label: 'Ligar/desligar tradução do jogo',
     description: 'Liga ou desliga a tradução em tempo real do texto do jogo (inglês → português).',
+  },
+  {
+    id: 'translateNow',
+    category: 'studio',
+    label: 'Traduzir a tela agora',
+    description:
+      'Lê e traduz a tela inteira uma única vez (menus, inventário, tutoriais) e deixa a tradução na tela por alguns segundos. Aperte de novo para limpar.',
   },
   {
     id: 'toggleAlwaysOnTop',

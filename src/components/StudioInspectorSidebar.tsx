@@ -59,6 +59,10 @@ export interface StudioInspectorSidebarProps {
   translationConfig: TranslationConfig;
   onUpdateTranslation: (patch: Partial<TranslationConfig>) => void;
   translationHotkey?: string;
+  translateNowHotkey?: string;
+  /** Perfil de console/jogo em uso, para ligar um pacote de glossário a ele. */
+  activeProfileInfo?: { id: string; name: string; glossaryPackId?: string } | null;
+  onLinkGlossaryPack?: (packId: string | null) => void;
   frameGenConfig: FrameGenConfig;
   onUpdateFrameGen: (patch: Partial<FrameGenConfig>) => void;
   onResetFrameGen: () => void;
@@ -168,6 +172,9 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
   translationConfig,
   onUpdateTranslation,
   translationHotkey,
+  translateNowHotkey,
+  activeProfileInfo,
+  onLinkGlossaryPack,
   frameGenConfig,
   onUpdateFrameGen,
   onResetFrameGen,
@@ -353,6 +360,9 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
     translationConfig,
     onUpdateTranslation,
     translationHotkey,
+    translateNowHotkey,
+    activeProfileInfo,
+    onLinkGlossaryPack,
     frameGenConfig,
     onUpdateFrameGen,
     onResetFrameGen,
@@ -491,6 +501,9 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
             config={translationConfig}
             onUpdate={onUpdateTranslation}
             toggleHotkey={translationHotkey}
+            translateNowHotkey={translateNowHotkey}
+            activeProfileInfo={activeProfileInfo}
+            onLinkGlossaryPack={onLinkGlossaryPack}
           />
         )}
 

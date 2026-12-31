@@ -85,7 +85,9 @@ import {
   type SignalInfo,
 } from '../utils/studioLogic';
 import { getInvoke } from '../utils/tauri';
-import { getTranslationBoxes } from '../utils/translationStore';
+import { getTranslationBoxes, useRegionEditing } from '../utils/translationStore';
+import RegionEditorOverlay from './RegionEditorOverlay';
+import type { FixedRegion } from '../utils/gameTranslation';
 
 interface PreviewCanvasProps {
   /** Caixas com a tradução do texto do jogo (espaço lógico 1280x720). */
@@ -93,6 +95,9 @@ interface PreviewCanvasProps {
   translationStyle?: SubtitleStyle;
   /** Recebe a função que captura um recorte da imagem da placa para o OCR. */
   translationGrabberRef?: { current: TranslationFrameGrabber | null };
+  /** Áreas fixas de leitura da tradução e o retorno de quando o usuário desenha uma nova. */
+  translationRegions?: FixedRegion[];
+  onTranslationRegionDrawn?: (rect: { x: number; y: number; w: number; h: number }) => void;
   captureProfile: CaptureProfile;
   effectiveFps: number;
   monitorFps: number;
@@ -163,6 +168,8 @@ type DeviceOption = CaptureDeviceOption;
 export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   translationStyle,
   translationGrabberRef,
+  translationRegions = [],
+  onTranslationRegionDrawn,
   captureProfile,
   effectiveFps,
   monitorFps,
@@ -565,6 +572,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     applyAudioElementSink,
   ]);
 
+  const regionEditing = useRegionEditing();
   const translationStyleRef = useRef<SubtitleStyle>(DEFAULT_SUBTITLE_STYLE);
   translationStyleRef.current = translationStyle ?? DEFAULT_SUBTITLE_STYLE;
 
@@ -1972,6 +1980,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             } cursor-default`}
           />
         </div>
+
+        {regionEditing && !compactMode && onTranslationRegionDrawn && (
+          <RegionEditorOverlay
+            regions={translationRegions}
+            fitMode={fitMode}
+            contentAspect={canvasDims.width / canvasDims.height}
+            onDrawn={onTranslationRegionDrawn}
+          />
+        )}
 
         {/* Grade de enquadramento (Regra dos Terços) opcional */}
         {enhancements.showSafeGrid && (

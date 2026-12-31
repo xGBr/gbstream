@@ -33,6 +33,7 @@ export const GLOBAL_HOTKEY_ACTIONS: readonly HotkeyActionId[] = [
   'toggleHdmiMute',
   'toggleMicMute',
   'toggleTranslation',
+  'translateNow',
   'toggleAlwaysOnTop',
   'toggleCompactMode',
   'volumeUp',

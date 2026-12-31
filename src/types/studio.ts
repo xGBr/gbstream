@@ -243,6 +243,8 @@ export interface ConsoleGameProfile {
   cropConfig: VideoCropConfig;
   fitMode: VideoFitMode;
   hdrEnabled: boolean;
+  /** Pacote de glossário (tradução) que entra em uso ao aplicar este perfil. */
+  glossaryPackId?: string;
 }
 
 export type HotkeyCategory =
@@ -266,6 +268,7 @@ export type HotkeyActionId =
   | 'toggleInspectorSidebar'
   | 'toggleFrameGen'
   | 'toggleTranslation'
+  | 'translateNow'
   | 'toggleAlwaysOnTop'
   | 'toggleCompactMode'
   | 'volumeUp'
