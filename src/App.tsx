@@ -30,8 +30,12 @@ import {
   joinDiskPath,
 } from './utils/mediaLibrary';
 import { useGameTranslation, type TranslationFrameGrabber } from './hooks/useGameTranslation';
+import { requestTranslateNow, setRegionEditing, useRegionEditing } from './utils/translationStore';
 import {
+  MAX_FIXED_REGIONS,
+  newLocalId,
   sanitizeTranslationConfig,
+  type FixedRegion,
   type TranslationConfig,
 } from './utils/gameTranslation';
 
@@ -347,6 +351,8 @@ export default function App() {
     ...sanitizeTranslationConfig(loadSaved<unknown>(STORAGE_KEYS.translation, {})),
     enabled: false,
   }));
+  const translationConfigRef = useRef(translationConfig);
+  translationConfigRef.current = translationConfig;
   const translationGrabberRef = useRef<TranslationFrameGrabber | null>(null);
   // Lidos no momento de cada leitura da tradução, sem recriar o laço a cada mudança
   const translationVisibleRef = useRef({ studio: true, recording: false });
@@ -356,9 +362,22 @@ export default function App() {
       (!document.hidden && translationVisibleRef.current.studio),
     []
   );
-  useGameTranslation(translationConfig, translationGrabberRef, translationShouldRead);
   const handleUpdateTranslation = useCallback((patch: Partial<TranslationConfig>) => {
     setTranslationConfig((prev) => sanitizeTranslationConfig({ ...prev, ...patch }));
+  }, []);
+  // Área fixa desenhada sobre o preview: entra na lista e passa a valer como região de leitura
+  const handleTranslationRegionDrawn = useCallback((rect: Pick<FixedRegion, 'x' | 'y' | 'w' | 'h'>) => {
+    setTranslationConfig((prev) => {
+      if (prev.regions.length >= MAX_FIXED_REGIONS) return prev;
+      const region: FixedRegion = {
+        id: newLocalId('area'),
+        name: `Área ${prev.regions.length + 1}`,
+        ...rect,
+      };
+      return sanitizeTranslationConfig({ ...prev, region: 'custom', regions: [...prev.regions, region] });
+    });
+    // Uma área por vez: ao soltar o mouse volta para a tela de tradução, onde ela já aparece na lista
+    setRegionEditing(false);
   }, []);
   const [studioEnhancements, setStudioEnhancements] = useState<StudioEnhancementsConfig>(() => ({
     ...DEFAULT_STUDIO_ENHANCEMENTS,
@@ -423,6 +442,7 @@ export default function App() {
       hotkeyNoticeTimerRef.current = null;
     }, 2400);
   }, []);
+  useGameTranslation(translationConfig, translationGrabberRef, translationShouldRead, showHotkeyNotice);
 
   const handleApplyHotkeyPreset = useCallback(
     (presetId: HotkeyPresetId) => {
@@ -847,6 +867,19 @@ export default function App() {
   }, [isRecording, recordingConfig]);
 
   // Perfis por Console / Jogo
+  const handleLinkGlossaryPack = useCallback(
+    (packId: string | null) => {
+      if (!activeConsoleProfileId) return;
+      setConsoleProfiles((prev) =>
+        prev.map((p) => {
+          if (p.id !== activeConsoleProfileId) return p;
+          const { glossaryPackId: _old, ...rest } = p;
+          return packId ? { ...rest, glossaryPackId: packId } : rest;
+        })
+      );
+    },
+    [activeConsoleProfileId]
+  );
   const handleApplyConsoleProfile = useCallback(
     (profileId: string) => {
       const target = consoleProfiles.find((p) => p.id === profileId);
@@ -863,7 +896,18 @@ export default function App() {
         setHdrEnabled(target.hdrEnabled);
       }
       setActiveConsoleProfileId(target.id);
-      showHotkeyNotice(`Perfil aplicado: ${target.name}`);
+      // Perfil ligado a um jogo: o glossário daquele jogo entra em uso junto com a imagem
+      let packName: string | null = null;
+      if (target.glossaryPackId) {
+        const pack = translationConfigRef.current.gamePacks.find((p) => p.id === target.glossaryPackId);
+        if (pack) {
+          packName = pack.name;
+          setTranslationConfig((prev) => ({ ...prev, activePackId: pack.id }));
+        }
+      }
+      showHotkeyNotice(
+        packName ? `Perfil aplicado: ${target.name} · glossário: ${packName}` : `Perfil aplicado: ${target.name}`
+      );
     },
     [consoleProfiles, hdrSupport.supported, showHotkeyNotice]
   );
@@ -1057,6 +1101,9 @@ export default function App() {
         });
         if (action === 'volumeUp') setHdmiMuted(false);
         break;
+      case 'translateNow':
+        requestTranslateNow();
+        break;
       case 'toggleTranslation':
         setTranslationConfig((prev) => {
           const next = !prev.enabled;
@@ -1083,6 +1130,22 @@ export default function App() {
   useEffect(() => {
     if (compactMode) setActiveTab('studio');
   }, [compactMode]);
+  // Desenhar áreas de leitura acontece sobre o preview: vai para a Captura e, ao terminar, volta às Configurações
+  const regionEditing = useRegionEditing();
+  const regionEditReturnRef = useRef(false);
+  useEffect(() => {
+    if (regionEditing) {
+      if (activeTab === 'settings') {
+        regionEditReturnRef.current = true;
+        setActiveTab('studio');
+      }
+    } else if (regionEditReturnRef.current) {
+      regionEditReturnRef.current = false;
+      setStudioInspectorTab('translate');
+      setActiveTab('settings');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [regionEditing]);
   const handleVolumeDelta = useCallback(
     (delta: number) => {
       setHdmiGain((prev) => {
@@ -1521,6 +1584,8 @@ export default function App() {
               imageConfig={imageConfig}
               frameGenConfig={frameGenConfig}
               translationStyle={translationConfig.subtitleStyle}
+              translationRegions={translationConfig.regions}
+              onTranslationRegionDrawn={handleTranslationRegionDrawn}
               translationGrabberRef={translationGrabberRef}
               enhancements={studioEnhancements}
               isStudioTabActive={activeTab === 'studio'}
@@ -1583,6 +1648,11 @@ export default function App() {
             translationConfig={translationConfig}
             onUpdateTranslation={handleUpdateTranslation}
             translationHotkey={hotkeyBindings.toggleTranslation}
+            translateNowHotkey={hotkeyBindings.translateNow}
+            activeProfileInfo={
+              consoleProfiles.find((p) => p.id === activeConsoleProfileId) ?? null
+            }
+            onLinkGlossaryPack={handleLinkGlossaryPack}
             frameGenConfig={frameGenConfig}
             onUpdateFrameGen={(patch) =>
               setFrameGenConfig((prev) => ({ ...prev, ...patch }))

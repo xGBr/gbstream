@@ -1,11 +1,15 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Download, Info, Languages, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { Download, Info, Languages, Pencil, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { useBuiltinGlossary } from '../hooks/useBuiltinGlossary';
 import { copyTextToClipboard } from '../utils/diagnostics';
 import type { TranslationStatus } from '../hooks/useGameTranslation';
 import {
   DEFAULT_SUBTITLE_STYLE,
   GLOSSARY_MAX_CHARS,
+  MAX_FIXED_REGIONS,
+  MAX_GAME_PACKS,
+  addGlossaryRule,
+  newLocalId,
   SUBTITLE_FONT_SCALE_MAX,
   SUBTITLE_FONT_SCALE_MIN,
   sanitizeSubtitleStyle,
@@ -20,7 +24,14 @@ import {
 } from '../utils/gameTranslation';
 import { getInvoke } from '../utils/tauri';
 import { SwitchControl } from './inspector/controls';
-import { useTranslationStatus } from '../utils/translationStore';
+import {
+  clearTranslationHistory,
+  requestTranslateNow,
+  setRegionEditing,
+  useRegionEditing,
+  useTranslationHistory,
+  useTranslationStatus,
+} from '../utils/translationStore';
 
 const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 
@@ -98,6 +109,10 @@ interface TranslationPanelProps {
   config: TranslationConfig;
   onUpdate: (patch: Partial<TranslationConfig>) => void;
   toggleHotkey?: string;
+  translateNowHotkey?: string;
+  /** Perfil de console/jogo em uso: um pacote de glossário pode ser ligado a ele. */
+  activeProfileInfo?: { id: string; name: string; glossaryPackId?: string } | null;
+  onLinkGlossaryPack?: (packId: string | null) => void;
 }
 
 const OCR_INSTALL_COMMAND = 'Add-WindowsCapability -Online -Name "Language.OCR~~~en-US~0.0.1.0"';
@@ -155,6 +170,9 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
   config,
   onUpdate,
   toggleHotkey,
+  translateNowHotkey,
+  activeProfileInfo,
+  onLinkGlossaryPack,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [glossaryFeedback, setGlossaryFeedback] = useState<string | null>(null);
@@ -174,8 +192,78 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
       setGlossaryFeedback('Não consegui abrir a pasta. Copie o caminho e abra pelo Explorador.')
     );
   };
-  const glossaryCount = useMemo(() => parseGlossaryEntries(config.glossary).length, [config.glossary]);
   const [confirmingClear, setConfirmingClear] = useState(false);
+
+  // Glossário em edição: o geral ou o pacote do jogo ativo
+  const activePack = config.gamePacks.find((p) => p.id === config.activePackId) ?? null;
+  const [editTarget, setEditTarget] = useState<'general' | 'pack'>(activePack ? 'pack' : 'general');
+  const editingPack = editTarget === 'pack' && activePack ? activePack : null;
+  const targetText = editingPack ? editingPack.glossary : config.glossary;
+  const setTargetText = (text: string) =>
+    editingPack
+      ? onUpdate({ gamePacks: config.gamePacks.map((p) => (p.id === editingPack.id ? { ...p, glossary: text } : p)) })
+      : onUpdate({ glossary: text });
+  const targetLabel = editingPack ? `pacote "${editingPack.name}"` : 'glossário geral';
+  const glossaryCount = useMemo(() => parseGlossaryEntries(targetText).length, [targetText]);
+
+  // Pacotes por jogo: criar, renomear e excluir (a confirmação fica na própria tela)
+  const [packMode, setPackMode] = useState<null | 'new' | 'rename' | 'delete'>(null);
+  const [packName, setPackName] = useState('');
+  const handleSelectPack = (value: string) => {
+    onUpdate({ activePackId: value || null });
+    setEditTarget(value ? 'pack' : 'general');
+    setPackMode(null);
+  };
+  const handleSavePackName = () => {
+    const name = packName.trim();
+    if (!name) return;
+    if (packMode === 'new') {
+      if (config.gamePacks.length >= MAX_GAME_PACKS) {
+        setGlossaryFeedback(`Limite de ${MAX_GAME_PACKS} pacotes atingido.`);
+        return;
+      }
+      const id = newLocalId('pack');
+      onUpdate({ gamePacks: [...config.gamePacks, { id, name, glossary: '' }], activePackId: id });
+      setEditTarget('pack');
+    } else if (packMode === 'rename' && activePack) {
+      onUpdate({ gamePacks: config.gamePacks.map((p) => (p.id === activePack.id ? { ...p, name } : p)) });
+    }
+    setPackMode(null);
+    setPackName('');
+  };
+  const handleDeletePack = () => {
+    if (!activePack) return;
+    onUpdate({ gamePacks: config.gamePacks.filter((p) => p.id !== activePack.id), activePackId: null });
+    setEditTarget('general');
+    setPackMode(null);
+    setGlossaryFeedback(`Pacote "${activePack.name}" excluído.`);
+  };
+  const linkedToProfile = Boolean(activePack && activeProfileInfo?.glossaryPackId === activePack.id);
+
+  // Áreas fixas de leitura (desenhadas sobre o preview)
+  const regionEditing = useRegionEditing();
+
+  // Histórico de textos traduzidos, com correção e glossário em um clique
+  const history = useTranslationHistory();
+  const [historyFeedback, setHistoryFeedback] = useState<string | null>(null);
+  const [editingHistoryId, setEditingHistoryId] = useState<number | null>(null);
+  const [historyDraft, setHistoryDraft] = useState('');
+  const saveRule = (source: string, target: string) => {
+    const result = addGlossaryRule(targetText, source, target);
+    if (result.status === 'invalid') {
+      setHistoryFeedback('Não deu para salvar essa regra (texto vazio ou com "=").');
+      return;
+    }
+    if (result.status === 'same') {
+      setHistoryFeedback('Essa regra já está no glossário.');
+    } else {
+      setTargetText(result.text);
+      setHistoryFeedback(
+        `${result.status === 'added' ? 'Regra salva' : 'Regra atualizada'} no ${targetLabel}: ${source.trim()} = ${target.trim()}`
+      );
+    }
+    setEditingHistoryId(null);
+  };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -193,12 +281,12 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
         );
         return;
       }
-      const merged = mergeGlossary(config.glossary, entries);
+      const merged = mergeGlossary(targetText, entries);
       if (merged.text.length > GLOSSARY_MAX_CHARS) {
         setGlossaryFeedback('O glossário ficaria grande demais. Importe um arquivo menor.');
         return;
       }
-      onUpdate({ glossary: merged.text });
+      setTargetText(merged.text);
       const parts = [`${merged.added} nova${merged.added === 1 ? '' : 's'}`];
       if (merged.updated > 0) parts.push(`${merged.updated} atualizada${merged.updated === 1 ? '' : 's'}`);
       if (ignored > 0) parts.push(`${ignored} linha${ignored === 1 ? '' : 's'} ignorada${ignored === 1 ? '' : 's'}`);
@@ -209,7 +297,7 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
   };
 
   const handleExport = (format: 'txt' | 'csv') => {
-    const entries = parseGlossaryEntries(config.glossary);
+    const entries = parseGlossaryEntries(targetText);
     if (entries.length === 0) {
       setGlossaryFeedback('O glossário está vazio, não há o que exportar.');
       return;
@@ -228,12 +316,12 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
 
   // "Limpar" pede uma confirmação dentro da própria tela (sem a janela do sistema, que destoa do tema)
   const handleClear = () => {
-    if (!config.glossary.trim()) return;
+    if (!targetText.trim()) return;
     setConfirmingClear(true);
   };
   const handleConfirmClear = () => {
     setConfirmingClear(false);
-    onUpdate({ glossary: '' });
+    setTargetText('');
     setGlossaryFeedback('Glossário apagado.');
   };
 
@@ -278,6 +366,19 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
         <p data-testid="translation-status" className={`text-[11px] leading-relaxed ${toneClass}`}>
           {info.text}
         </p>
+        <button
+          type="button"
+          onClick={requestTranslateNow}
+          data-testid="translate-now-btn"
+          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-400/15 border border-sky-400/40 hover:bg-sky-400/25 text-xs font-semibold text-sky-100 cursor-pointer"
+        >
+          <Languages className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Traduzir a tela agora{translateNowHotkey ? ` (${translateNowHotkey})` : ''}</span>
+        </button>
+        <p className="text-[11px] text-zinc-500 leading-snug -mt-1.5">
+          Lê a tela inteira uma única vez e deixa a tradução na tela por alguns segundos. Boa para
+          menus, inventário e tutoriais, e funciona mesmo com a tradução contínua desligada.
+        </p>
         {status.kind === 'missing-english' && (
           <div className="space-y-1">
             <p className="text-[11px] text-zinc-400">
@@ -304,11 +405,61 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
                 {opt.label}
               </option>
             ))}
+            {config.regions.length > 0 && <option value="custom">Áreas fixas (as que você desenhou)</option>}
           </select>
           <span className="block text-[11px] text-zinc-500 leading-snug">
             Ler só onde ficam as legendas deixa mais rápido e evita traduzir o HUD.
           </span>
         </label>
+
+        <div className="space-y-1.5" data-testid="translation-regions">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-zinc-100">Áreas fixas</span>
+            <button
+              type="button"
+              onClick={() => setRegionEditing(!regionEditing)}
+              disabled={!regionEditing && config.regions.length >= MAX_FIXED_REGIONS}
+              data-testid="translation-region-draw"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#1a2334] hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Plus className="w-3 h-3" aria-hidden="true" />
+              <span>{regionEditing ? 'Concluir desenho' : 'Desenhar área'}</span>
+            </button>
+          </div>
+          <p className="text-[11px] text-zinc-500 leading-snug">
+            Marque na imagem só onde o jogo mostra texto (até {MAX_FIXED_REGIONS} áreas). O app lê apenas
+            esses retângulos, o que é mais rápido e ignora o resto da tela.
+          </p>
+          {config.regions.map((r) => (
+            <div
+              key={r.id}
+              data-testid="translation-region-item"
+              className="flex items-center gap-2 rounded-lg bg-[#0c1220] border border-white/[0.08] px-2 py-1"
+            >
+              <input
+                value={r.name}
+                maxLength={40}
+                aria-label="Nome da área"
+                onChange={(e) =>
+                  onUpdate({ regions: config.regions.map((x) => (x.id === r.id ? { ...x, name: e.target.value } : x)) })
+                }
+                className="flex-1 min-w-0 bg-transparent text-xs text-zinc-100 outline-none"
+              />
+              <span className="text-[10px] text-zinc-500 tabular-nums">
+                {Math.round(r.w * 100)}×{Math.round(r.h * 100)}%
+              </span>
+              <button
+                type="button"
+                aria-label={`Remover ${r.name}`}
+                data-testid="translation-region-remove"
+                onClick={() => onUpdate({ regions: config.regions.filter((x) => x.id !== r.id) })}
+                className="p-1 rounded text-zinc-400 hover:text-rose-300 cursor-pointer"
+              >
+                <Trash2 className="w-3 h-3" aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+        </div>
 
         <label className="block space-y-1">
           <span className="text-xs font-medium text-zinc-100">Frequência</span>
@@ -440,10 +591,148 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
         </div>
       </div>
 
+      <div className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-2" data-testid="translation-packs">
+        <h3 className="text-xs font-medium text-zinc-100">Glossário por jogo</h3>
+        <p className="text-[11px] text-zinc-400 leading-relaxed">
+          Cada jogo pode ter o seu glossário, sem misturar termos de um com o de outro. As regras do
+          pacote ativo somam-se ao glossário geral e vencem em caso de conflito.
+        </p>
+        <div className="flex items-center gap-1.5">
+          <select
+            data-testid="translation-pack-select"
+            value={config.activePackId ?? ''}
+            onChange={(e) => handleSelectPack(e.target.value)}
+            aria-label="Pacote de glossário do jogo"
+            className="flex-1 min-w-0 rounded-lg bg-[#0c1220] border border-white/[0.1] px-2 py-1.5 text-xs text-zinc-100"
+          >
+            <option value="">Nenhum (só o glossário geral)</option>
+            {config.gamePacks.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              setPackMode('new');
+              setPackName('');
+            }}
+            data-testid="translation-pack-new"
+            title="Novo pacote"
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md bg-[#1a2334] hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
+          >
+            <Plus className="w-3 h-3" aria-hidden="true" />
+            <span>Novo</span>
+          </button>
+          {activePack && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setPackMode('rename');
+                  setPackName(activePack.name);
+                }}
+                data-testid="translation-pack-rename"
+                aria-label="Renomear pacote"
+                title="Renomear"
+                className="p-1.5 rounded-md bg-[#1a2334] hover:bg-zinc-700 text-zinc-100 cursor-pointer"
+              >
+                <Pencil className="w-3 h-3" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setPackMode('delete')}
+                data-testid="translation-pack-delete"
+                aria-label="Excluir pacote"
+                title="Excluir"
+                className="p-1.5 rounded-md bg-[#1a2334] hover:bg-zinc-700 text-zinc-100 cursor-pointer"
+              >
+                <Trash2 className="w-3 h-3" aria-hidden="true" />
+              </button>
+            </>
+          )}
+        </div>
+        {(packMode === 'new' || packMode === 'rename') && (
+          <div className="flex items-center gap-1.5">
+            <input
+              autoFocus
+              value={packName}
+              maxLength={40}
+              onChange={(e) => setPackName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleSavePackName();
+                if (e.key === 'Escape') setPackMode(null);
+              }}
+              placeholder="Nome do jogo (ex.: Zelda, Pokémon)"
+              data-testid="translation-pack-name"
+              className="flex-1 min-w-0 rounded-lg bg-[#0c1220] border border-white/[0.1] px-2 py-1.5 text-xs text-zinc-100"
+            />
+            <button
+              type="button"
+              onClick={handleSavePackName}
+              disabled={!packName.trim()}
+              data-testid="translation-pack-save"
+              className="px-2.5 py-1.5 rounded-md bg-sky-400 text-[11px] font-semibold text-slate-900 cursor-pointer disabled:opacity-40"
+            >
+              Salvar
+            </button>
+            <button
+              type="button"
+              onClick={() => setPackMode(null)}
+              className="px-2 py-1.5 rounded-md bg-[#1a2334] text-[11px] text-zinc-200 cursor-pointer"
+            >
+              Cancelar
+            </button>
+          </div>
+        )}
+        {packMode === 'delete' && activePack && (
+          <div
+            role="alertdialog"
+            aria-label="Confirmar exclusão do pacote"
+            className="flex items-center gap-1.5 text-[11px] text-rose-200"
+          >
+            Excluir "{activePack.name}" e as regras dele?
+            <button
+              type="button"
+              onClick={handleDeletePack}
+              data-testid="translation-pack-delete-yes"
+              className="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/40 text-rose-100 font-semibold cursor-pointer"
+            >
+              Excluir
+            </button>
+            <button
+              type="button"
+              onClick={() => setPackMode(null)}
+              className="px-2 py-0.5 rounded-md bg-[#1a2334] border border-white/[0.08] text-zinc-200 cursor-pointer"
+            >
+              Cancelar
+            </button>
+          </div>
+        )}
+        {activePack && activeProfileInfo && onLinkGlossaryPack && (
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-[#0c1220] border border-white/[0.08] px-2 py-1.5">
+            <span className="text-[11px] text-zinc-300 leading-snug">
+              {linkedToProfile
+                ? `Ligado ao perfil "${activeProfileInfo.name}": entra em uso quando ele for aplicado.`
+                : `Ligar ao perfil "${activeProfileInfo.name}" para trocar de glossário junto com o perfil.`}
+            </span>
+            <button
+              type="button"
+              onClick={() => onLinkGlossaryPack(linkedToProfile ? null : activePack.id)}
+              data-testid="translation-pack-link"
+              className="shrink-0 px-2 py-1 rounded-md bg-[#1a2334] hover:bg-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
+            >
+              {linkedToProfile ? 'Desligar' : 'Ligar'}
+            </button>
+          </div>
+        )}
+      </div>
+
       <div className="relative rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-1.5">
         <div className="flex items-center gap-1.5">
           <label htmlFor="translation-glossary" className="text-xs font-medium text-zinc-100">
-            Glossário do jogo
+            {editingPack ? `Pacote: ${editingPack.name}` : 'Glossário geral'}
           </label>
           {builtinGlossary && (
             <span className="group inline-flex" data-testid="translation-glossary-builtin-info">
@@ -511,6 +800,24 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
             </span>
           )}
         </div>
+        {activePack && (
+          <div className="inline-flex rounded-md overflow-hidden border border-white/[0.1]" role="group" aria-label="Qual glossário editar">
+            {(['general', 'pack'] as const).map((target) => (
+              <button
+                key={target}
+                type="button"
+                aria-pressed={editTarget === target}
+                data-testid={`translation-edit-${target}`}
+                onClick={() => setEditTarget(target)}
+                className={`px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
+                  editTarget === target ? 'bg-sky-400 text-slate-900' : 'bg-[#0c1220] text-zinc-300 hover:bg-[#1a2334]'
+                }`}
+              >
+                {target === 'general' ? 'Geral' : activePack.name}
+              </button>
+            ))}
+          </div>
+        )}
         <p className="text-[11px] text-zinc-400 leading-relaxed">
           Formato <span className="text-zinc-200">original = tradução</span>, uma regra por linha ou
           várias separadas por <span className="text-zinc-200">;</span>. Serve para nomes de itens,
@@ -599,13 +906,110 @@ const TranslationPanel: React.FC<TranslationPanelProps> = ({
         <textarea
           id="translation-glossary"
           data-testid="translation-glossary"
-          value={config.glossary}
-          onChange={(e) => onUpdate({ glossary: e.target.value })}
+          value={targetText}
+          onChange={(e) => setTargetText(e.target.value)}
           rows={6}
           spellCheck={false}
           placeholder={'Super Mushroom = Super Cogumelo;\nStart Game = Iniciar jogo;'}
           className="w-full rounded-lg bg-[#0c1220] border border-white/[0.1] px-2 py-1.5 text-xs text-zinc-100 font-mono"
         />
+      </div>
+
+      <div className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-2" data-testid="translation-history">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-medium text-zinc-100">Últimas traduções</h3>
+          {history.length > 0 && (
+            <button
+              type="button"
+              onClick={clearTranslationHistory}
+              data-testid="translation-history-clear"
+              className="px-2 py-1 rounded-md bg-[#0c1220] border border-white/[0.08] hover:bg-[#1a2334] text-[11px] text-zinc-300 cursor-pointer"
+            >
+              Limpar
+            </button>
+          )}
+        </div>
+        <p className="text-[11px] text-zinc-500 leading-snug">
+          Errou um nome ou uma frase? Corrija e salve no {targetLabel} para valer nas próximas leituras.
+        </p>
+        {historyFeedback && (
+          <p role="status" className="text-[11px] text-sky-300" data-testid="translation-history-feedback">
+            {historyFeedback}
+          </p>
+        )}
+        {history.length === 0 ? (
+          <p className="text-[11px] text-zinc-500">As traduções aparecem aqui conforme o jogo mostra textos.</p>
+        ) : (
+          <ul className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+            {history.slice(0, 20).map((item) => (
+              <li
+                key={item.id}
+                data-testid="translation-history-item"
+                className="rounded-lg bg-[#0c1220] border border-white/[0.06] p-2 space-y-1"
+              >
+                <div className="text-[11px] text-zinc-500 break-words">{item.source}</div>
+                {editingHistoryId === item.id ? (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      autoFocus
+                      value={historyDraft}
+                      onChange={(e) => setHistoryDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') saveRule(item.source, historyDraft);
+                        if (e.key === 'Escape') setEditingHistoryId(null);
+                      }}
+                      data-testid="translation-history-edit-input"
+                      aria-label="Tradução corrigida"
+                      className="flex-1 min-w-0 rounded-md bg-[#111827] border border-white/[0.12] px-2 py-1 text-xs text-zinc-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => saveRule(item.source, historyDraft)}
+                      data-testid="translation-history-edit-save"
+                      className="px-2 py-1 rounded-md bg-sky-400 text-[11px] font-semibold text-slate-900 cursor-pointer"
+                    >
+                      Salvar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingHistoryId(null)}
+                      className="px-2 py-1 rounded-md bg-[#1a2334] text-[11px] text-zinc-200 cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-1.5">
+                    <div className="flex-1 min-w-0 text-xs text-zinc-100 break-words">{item.text}</div>
+                    <button
+                      type="button"
+                      onClick={() => saveRule(item.source, item.text)}
+                      data-testid="translation-history-add"
+                      title={`Salvar no ${targetLabel}`}
+                      aria-label={`Salvar "${item.source}" no ${targetLabel}`}
+                      className="p-1 rounded-md bg-[#1a2334] hover:bg-zinc-700 text-zinc-100 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingHistoryId(item.id);
+                        setHistoryDraft(item.text);
+                      }}
+                      data-testid="translation-history-edit"
+                      title="Corrigir a tradução"
+                      aria-label={`Corrigir a tradução de "${item.source}"`}
+                      className="p-1 rounded-md bg-[#1a2334] hover:bg-zinc-700 text-zinc-100 cursor-pointer"
+                    >
+                      <Pencil className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <p className="text-[11px] text-zinc-500 leading-relaxed">
