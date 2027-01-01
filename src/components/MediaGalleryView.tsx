@@ -8,6 +8,8 @@ import {
   Film,
   FolderOpen,
   History,
+  ImageIcon,
+  ListChecks,
   Pencil,
   Play,
   Scissors,
@@ -25,6 +27,8 @@ import {
   saveMediaBlob,
 } from '../utils/mediaSave';
 import { joinDiskPath } from '../utils/mediaLibrary';
+import { GalleryBookmarks } from './GalleryBookmarks';
+import { canConvertTo, convertFormatInfo, type ConvertFormat } from '../utils/imageConvert';
 import { getInvoke } from '../utils/tauri';
 
 interface MediaGalleryViewProps {
@@ -34,11 +38,22 @@ interface MediaGalleryViewProps {
   onUpdateTrim: (id: string, trimStartSec: number, trimEndSec: number) => void;
   onAddTrimmedClip: (item: GalleryMediaItem) => void;
   onDeleteItem: (id: string) => void;
+  onDeleteItems: (ids: string[]) => void;
+  onDeleteFromDisk: (ids: string[]) => Promise<{ deleted: number; failed: number }>;
+  onConvertImage: (id: string, format: ConvertFormat) => Promise<GalleryMediaItem>;
   onOpenStudio: () => void;
 }
 
 /** Quantos cards a lista mostra por vez: com centenas de arquivos, o resto entra em "Mostrar mais". */
 const PAGE_SIZE = 60;
+
+/** Filtros de tamanho: útil para achar as gravações que mais ocupam espaço. */
+const SIZE_FILTERS: Array<{ minMb: number; label: string }> = [
+  { minMb: 0, label: 'Qualquer tamanho' },
+  { minMb: 50, label: 'Mais de 50 MB' },
+  { minMb: 200, label: 'Mais de 200 MB' },
+  { minMb: 1000, label: 'Mais de 1 GB' },
+];
 
 /**
  * Miniatura de vídeo carregada só enquanto o card está na tela (ou perto dela): cada <video> abre
@@ -79,6 +94,9 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
   onUpdateTrim,
   onAddTrimmedClip,
   onDeleteItem,
+  onDeleteItems,
+  onDeleteFromDisk,
+  onConvertImage,
   onOpenStudio,
 }) => {
   const [filterKind, setFilterKind] = useState<'all' | GalleryItemKind>('all');
@@ -89,6 +107,12 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
   const [videoDurationSec, setVideoDurationSec] = useState<number>(0);
   const [isExportingTrim, setIsExportingTrim] = useState(false);
   const [galleryToast, setGalleryToast] = useState<string | null>(null);
+  const [minSizeMb, setMinSizeMb] = useState(0);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [checkedIds, setCheckedIds] = useState<ReadonlySet<string>>(new Set());
+  // Apagar do disco sempre passa por uma confirmação na própria tela
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
 
   const showNotice = (msg: string) => {
@@ -103,9 +127,60 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
     return items.filter((item) => {
       if (filterKind !== 'all' && item.kind !== filterKind) return false;
       if (q && !item.fileName.toLowerCase().includes(q)) return false;
+      if (minSizeMb > 0 && item.sizeMb < minSizeMb) return false;
       return true;
     });
-  }, [items, filterKind, searchQuery]);
+  }, [items, filterKind, searchQuery, minSizeMb]);
+
+  // Só conta como marcado o que ainda está na Galeria
+  const checkedItems = useMemo(
+    () => items.filter((item) => checkedIds.has(item.id)),
+    [items, checkedIds]
+  );
+  const checkedSizeMb = checkedItems.reduce((sum, item) => sum + item.sizeMb, 0);
+  const toggleChecked = (id: string) =>
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const exitSelection = () => {
+    setSelectionMode(false);
+    setCheckedIds(new Set());
+    setPendingDeleteIds(null);
+  };
+  const confirmDeleteFromDisk = async () => {
+    if (!pendingDeleteIds || isBusy) return;
+    setIsBusy(true);
+    try {
+      const result = await onDeleteFromDisk(pendingDeleteIds);
+      setCheckedIds(new Set());
+      setPendingDeleteIds(null);
+      if (result.deleted > 0) {
+        showNotice(
+          result.deleted === 1 ? '1 arquivo apagado do disco.' : `${result.deleted} arquivos apagados do disco.`
+        );
+      }
+    } finally {
+      setIsBusy(false);
+    }
+  };
+  const handleConvert = async (item: GalleryMediaItem, format: ConvertFormat) => {
+    if (isBusy) return;
+    setIsBusy(true);
+    try {
+      const converted = await onConvertImage(item.id, format);
+      setSelectedId(converted.id);
+      showNotice(`Salvo como ${converted.fileName}`);
+    } catch (error) {
+      showNotice(
+        `Não foi possível converter: ${error instanceof Error ? error.message : String(error)}`
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  };
 
   const kindCounts = useMemo(() => {
     const counts: Record<'all' | GalleryItemKind, number> = {
@@ -386,6 +461,34 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
           })}
         </div>
 
+        <div className="flex flex-wrap items-center gap-2">
+        <select
+          data-testid="gallery-size-filter"
+          aria-label="Filtrar por tamanho"
+          value={minSizeMb}
+          onChange={(e) => setMinSizeMb(Number(e.target.value))}
+          className="bg-[#151d2c] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+        >
+          {SIZE_FILTERS.map((f) => (
+            <option key={f.minMb} value={f.minMb}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          data-testid="gallery-select-mode-btn"
+          aria-pressed={selectionMode}
+          onClick={() => (selectionMode ? exitSelection() : setSelectionMode(true))}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
+            selectionMode
+              ? 'bg-sky-500/15 border-sky-400/50 text-sky-200'
+              : 'bg-[#151d2c] border-white/[0.08] text-zinc-300 hover:text-white'
+          }`}
+        >
+          <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>{selectionMode ? 'Concluir seleção' : 'Selecionar'}</span>
+        </button>
         <label className="relative flex items-center min-w-[220px]">
           <Search
             className="w-3.5 h-3.5 text-zinc-500 absolute left-3 pointer-events-none"
@@ -400,7 +503,99 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
             className="w-full bg-[#151d2c] border border-white/[0.08] rounded-lg pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
           />
         </label>
+        </div>
       </div>
+
+      {/* Barra da seleção em lote */}
+      {selectionMode && (
+        <div
+          data-testid="gallery-batch-bar"
+          className="rounded-lg bg-[#151d2c] border border-sky-400/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+        >
+          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-300">
+            <span data-testid="gallery-batch-count" className="font-semibold text-zinc-100">
+              {checkedItems.length} marcado(s) · {checkedSizeMb.toFixed(1)} MB
+            </span>
+            <button
+              type="button"
+              data-testid="gallery-select-all-btn"
+              onClick={() => setCheckedIds(new Set(filteredItems.map((item) => item.id)))}
+              className="px-2 py-1 rounded-md bg-[#0c1220] border border-white/[0.1] hover:bg-[#1a2334] cursor-pointer"
+            >
+              Marcar todos ({filteredItems.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setCheckedIds(new Set())}
+              className="px-2 py-1 rounded-md bg-[#0c1220] border border-white/[0.1] hover:bg-[#1a2334] cursor-pointer"
+            >
+              Limpar
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="gallery-batch-remove-btn"
+              disabled={checkedItems.length === 0}
+              title="Tira da Galeria. Os arquivos continuam na pasta."
+              onClick={() => {
+                onDeleteItems(checkedItems.map((item) => item.id));
+                setCheckedIds(new Set());
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[#0c1220] border border-white/[0.12] text-xs font-medium text-zinc-200 hover:bg-[#1a2334] disabled:opacity-40 cursor-pointer"
+            >
+              Tirar da Galeria
+            </button>
+            <button
+              type="button"
+              data-testid="gallery-batch-delete-btn"
+              disabled={checkedItems.length === 0}
+              onClick={() => setPendingDeleteIds(checkedItems.map((item) => item.id))}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs font-medium text-rose-300 hover:bg-rose-500/20 disabled:opacity-40 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Apagar do disco</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmação: apagar do disco não vai para a lixeira */}
+      {pendingDeleteIds && (
+        <div
+          role="alertdialog"
+          aria-label="Confirmar exclusão"
+          data-testid="gallery-delete-confirm"
+          className="rounded-lg bg-rose-500/10 border border-rose-500/40 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        >
+          <p className="text-xs text-rose-100 leading-relaxed">
+            Apagar{' '}
+            <strong>
+              {pendingDeleteIds.length === 1 ? '1 arquivo' : `${pendingDeleteIds.length} arquivos`}
+            </strong>{' '}
+            do disco? Eles não vão para a lixeira e não dá para desfazer.
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="gallery-delete-cancel-btn"
+              onClick={() => setPendingDeleteIds(null)}
+              className="px-3 py-1.5 rounded-lg bg-[#0c1220] border border-white/[0.12] text-xs text-zinc-200 hover:bg-[#1a2334] cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              data-testid="gallery-delete-confirm-btn"
+              disabled={isBusy}
+              onClick={() => void confirmDeleteFromDisk()}
+              className="px-3 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+            >
+              {isBusy ? 'Apagando...' : 'Apagar'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {items.length === 0 ? (
         <div className="rounded-xl bg-[#151d2c] border border-white/[0.08] p-10 text-center flex flex-col items-center gap-3">
@@ -434,13 +629,27 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                   key={item.id}
                   type="button"
                   data-testid={`gallery-item-${item.id}`}
-                  onClick={() => setSelectedId(item.id)}
+                  onClick={() => (selectionMode ? toggleChecked(item.id) : setSelectedId(item.id))}
+                  aria-pressed={selectionMode ? checkedIds.has(item.id) : undefined}
                   className={`w-full text-left rounded-xl p-2.5 border transition-colors flex items-center gap-3 cursor-pointer ${
                     isSelected
                       ? 'bg-sky-500/10 border-sky-400/50'
                       : 'bg-[#151d2c] border-white/[0.08] hover:border-white/20'
                   }`}
                 >
+                  {selectionMode && (
+                    <span
+                      data-testid={`gallery-check-${item.id}`}
+                      aria-hidden="true"
+                      className={`w-4 h-4 shrink-0 rounded border flex items-center justify-center ${
+                        checkedIds.has(item.id)
+                          ? 'bg-sky-400 border-sky-300 text-slate-950'
+                          : 'bg-[#0c1220] border-white/30'
+                      }`}
+                    >
+                      {checkedIds.has(item.id) && <Check className="w-3 h-3" />}
+                    </span>
+                  )}
                   <div className="w-24 h-14 rounded-lg bg-black overflow-hidden shrink-0 border border-white/[0.08] flex items-center justify-center relative">
                     {item.kind === 'screenshot' ? (
                       <img
@@ -477,6 +686,12 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                       <span>{KIND_LABELS[item.kind]}</span>
                       <span aria-hidden="true" className="text-zinc-600">·</span>
                       <span className="font-mono">{item.sizeMb.toFixed(2)} MB</span>
+                      {item.bookmarks && item.bookmarks.length > 0 && (
+                        <>
+                          <span aria-hidden="true" className="text-zinc-600">·</span>
+                          <span className="font-mono text-amber-300">🔖{item.bookmarks.length}</span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </button>
@@ -656,6 +871,27 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                     </label>
                   </div>
 
+                  <GalleryBookmarks
+                    bookmarks={selectedItem.bookmarks ?? []}
+                    durationSec={activeDuration}
+                    onSeek={(seconds) => {
+                      const vid = previewVideoRef.current;
+                      if (!vid) return;
+                      vid.currentTime = seconds;
+                      void vid.play().catch(() => undefined);
+                    }}
+                    onSetStart={() => {
+                      const now = previewVideoRef.current?.currentTime ?? 0;
+                      const next = clampTrimRange(now, trimBounds.endSec, activeDuration);
+                      onUpdateTrim(selectedItem.id, next.startSec, next.endSec);
+                    }}
+                    onSetEnd={() => {
+                      const now = previewVideoRef.current?.currentTime ?? activeDuration;
+                      const next = clampTrimRange(trimBounds.startSec, now, activeDuration);
+                      onUpdateTrim(selectedItem.id, next.startSec, next.endSec);
+                    }}
+                  />
+
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
@@ -696,7 +932,25 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {selectedItem.kind === 'screenshot' &&
+                    (['jpg', 'webp'] as const).map(
+                      (format) =>
+                        canConvertTo(selectedItem.fileName, format) && (
+                          <button
+                            key={format}
+                            type="button"
+                            data-testid={`gallery-convert-${format}-btn`}
+                            disabled={isBusy}
+                            title={`Cria uma cópia em ${convertFormatInfo(format).label}, menor que o PNG. O original fica.`}
+                            onClick={() => void handleConvert(selectedItem, format)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0c1220] border border-white/[0.12] text-xs font-medium text-zinc-200 hover:bg-[#1a2334] disabled:opacity-50 cursor-pointer"
+                          >
+                            <ImageIcon className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+                            <span>Salvar como {convertFormatInfo(format).label}</span>
+                          </button>
+                        )
+                    )}
                   <a
                     href={selectedItem.url}
                     download={selectedItem.fileName}
@@ -715,6 +969,16 @@ export const MediaGalleryView: React.FC<MediaGalleryViewProps> = ({
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Remover</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="gallery-delete-disk-btn"
+                    title="Apaga o arquivo da pasta. Não vai para a lixeira."
+                    onClick={() => setPendingDeleteIds([selectedItem.id])}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/50 text-xs font-semibold text-rose-200 hover:bg-rose-500/30 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Apagar do disco</span>
                   </button>
                 </div>
               </div>

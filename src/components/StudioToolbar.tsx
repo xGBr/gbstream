@@ -1,3 +1,4 @@
+import { RecordingControls } from './RecordingControls';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Camera,
@@ -61,6 +62,10 @@ export interface StudioToolbarProps {
   onSelectFilterPreset: (presetId: FilterPresetId) => void;
   onToggleHdmiMute: () => void;
   onToggleRecording: () => void;
+  isRecordingPaused: boolean;
+  recordingBookmarkCount: number;
+  onToggleRecordingPause: () => void;
+  onAddBookmark: () => void;
   recordedUrl: string | null;
   recordingConfig: RecordingConfig;
   recordingDurationSec: number;
@@ -303,6 +308,10 @@ export const StudioToolbar: React.FC<StudioToolbarProps> = ({
   onSelectFilterPreset,
   onToggleHdmiMute,
   onToggleRecording,
+  isRecordingPaused,
+  recordingBookmarkCount,
+  onToggleRecordingPause,
+  onAddBookmark,
   recordedUrl,
   recordingConfig,
   recordingDurationSec,
@@ -466,6 +475,7 @@ export const StudioToolbar: React.FC<StudioToolbarProps> = ({
               <span>Parar</span>
               <span className="font-mono text-[12px] tabular-nums text-rose-200 pl-2 border-l border-rose-400/30">
                 {formatUptime(recordingDurationSec)}
+                {isRecordingPaused && <span className="ml-1.5 text-amber-200">PAUSADA</span>}
               </span>
             </>
           ) : (
@@ -475,6 +485,19 @@ export const StudioToolbar: React.FC<StudioToolbarProps> = ({
             </>
           )}
         </button>
+
+        {isRecording && (
+          <RecordingControls
+            compact
+            idPrefix="studio-rec"
+            isPaused={isRecordingPaused}
+            bookmarkCount={recordingBookmarkCount}
+            onTogglePause={onToggleRecordingPause}
+            onAddBookmark={onAddBookmark}
+            pauseHotkey={hotkeyBindings.toggleRecordingPause}
+            bookmarkHotkey={hotkeyBindings.addBookmark}
+          />
+        )}
 
         <button
           type="button"

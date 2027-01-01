@@ -10,6 +10,8 @@ export interface DiskMediaFile {
   fileName: string;
   sizeBytes: number;
   createdMs: number;
+  /** Marcadores (segundos) gravados ao lado do vídeo; some em fotos. */
+  bookmarks?: number[];
 }
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp']);
@@ -80,6 +82,7 @@ export function diskFileToGalleryItem(
     sizeMb: Math.max(0.01, Number((file.sizeBytes / (1024 * 1024)).toFixed(2))),
     createdAtMs: file.createdMs,
     url: toUrl(file.path),
+    ...(file.bookmarks && file.bookmarks.length > 0 ? { bookmarks: file.bookmarks } : {}),
   };
 }
 

@@ -72,6 +72,46 @@ export async function renameMediaFile(
   return invoke<string>('rename_media', { dir, oldName, newName });
 }
 
+export interface DeleteMediaReport {
+  deleted: string[];
+  failed: Array<{ fileName: string; error: string }>;
+}
+
+/** Apaga de verdade (sem lixeira) os arquivos da pasta. Lança com a causa se o app não puder fazer isso. */
+export async function deleteMediaFiles(dir: string, fileNames: string[]): Promise<DeleteMediaReport> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error('Apagar arquivos só funciona no app instalado.');
+  return invoke<DeleteMediaReport>('delete_media', { dir, fileNames });
+}
+
+/** Guarda os marcadores do vídeo ao lado dele. Falhar não é grave: o vídeo já está salvo. */
+export async function saveMediaBookmarks(
+  dir: string,
+  fileName: string,
+  marks: number[]
+): Promise<boolean> {
+  const invoke = getInvoke();
+  if (!invoke) return false;
+  try {
+    await invoke('save_media_bookmarks', { dir, fileName, marks });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Bytes de uma foto da pasta de capturas (para converter); null se o app não os entregar. */
+export async function readMediaImage(dir: string, fileName: string): Promise<ArrayBuffer | null> {
+  const invoke = getInvoke();
+  if (!invoke) return null;
+  try {
+    const result: unknown = await invoke('read_media_image', { dir, fileName });
+    return result instanceof ArrayBuffer ? result : null;
+  } catch {
+    return null;
+  }
+}
+
 export function canSaveToDisk(): boolean {
   return getInvoke() !== null;
 }

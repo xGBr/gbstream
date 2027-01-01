@@ -359,6 +359,173 @@ pub struct MediaFileInfo {
     pub size_bytes: u64,
     /// Quando o arquivo foi criado (ou modificado, se o sistema não informar), em ms desde 1970.
     pub created_ms: u64,
+    /// Marcadores (em segundos) gravados durante a gravação; só vídeos têm.
+    pub bookmarks: Vec<f64>,
+}
+
+const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mkv", "webm", "mov"];
+const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
+/// Fotos maiores que isso não são lidas para conversão (um print de 4K PNG tem poucos MB).
+const MAX_CONVERT_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_BOOKMARKS: usize = 500;
+
+fn is_video_file_name(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+fn is_image_file_name(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| IMAGE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+fn read_image_in_dir(dir: &Path, file_name: &str) -> Result<Vec<u8>, String> {
+    let name = sanitize_file_name(file_name);
+    if !is_image_file_name(&name) {
+        return Err("Só fotos podem ser convertidas.".to_string());
+    }
+    let path = dir.join(&name);
+    let meta = std::fs::metadata(&path).map_err(|_| "O arquivo não está mais na pasta.".to_string())?;
+    if !meta.is_file() {
+        return Err("O arquivo não está mais na pasta.".to_string());
+    }
+    if meta.len() > MAX_CONVERT_BYTES {
+        return Err("A foto é grande demais para converter.".to_string());
+    }
+    std::fs::read(&path).map_err(|e| format!("Não foi possível ler a foto: {e}"))
+}
+
+/// Entrega os bytes de uma foto da pasta de capturas para o app convertê-la (JPG/WebP) sem depender do navegador ler o arquivo.
+#[tauri::command(async)]
+pub fn read_media_image(
+    app: tauri::AppHandle,
+    dir: Option<String>,
+    file_name: String,
+) -> Result<tauri::ipc::Response, String> {
+    let resolved = resolve_media_dir(&app, dir.as_deref())?;
+    read_image_in_dir(&resolved, &file_name).map(tauri::ipc::Response::new)
+}
+
+/// Arquivo ao lado do vídeo com os marcadores: `jogo.mkv` -> `jogo.mkv.marks.json`.
+fn bookmarks_path(media: &Path) -> PathBuf {
+    let mut name = media.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    name.push(".marks.json");
+    media.with_file_name(name)
+}
+
+fn read_bookmarks(media: &Path) -> Vec<f64> {
+    std::fs::read_to_string(bookmarks_path(media))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<f64>>(&text).ok())
+        .map(clean_bookmarks)
+        .unwrap_or_default()
+}
+
+/// Só segundos válidos, em ordem, sem repetição (com 0,1 s de tolerância) e com limite.
+fn clean_bookmarks(marks: Vec<f64>) -> Vec<f64> {
+    let mut marks: Vec<f64> = marks
+        .into_iter()
+        .filter(|m| m.is_finite() && *m >= 0.0)
+        .map(|m| (m * 10.0).round() / 10.0)
+        .collect();
+    marks.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    marks.dedup();
+    marks.truncate(MAX_BOOKMARKS);
+    marks
+}
+
+fn write_bookmarks_in_dir(dir: &Path, file_name: &str, marks: Vec<f64>) -> Result<(), String> {
+    let file_name = sanitize_file_name(file_name);
+    if !is_video_file_name(&file_name) {
+        return Err("Marcadores só existem em vídeos.".to_string());
+    }
+    let media = dir.join(&file_name);
+    if !media.is_file() {
+        return Err("O vídeo não está mais na pasta.".to_string());
+    }
+    let marks = clean_bookmarks(marks);
+    let sidecar = bookmarks_path(&media);
+    if marks.is_empty() {
+        let _ = std::fs::remove_file(&sidecar);
+        return Ok(());
+    }
+    let json = serde_json::to_string(&marks).map_err(|e| e.to_string())?;
+    std::fs::write(&sidecar, json).map_err(|e| format!("Não foi possível salvar os marcadores: {e}"))
+}
+
+/// Guarda os marcadores de um vídeo da pasta de capturas (lista vazia apaga o arquivo de marcadores).
+#[tauri::command(async)]
+pub fn save_media_bookmarks(
+    app: tauri::AppHandle,
+    dir: Option<String>,
+    file_name: String,
+    marks: Vec<f64>,
+) -> Result<(), String> {
+    let resolved = resolve_media_dir(&app, dir.as_deref())?;
+    write_bookmarks_in_dir(&resolved, &file_name, marks)
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteFailure {
+    pub file_name: String,
+    pub error: String,
+}
+
+#[derive(Serialize, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteReport {
+    pub deleted: Vec<String>,
+    pub failed: Vec<DeleteFailure>,
+}
+
+/// Apaga de verdade (não vai para a lixeira) fotos e vídeos da pasta de capturas, junto com os marcadores.
+fn delete_in_dir(dir: &Path, file_names: &[String]) -> DeleteReport {
+    let mut report = DeleteReport::default();
+    for raw in file_names {
+        let name = sanitize_file_name(raw);
+        let path = dir.join(&name);
+        if !is_media_file_name(&name) {
+            report.failed.push(DeleteFailure {
+                file_name: raw.clone(),
+                error: "Só é possível apagar fotos e vídeos.".to_string(),
+            });
+            continue;
+        }
+        if !path.is_file() {
+            // Já não está lá: para a Galeria o resultado é o mesmo de apagado.
+            report.deleted.push(name);
+            continue;
+        }
+        match std::fs::remove_file(&path) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(bookmarks_path(&path));
+                report.deleted.push(name);
+            }
+            Err(e) => report.failed.push(DeleteFailure {
+                file_name: name,
+                error: format!("Não foi possível apagar: {e}"),
+            }),
+        }
+    }
+    report
+}
+
+/// Apaga arquivos da pasta de capturas. Devolve o que foi apagado e o que falhou (arquivo aberto em outro programa, por exemplo).
+#[tauri::command(async)]
+pub fn delete_media(
+    app: tauri::AppHandle,
+    dir: Option<String>,
+    file_names: Vec<String>,
+) -> Result<DeleteReport, String> {
+    let resolved = resolve_media_dir(&app, dir.as_deref())?;
+    Ok(delete_in_dir(&resolved, &file_names))
 }
 
 fn is_media_file_name(name: &str) -> bool {
@@ -392,9 +559,15 @@ fn scan_media_dir(dir: &Path) -> Vec<MediaFileInfo> {
                 return None;
             }
             let created = meta.created().or_else(|_| meta.modified()).ok()?;
+            let bookmarks = if is_video_file_name(&file_name) {
+                read_bookmarks(&entry.path())
+            } else {
+                Vec::new()
+            };
             Some(MediaFileInfo {
                 path: entry.path().to_string_lossy().to_string(),
                 dir: dir.to_string_lossy().to_string(),
+                bookmarks,
                 file_name,
                 size_bytes: meta.len(),
                 created_ms: system_time_ms(created),
@@ -455,6 +628,11 @@ fn rename_in_dir(dir: &Path, old_name: &str, new_name: &str) -> Result<String, S
         return Err(format!("Já existe um arquivo chamado {new_name}."));
     }
     std::fs::rename(&from, &to).map_err(|e| format!("Não foi possível renomear: {e}"))?;
+    // Os marcadores acompanham o vídeo; se não der para mover, o vídeo já foi renomeado e isso não o impede.
+    let old_marks = bookmarks_path(&from);
+    if old_marks.is_file() {
+        let _ = std::fs::rename(&old_marks, bookmarks_path(&to));
+    }
     Ok(new_name)
 }
 
@@ -497,6 +675,79 @@ mod tests {
         assert!(tmp.join("fora.png").is_file() && !tmp.join("a.png").exists());
         assert!(rename_in_dir(&tmp, "fora.png", "virou.exe").is_err());
         assert!(rename_in_dir(&tmp, "sumiu.png", "x.png").is_err());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn marcadores_ficam_ao_lado_do_video_e_acompanham_renomear_e_apagar() {
+        let tmp = std::env::temp_dir().join(format!("capiview-marks-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("jogo.mkv"), b"v").unwrap();
+        std::fs::write(tmp.join("foto.png"), b"p").unwrap();
+
+        write_bookmarks_in_dir(&tmp, "jogo.mkv", vec![12.34, 3.0, 3.04, -1.0, f64::NAN, 40.0]).unwrap();
+        let listed = scan_media_dir(&tmp);
+        let video = listed.iter().find(|f| f.file_name == "jogo.mkv").unwrap();
+        assert_eq!(video.bookmarks, vec![3.0, 12.3, 40.0]);
+        assert!(listed.iter().find(|f| f.file_name == "foto.png").unwrap().bookmarks.is_empty());
+        // O arquivo de marcadores não aparece como mídia.
+        assert_eq!(listed.len(), 2);
+
+        assert!(write_bookmarks_in_dir(&tmp, "foto.png", vec![1.0]).is_err());
+        assert!(write_bookmarks_in_dir(&tmp, "sumiu.mkv", vec![1.0]).is_err());
+
+        rename_in_dir(&tmp, "jogo.mkv", "boss.mkv").unwrap();
+        assert!(tmp.join("boss.mkv.marks.json").is_file() && !tmp.join("jogo.mkv.marks.json").exists());
+
+        write_bookmarks_in_dir(&tmp, "boss.mkv", vec![]).unwrap();
+        assert!(!tmp.join("boss.mkv.marks.json").exists());
+
+        write_bookmarks_in_dir(&tmp, "boss.mkv", vec![5.0]).unwrap();
+        let report = delete_in_dir(&tmp, &["boss.mkv".to_string()]);
+        assert_eq!(report.deleted, vec!["boss.mkv".to_string()]);
+        assert!(!tmp.join("boss.mkv").exists() && !tmp.join("boss.mkv.marks.json").exists());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn le_so_fotos_da_pasta_e_com_limite() {
+        let tmp = std::env::temp_dir().join(format!("capiview-read-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("a.PNG"), b"abc").unwrap();
+        std::fs::write(tmp.join("v.mkv"), b"v").unwrap();
+        assert_eq!(read_image_in_dir(&tmp, "a.PNG").unwrap(), b"abc".to_vec());
+        assert_eq!(read_image_in_dir(&tmp, "../../a.PNG").unwrap(), b"abc".to_vec());
+        assert!(read_image_in_dir(&tmp, "v.mkv").is_err());
+        assert!(read_image_in_dir(&tmp, "sumiu.png").is_err());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn apagar_so_mexe_em_midia_da_pasta() {
+        let tmp = std::env::temp_dir().join(format!("capiview-delete-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("sub")).unwrap();
+        std::fs::write(tmp.join("a.png"), b"a").unwrap();
+        std::fs::write(tmp.join("nota.txt"), b"n").unwrap();
+        std::fs::write(tmp.join("fora.png"), b"f").unwrap();
+        let names = vec![
+            "a.png".to_string(),
+            "nota.txt".to_string(),
+            "sumiu.png".to_string(),
+            "sub/../fora.png".to_string(),
+        ];
+        let report = delete_in_dir(&tmp.join("sub"), &names);
+        // Nada da pasta de cima pode ser apagado pela subpasta: o nome é reduzido ao último trecho.
+        assert!(tmp.join("fora.png").is_file() && tmp.join("a.png").is_file());
+        assert_eq!(report.failed.len(), 1);
+        assert_eq!(report.failed[0].file_name, "nota.txt");
+
+        let report = delete_in_dir(&tmp, &names);
+        assert!(!tmp.join("a.png").exists() && !tmp.join("fora.png").exists());
+        assert!(tmp.join("nota.txt").is_file());
+        assert!(report.deleted.contains(&"a.png".to_string()));
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

@@ -76,7 +76,9 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 
 ### Gravação e galeria
 - **Gravação local** em MKV ou MP4 e **screenshots PNG**.
+- **Pausar e marcar:** durante a gravação, **Pausar/Retomar** (`Alt+R`) fecha o intervalo sem criar outro arquivo: o trecho pausado não entra no vídeo nem na duração. **Marcar** (`Alt+K`) anota o segundo exato, mesmo com outro programa na frente (são atalhos globais). Os marcadores ficam salvos ao lado do vídeo (`nome.mkv.marks.json`) e, na Galeria, cada um leva direto àquele ponto, com atalhos para usá-lo como início ou fim do corte.
 - **Galeria integrada:** revise, renomeie, apare e exporte gravações, clipes e capturas. No app instalado, ela carrega ao abrir tudo o que já está salvo em `Vídeos\CapiView` (fotos `.png`/`.jpg`/`.webp` e vídeos `.mp4`/`.mkv`/`.webm`/`.mov`). **Remover** só tira o item da Galeria e o arquivo continua na pasta. **Renomear** muda o nome do arquivo de verdade.
+- **Organizar a pasta pela Galeria:** *Selecionar* marca vários itens para **Tirar da Galeria** ou **Apagar do disco** (sempre com confirmação na tela; o arquivo **não vai para a lixeira**). O filtro de tamanho (mais de 50 MB, 200 MB, 1 GB) ajuda a achar o que mais ocupa espaço. Em prints PNG, **Salvar como JPG/WebP** cria uma cópia menor e mantém o original.
 - **Backup de configurações:** exporta e importa seus ajustes (configurações antigas são convertidas automaticamente).
 
 ---
@@ -144,6 +146,8 @@ Todos são personalizáveis em *Configurações → Atalhos de teclado* (com det
 | :--- | :---: |
 | Iniciar / parar gravação | `F9` |
 | Tela cheia | `F11` |
+| Pausar / retomar gravação | `Alt + R` |
+| Marcar momento na gravação | `Alt + K` |
 | Screenshot (PNG) | `Alt + S` |
 | Conectar / desconectar placa | `Alt + V` |
 | Forçar reconexão da placa | `Alt + Shift + R` |
