@@ -5,6 +5,8 @@ import { canSaveToDisk } from '../utils/mediaSave';
 
 interface UseCanvasRecorderOptions {
   isRecording: boolean;
+  /** Pausa o gravador sem fechar o arquivo; o trecho pausado não entra no vídeo. */
+  isPaused?: boolean;
   canvasRef: MutableRefObject<HTMLCanvasElement | null>;
   effectiveFps: number;
   recordingConfig: RecordingConfig;
@@ -23,6 +25,7 @@ interface UseCanvasRecorderOptions {
 /** Grava o canvas (imagem + áudio da placa) com MediaRecorder enquanto `isRecording` estiver ligado. */
 export function useCanvasRecorder({
   isRecording,
+  isPaused = false,
   canvasRef,
   effectiveFps,
   recordingConfig,
@@ -51,7 +54,8 @@ export function useCanvasRecorder({
 
     const canvas = canvasRef.current;
     if (!canvas || typeof MediaRecorder === 'undefined') return;
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') return;
+    // Gravando ou pausado: já existe um gravador em andamento, não cria outro
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') return;
 
     try {
       const videoStream = canvas.captureStream(effectiveFps);
@@ -120,6 +124,17 @@ export function useCanvasRecorder({
     recordAudioStreamRef,
     liveAudioStreamRef,
   ]);
+
+  useEffect(() => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder) return;
+    try {
+      if (isPaused && recorder.state === 'recording') recorder.pause();
+      else if (!isPaused && recorder.state === 'paused') recorder.resume();
+    } catch {
+      /* o gravador já foi fechado */
+    }
+  }, [isPaused, isRecording]);
 
   return mediaRecorderRef;
 }

@@ -1,3 +1,4 @@
+import { RecordingControls } from './RecordingControls';
 import React, { useEffect, useMemo, useState } from 'react';
 import { PageHeader } from './PageHeader';
 import {
@@ -39,6 +40,10 @@ interface RecordingViewProps {
   audioQuality: AudioQualityConfig;
   audioCapabilities: AudioHardwareCapabilities;
   isRecording: boolean;
+  isRecordingPaused: boolean;
+  recordingBookmarkCount: number;
+  onToggleRecordingPause: () => void;
+  onAddBookmark: () => void;
   recordingDurationSec: number;
   hasDirectoryHandle: boolean;
   sessions: RecordingSession[];
@@ -88,6 +93,10 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
   audioCapabilities,
   isRecording,
   recordingDurationSec,
+  isRecordingPaused,
+  recordingBookmarkCount,
+  onToggleRecordingPause,
+  onAddBookmark,
   hasDirectoryHandle,
   sessions,
   onUpdateConfig,
@@ -201,12 +210,22 @@ export const RecordingView: React.FC<RecordingViewProps> = ({
           {isRecording && (
             <div className="text-right">
               <span className="block text-xs font-mono tabular-nums text-rose-400">
-                GRAVANDO · {formatUptime(recordingDurationSec)}
+                {isRecordingPaused ? 'PAUSADA' : 'GRAVANDO'} · {formatUptime(recordingDurationSec)}
               </span>
               <span className="block text-[11px] font-mono tabular-nums text-zinc-400">
                 ~{liveEstimatedMb} MB estimados
               </span>
             </div>
+          )}
+
+          {isRecording && (
+            <RecordingControls
+              idPrefix="recording"
+              isPaused={isRecordingPaused}
+              bookmarkCount={recordingBookmarkCount}
+              onTogglePause={onToggleRecordingPause}
+              onAddBookmark={onAddBookmark}
+            />
           )}
 
           <button

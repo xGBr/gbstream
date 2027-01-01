@@ -37,6 +37,8 @@ export function sanitizeSystemOptions(raw: unknown): SystemOptions {
  */
 export const GLOBAL_HOTKEY_ACTIONS: readonly HotkeyActionId[] = [
   'toggleRecording',
+  'toggleRecordingPause',
+  'addBookmark',
   'takeScreenshot',
   'toggleHdmiMute',
   'toggleMicMute',

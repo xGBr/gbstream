@@ -112,6 +112,11 @@ interface PreviewCanvasProps {
   effectiveFps: number;
   monitorFps: number;
   isRecording: boolean;
+  /** Gravação pausada (o arquivo continua aberto). */
+  isRecordingPaused?: boolean;
+  recordingBookmarkCount?: number;
+  onToggleRecordingPause: () => void;
+  onAddBookmark: () => void;
   recordingConfig: RecordingConfig;
   fitMode: VideoFitMode;
   hdmiGain: number;
@@ -184,6 +189,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   effectiveFps,
   monitorFps,
   isRecording,
+  isRecordingPaused = false,
+  recordingBookmarkCount = 0,
+  onToggleRecordingPause,
+  onAddBookmark,
   recordingConfig,
   fitMode,
   hdmiGain,
@@ -1768,6 +1777,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   useCanvasRecorder({
     isRecording,
+    isPaused: isRecordingPaused,
     canvasRef,
     effectiveFps,
     recordingConfig,
@@ -2000,6 +2010,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         onSelectFilterPreset={selectFilterPreset}
         onToggleHdmiMute={onToggleHdmiMute}
         onToggleRecording={onToggleRecording}
+        isRecordingPaused={isRecordingPaused}
+        recordingBookmarkCount={recordingBookmarkCount}
+        onToggleRecordingPause={onToggleRecordingPause}
+        onAddBookmark={onAddBookmark}
         recordedUrl={recordedUrl}
         recordingConfig={recordingConfig}
         recordingDurationSec={recordingDurationSec}

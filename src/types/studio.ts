@@ -268,6 +268,8 @@ export type HotkeyActionId =
   | 'toggleCaptureConnection'
   | 'forceReconnect'
   | 'toggleRecording'
+  | 'toggleRecordingPause'
+  | 'addBookmark'
   | 'takeScreenshot'
   | 'toggleHdmiMute'
   | 'toggleMicMute'
@@ -304,6 +306,8 @@ export interface GalleryMediaItem {
   url: string;
   trimStartSec?: number;
   trimEndSec?: number;
+  /** Marcadores (em segundos) feitos durante a gravação. */
+  bookmarks?: number[];
 }
 
 export interface StudioQuickActions {

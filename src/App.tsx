@@ -25,7 +25,19 @@ import {
   describeSavedFolder,
   fileToAssetUrl,
   saveMediaBlob,
+  saveMediaBookmarks,
 } from './utils/mediaSave';
+import {
+  addBookmark,
+  clockElapsedMs,
+  clockElapsedSec,
+  formatBookmarkTime,
+  IDLE_CLOCK,
+  pauseClock,
+  resumeClock,
+  startClock,
+  type RecordingClock,
+} from './utils/recordingClock';
 import {
   joinDiskPath,
 } from './utils/mediaLibrary';
@@ -267,8 +279,12 @@ export default function App() {
   const [hasCaptureSignal, setHasCaptureSignal] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDurationSec, setRecordingDurationSec] = useState(0);
-  // Início da gravação em ms: a duração salva sai daqui, não do contador de segundos (que muda a cada 1 s)
-  const recordingStartedAtRef = useRef<number | null>(null);
+  // Relógio da gravação sem o tempo pausado: a duração salva e os marcadores saem daqui, não do contador de segundos
+  const recordingClockRef = useRef<RecordingClock>(IDLE_CLOCK);
+  const [isRecordingPaused, setIsRecordingPaused] = useState(false);
+  // Marcadores da gravação em andamento (segundos); o estado só alimenta o contador na tela
+  const recordingBookmarksRef = useRef<number[]>([]);
+  const [recordingBookmarkCount, setRecordingBookmarkCount] = useState(0);
   const [recordingSessions, setRecordingSessions] = useState<RecordingSession[]>([]);
   const [hasDirectoryHandle, setHasDirectoryHandle] = useState(false);
   const directoryHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
@@ -426,6 +442,9 @@ export default function App() {
     handleRenameGalleryItem,
     handleUpdateGalleryTrim,
     handleDeleteGalleryItem,
+    handleDeleteGalleryItems,
+    handleDeleteItemsFromDisk,
+    handleConvertImage,
   } = useMediaGallery(settledOutputDir, setAppError);
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
@@ -710,14 +729,14 @@ export default function App() {
     return () => md.removeEventListener('devicechange', onDeviceChange);
   }, [scanAudioDevices]);
 
-  // Contador de duração da gravação local
+  // Contador de duração da gravação local: parado enquanto pausada
   useEffect(() => {
-    if (!isRecording) return;
+    if (!isRecording || isRecordingPaused) return;
     const timer = window.setInterval(() => {
-      setRecordingDurationSec((prev) => prev + 1);
-    }, 1000);
+      setRecordingDurationSec(clockElapsedSec(recordingClockRef.current, Date.now()));
+    }, 500);
     return () => window.clearInterval(timer);
-  }, [isRecording]);
+  }, [isRecording, isRecordingPaused]);
 
   // Automático = o FPS que a própria placa entrega (60 se ela ainda não informou), não o do monitor.
   const effectiveFps =
@@ -737,9 +756,15 @@ export default function App() {
 
   const finalizeRecordingSession = useCallback(
     (blob?: Blob) => {
-      const startedAt = recordingStartedAtRef.current;
-      recordingStartedAtRef.current = null;
-      const duration = Math.max(1, startedAt ? Math.round((Date.now() - startedAt) / 1000) : 0);
+      const duration = Math.max(
+        1,
+        Math.round(clockElapsedMs(recordingClockRef.current, Date.now()) / 1000)
+      );
+      const bookmarks = recordingBookmarksRef.current;
+      recordingClockRef.current = IDLE_CLOCK;
+      recordingBookmarksRef.current = [];
+      setRecordingBookmarkCount(0);
+      setIsRecordingPaused(false);
       const fileName = buildRecordingFileName(
         recordingConfig.filenamePattern,
         recordingConfig.format
@@ -772,6 +797,10 @@ export default function App() {
                       : g
                   )
                 );
+                // Os marcadores ficam ao lado do vídeo: reaparecem na Galeria mesmo depois de fechar o app
+                if (bookmarks.length > 0) {
+                  void saveMediaBookmarks(saved.dir, saved.fileName, bookmarks);
+                }
                 if (downloadUrl) URL.revokeObjectURL(downloadUrl);
                 showHotkeyNotice(`Gravação salva em ${describeSavedFolder(saved.dir)}`);
               }
@@ -830,6 +859,7 @@ export default function App() {
             durationSec: duration,
             createdAtMs,
             url: downloadUrl,
+            ...(bookmarks.length > 0 ? { bookmarks } : {}),
           },
           ...prev,
         ]);
@@ -854,6 +884,7 @@ export default function App() {
       // O gravador do Estúdio (sempre montado, mesmo escondido em outra aba) fecha a sessão
       // ao parar e já entrega o arquivo: fechar aqui também criaria uma sessão duplicada.
       setIsRecording(false);
+      setIsRecordingPaused(false);
       return true;
     }
 
@@ -865,10 +896,35 @@ export default function App() {
     }
 
     setRecordingDurationSec(0);
-    recordingStartedAtRef.current = Date.now();
+    recordingClockRef.current = startClock(Date.now());
+    recordingBookmarksRef.current = [];
+    setRecordingBookmarkCount(0);
+    setIsRecordingPaused(false);
     setIsRecording(true);
     return true;
   }, [isRecording, recordingConfig]);
+
+  /** Pausa ou retoma a gravação em andamento. Devolve o novo estado (true = pausada) ou null se não há gravação. */
+  const handleToggleRecordingPause = useCallback((): boolean | null => {
+    if (!isRecording) return null;
+    const now = Date.now();
+    const nextPaused = !isRecordingPaused;
+    recordingClockRef.current = nextPaused
+      ? pauseClock(recordingClockRef.current, now)
+      : resumeClock(recordingClockRef.current, now);
+    setRecordingDurationSec(clockElapsedSec(recordingClockRef.current, now));
+    setIsRecordingPaused(nextPaused);
+    return nextPaused;
+  }, [isRecording, isRecordingPaused]);
+
+  /** Marca o segundo atual da gravação. Devolve o tempo marcado ou null se não há gravação. */
+  const handleAddBookmark = useCallback((): number | null => {
+    if (!isRecording) return null;
+    const seconds = clockElapsedMs(recordingClockRef.current, Date.now()) / 1000;
+    recordingBookmarksRef.current = addBookmark(recordingBookmarksRef.current, seconds);
+    setRecordingBookmarkCount(recordingBookmarksRef.current.length);
+    return seconds;
+  }, [isRecording]);
 
   // Perfis por Console / Jogo
   const handleSetProfileSignal = useCallback((profileId: string, signalClass: SignalClass | null) => {
@@ -1034,6 +1090,18 @@ export default function App() {
           );
         }
         break;
+      case 'toggleRecordingPause': {
+        const paused = handleToggleRecordingPause();
+        if (paused !== null) {
+          showHotkeyNotice(paused ? 'Atalho: Gravação pausada' : 'Atalho: Gravação retomada');
+        }
+        break;
+      }
+      case 'addBookmark': {
+        const marked = handleAddBookmark();
+        if (marked !== null) showHotkeyNotice(`Marcador em ${formatBookmarkTime(marked)}`);
+        break;
+      }
       case 'takeScreenshot':
         studioActionsRef.current?.takeScreenshot();
         showHotkeyNotice('Atalho: Screenshot capturado na Galeria');
@@ -1159,6 +1227,8 @@ export default function App() {
     [
       hasCaptureSignal,
       handleToggleRecording,
+      handleToggleRecordingPause,
+      handleAddBookmark,
       isRecording,
       showHotkeyNotice,
       consoleProfiles,
@@ -1630,6 +1700,14 @@ export default function App() {
               effectiveFps={effectiveFps}
               monitorFps={monitorFps}
               isRecording={isRecording}
+              isRecordingPaused={isRecordingPaused}
+              recordingBookmarkCount={recordingBookmarkCount}
+              onToggleRecordingPause={() => {
+                handleToggleRecordingPause();
+              }}
+              onAddBookmark={() => {
+                handleAddBookmark();
+              }}
               recordingConfig={recordingConfig}
               fitMode={fitMode}
               hdmiGain={hdmiGain}
@@ -1838,6 +1916,14 @@ export default function App() {
             audioQuality={audioQuality}
             audioCapabilities={audioCapabilities}
             isRecording={isRecording}
+            isRecordingPaused={isRecordingPaused}
+            recordingBookmarkCount={recordingBookmarkCount}
+            onToggleRecordingPause={() => {
+              handleToggleRecordingPause();
+            }}
+            onAddBookmark={() => {
+              handleAddBookmark();
+            }}
             recordingDurationSec={recordingDurationSec}
             hasDirectoryHandle={hasDirectoryHandle}
             sessions={recordingSessions}
@@ -1963,6 +2049,9 @@ export default function App() {
             onUpdateTrim={handleUpdateGalleryTrim}
             onAddTrimmedClip={handleAddGalleryItem}
             onDeleteItem={handleDeleteGalleryItem}
+            onDeleteItems={handleDeleteGalleryItems}
+            onDeleteFromDisk={handleDeleteItemsFromDisk}
+            onConvertImage={handleConvertImage}
             onOpenStudio={() => setActiveTab('studio')}
           />
         )}
@@ -1975,6 +2064,7 @@ export default function App() {
       <StatusBar
         hasSignal={hasCaptureSignal}
         isRecording={isRecording}
+        isRecordingPaused={isRecordingPaused}
         recordingDurationSec={recordingDurationSec}
         freeStorageBytes={freeStorageBytes}
         audioLabel={describeAudioFormat(audioQuality, audioCapabilities)}

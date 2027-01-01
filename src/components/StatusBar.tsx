@@ -5,6 +5,7 @@ import { formatStorage } from '../utils/headerStatus';
 interface StatusBarProps {
   hasSignal: boolean;
   isRecording: boolean;
+  isRecordingPaused?: boolean;
   recordingDurationSec: number;
   /** Espaço livre do disco da pasta de capturas, em bytes (null = não sei). */
   freeStorageBytes: number | null;
@@ -16,9 +17,9 @@ interface StatusBarProps {
 
 /** Rodapé: estado da captura, espaço livre, formato do áudio e versão do app. */
 export const StatusBar: React.FC<StatusBarProps> = React.memo(
-  ({ hasSignal, isRecording, recordingDurationSec, freeStorageBytes, audioLabel, versionSlot }) => {
+  ({ hasSignal, isRecording, isRecordingPaused, recordingDurationSec, freeStorageBytes, audioLabel, versionSlot }) => {
     const status = isRecording
-      ? `Gravando • ${formatUptime(recordingDurationSec)}`
+      ? `${isRecordingPaused ? 'Gravação pausada' : 'Gravando'} • ${formatUptime(recordingDurationSec)}`
       : hasSignal
       ? 'Capturando'
       : 'Pronto para capturar';
