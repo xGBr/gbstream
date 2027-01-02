@@ -1,3 +1,4 @@
+import { sanitizeMonitorAudio, type MonitorAudioConfig } from './monitorAudio';
 import { migrateStudioEnhancements } from './studioLogic';
 import type {
   AudioLimiterConfig,
@@ -55,6 +56,8 @@ export interface AudioBackupSection {
   micConfig: MicInputConfig;
   audioQuality: AudioQualityConfig;
   audioLimiterConfig: AudioLimiterConfig;
+  /** Modo Noite e equalizador do som do monitor (backups antigos não têm). */
+  monitorAudio?: MonitorAudioConfig;
   audioDelayMs: number;
 }
 
@@ -143,6 +146,9 @@ export function createSettingsBackupFile(params: {
       micConfig: { ...params.snapshot.audio.micConfig },
       audioQuality: { ...params.snapshot.audio.audioQuality },
       audioLimiterConfig: { ...params.snapshot.audio.audioLimiterConfig },
+      ...(params.snapshot.audio.monitorAudio
+        ? { monitorAudio: { ...params.snapshot.audio.monitorAudio } }
+        : {}),
     };
   }
 
@@ -219,6 +225,7 @@ function sanitizeAudioSection(raw: unknown): AudioBackupSection | undefined {
           ...(raw.audioLimiterConfig as Partial<AudioLimiterConfig>),
         }
       : { ...DEFAULT_AUDIO_LIMITER_CONFIG },
+    monitorAudio: sanitizeMonitorAudio(raw.monitorAudio),
     audioDelayMs: delayMs,
   };
 }

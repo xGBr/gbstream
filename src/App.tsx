@@ -27,6 +27,7 @@ import {
   saveMediaBlob,
   saveMediaBookmarks,
 } from './utils/mediaSave';
+import { getMonitorAudio, updateMonitorAudio } from './utils/monitorAudioStore';
 import {
   addBookmark,
   clockElapsedMs,
@@ -1355,6 +1356,7 @@ export default function App() {
         micConfig,
         audioQuality,
         audioLimiterConfig,
+        monitorAudio: getMonitorAudio(),
         audioDelayMs: captureProfile.audioDelayMs,
       },
       studio: {
@@ -1471,6 +1473,7 @@ export default function App() {
         setMicConfig(settings.audio.micConfig);
         setAudioQuality(settings.audio.audioQuality);
         setAudioLimiterConfig(settings.audio.audioLimiterConfig);
+        if (settings.audio.monitorAudio) updateMonitorAudio(settings.audio.monitorAudio);
         setCaptureProfile((prev) => ({
           ...prev,
           audioDelayMs: settings.audio?.audioDelayMs ?? prev.audioDelayMs,
