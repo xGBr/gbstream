@@ -62,6 +62,7 @@ Cada push na `main` gera um release em **[Releases](https://github.com/xGBr/gbst
 
 ### Áudio (simplificado)
 - **Onde você escuta:** lista de saídas como o próprio Windows as reporta (*Padrão do Windows*, caixas, fones, TV/HDMI, cabos virtuais), com botão **Testar som**. Só muda o que você ouve; a live e a gravação não são afetadas.
+- **Som para ouvir (Modo Noite e equalizador):** em *Configurações → Áudio*. O **Modo Noite** segura explosões e gritos e mantém as vozes audíveis (níveis *Suave*, *Normal* e *Forte*). O **equalizador de 3 bandas** (graves, médios e agudos, ±12 dB) tem predefinições como *Vozes* e *Graves*. Os dois valem **só para o que você ouve**: a gravação sai com o som original da placa. No modo **Latência Zero** o Modo Noite fica desligado (ele atrasa alguns milissegundos); o equalizador continua. As escolhas ficam salvas e entram no backup de configurações.
 - **Som do console:** entrada da placa, volume, mudo, retorno no PC e medidor de nível.
 - **Microfone:** dispositivo, volume, mudo, redução de ruído/eco e medidor.
 - **Avançado (recolhido por padrão):** sincronia som/imagem (0–250 ms), **Latência zero** e qualidade da gravação em 3 opções (*Compatível* AAC 192, *Padrão* Opus 320, *Sem perdas* FLAC, que exige MKV).

@@ -18,6 +18,7 @@ import {
 
 import type { InspectorPanelContext } from './context';
 import { ToggleRow } from './controls';
+import { MonitorAudioSection } from './MonitorAudioSection';
 import { useAudioMeterLevels } from '../../utils/audioMeterStore';
 
 // Cada leitura do VU (~12 por segundo) redesenha só estes pedaços, não o painel inteiro.
@@ -331,6 +332,8 @@ export const AudioPanel: React.FC<{ ctx: InspectorPanelContext }> = ({ ctx }) =>
           )}
         </div>
       </div>
+
+      <MonitorAudioSection zeroLatency={Boolean(audioQuality.zeroLatencyMode)} />
 
       {/* Modo Latência Zero (Console → PC) */}
       <div className="rounded-xl bg-[#111827] border border-white/[0.08] p-3 space-y-1.5">

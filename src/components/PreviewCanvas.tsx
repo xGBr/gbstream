@@ -1,3 +1,5 @@
+import { createMonitorChain, type MonitorChain } from '../utils/monitorChain';
+import { getMonitorAudio, useMonitorAudio } from '../utils/monitorAudioStore';
 import { drawTranslationBoxes } from '../utils/translationRenderer';
 import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle } from '../utils/gameTranslation';
 import type { TranslationFrameGrabber } from '../hooks/useGameTranslation';
@@ -274,6 +276,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const gainNodeRef = useRef<GainNode | null>(null);
   const delayNodeRef = useRef<DelayNode | null>(null);
   const hdmiLimiterNodeRef = useRef<DynamicsCompressorNode | null>(null);
+  // Modo Noite e EQ do que se ouve (a gravação não passa por aqui)
+  const monitorChainRef = useRef<MonitorChain | null>(null);
   const hdmiAnalyserRef = useRef<AnalyserNode | null>(null);
   const destAudioStreamRef = useRef<MediaStream | null>(null);
   const fallbackAudioStreamRef = useRef<MediaStream | null>(null);
@@ -396,6 +400,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
       audioLimiterConfig.enabled && audioLimiterConfig.applyToMic
     );
   }, [audioLimiterConfig]);
+
+  // Modo Noite e EQ: ajustes valem na hora, sem refazer o áudio
+  const monitorAudioConfig = useMonitorAudio();
+  const monitorZeroLatency = Boolean(audioQuality.zeroLatencyMode);
+  useEffect(() => {
+    monitorChainRef.current?.apply(monitorAudioConfig, monitorZeroLatency);
+  }, [monitorAudioConfig, monitorZeroLatency]);
 
   useEffect(() => {
     forceStandbyRedrawRef.current = true;
@@ -853,6 +864,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     gainNodeRef.current = null;
     delayNodeRef.current = null;
     hdmiLimiterNodeRef.current = null;
+    monitorChainRef.current = null;
     hdmiAnalyserRef.current = null;
     destAudioStreamRef.current = null;
     fallbackAudioStreamRef.current = null;
@@ -1147,10 +1159,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         let delay: DelayNode | null = null;
         let limiter: DynamicsCompressorNode | null = null;
 
+        // Equalizador e Modo Noite só no caminho de quem ouve: a gravação sai antes deles
+        const monitorChain = createMonitorChain(ctx);
+        monitorChain.apply(getMonitorAudio(), zeroLatencyActive);
+        monitorChain.output.connect(gain);
+
         if (zeroLatencyActive) {
           // Modo Latência Zero: bypass total de DelayNode e lookahead do DynamicsCompressorNode
           source.connect(hdmiAnalyser);
-          source.connect(gain);
+          source.connect(monitorChain.input);
           gain.connect(dest);
           source.connect(captureRecordGain);
           captureRecordGain.connect(recordDest);
@@ -1180,7 +1197,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           source.connect(delay);
           delay.connect(limiter);
           limiter.connect(hdmiAnalyser);
-          limiter.connect(gain);
+          limiter.connect(monitorChain.input);
           gain.connect(dest);
           limiter.connect(captureRecordGain);
           captureRecordGain.connect(recordDest);
@@ -1190,6 +1207,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         gainNodeRef.current = gain;
         delayNodeRef.current = delay;
         hdmiLimiterNodeRef.current = limiter;
+        monitorChainRef.current = monitorChain;
         hdmiAnalyserRef.current = hdmiAnalyser;
         destAudioStreamRef.current = dest.stream;
         recordDestStreamRef.current = recordDest.stream;

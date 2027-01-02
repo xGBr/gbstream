@@ -1,3 +1,4 @@
+import { DEFAULT_MONITOR_AUDIO } from './monitorAudio.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -38,6 +39,7 @@ function makeSampleSnapshot(): Required<CapiViewSettingsSnapshot> {
       micConfig: { ...DEFAULT_MIC_CONFIG, enabled: true, gain: 110 },
       audioQuality: { ...DEFAULT_AUDIO_QUALITY_CONFIG, zeroLatencyMode: true },
       audioLimiterConfig: { ...DEFAULT_AUDIO_LIMITER_CONFIG, thresholdDb: -3 },
+      monitorAudio: { ...DEFAULT_MONITOR_AUDIO, nightMode: true, nightLevel: 'strong', eqEnabled: true, eqMidDb: 4 },
       audioDelayMs: 25,
     },
     studio: {
@@ -84,6 +86,10 @@ test('createSettingsBackupFile and parseSettingsBackup round-trip the settings',
   assert.equal(parsed.backup.settings.studio?.facecamConfig.corner, 'top-left');
   assert.equal(parsed.backup.settings.audio?.audioQuality.zeroLatencyMode, true);
   assert.equal(parsed.backup.settings.audio?.hdmiGain, 74);
+  // Modo Noite e EQ do monitor voltam como foram salvos
+  assert.equal(parsed.backup.settings.audio?.monitorAudio?.nightMode, true);
+  assert.equal(parsed.backup.settings.audio?.monitorAudio?.nightLevel, 'strong');
+  assert.equal(parsed.backup.settings.audio?.monitorAudio?.eqMidDb, 4);
   assert.equal(parsed.backup.settings.studio?.hotkeyBindings.toggleRecording, 'F10');
   // O glossário pessoal e o estilo da legenda vão no backup
   assert.equal(
